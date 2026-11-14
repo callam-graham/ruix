@@ -83,6 +83,14 @@ where
     deserializer.deserialize_map(MapVisitor(std::marker::PhantomData))
 }
 
+/// Encode an IR value using the canonical JSON rules used for identities.
+pub fn canonical_json(value: &impl Serialize) -> Result<Vec<u8>> {
+    let value = serde_json::to_value(value).map_err(|e| Error(e.to_string()))?;
+    let mut bytes = Vec::new();
+    canonical(&value, &mut bytes)?;
+    Ok(bytes)
+}
+
 pub fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }

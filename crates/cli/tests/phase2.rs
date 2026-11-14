@@ -1,0 +1,157 @@
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+fn run(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_ruix"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+fn text(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).to_string()
+}
+fn ok(output: Output) -> Output {
+    assert!(output.status.success(), "{}", text(&output));
+    output
+}
+fn path(p: &Path) -> &str {
+    p.to_str().unwrap()
+}
+#[test]
+fn steel_cli_builds_and_checks_the_graph() {
+    let temp = tempfile::tempdir().unwrap();
+    let seed = temp.path().join("seed");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/seed.rs");
+    assert!(
+        Command::new("rustc")
+            .args([
+                "--edition=2024",
+                "-C",
+                "target-feature=+crt-static",
+                "-C",
+                "opt-level=2",
+                "-C",
+                "strip=symbols"
+            ])
+            .arg(src)
+            .arg("-o")
+            .arg(&seed)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let hash = ruix_common::sha256(&fs::read(&seed).unwrap());
+    let module = temp.path().join("graph.scm");
+    fs::write(&module,format!("(module (origin \"fixture\" \"{hash}\") (text-file \"a\" \"x86_64-unknown-linux-gnu\" \"fixture\" \"hello\") (copy-file \"b\" \"x86_64-unknown-linux-gnu\" \"fixture\" \"a\") (root \"b\" \"out\"))")).unwrap();
+    let first = ok(run(&["eval", path(&module)]));
+    let second = ok(Command::new(env!("CARGO_BIN_EXE_ruix"))
+        .args(["eval", path(&module)])
+        .env("HOME", temp.path().join("different-home"))
+        .env("RUIX_TEST_AMBIENT", "different")
+        .output()
+        .unwrap());
+    assert_eq!(first.stdout, second.stdout);
+    let parsed: ruix_common::BuildPlan = serde_json::from_slice(&first.stdout).unwrap();
+    parsed.validate().unwrap();
+    let root = temp.path().join("local-store");
+    ok(run(&[
+        "import-seed",
+        path(&seed),
+        &hash,
+        "fixture",
+        "--store",
+        path(&root),
+    ]));
+    let out = ok(run(&["build", path(&module), "--store", path(&root)]));
+    let logical = String::from_utf8(out.stdout).unwrap().trim().to_string();
+    assert_eq!(
+        fs::read(
+            root.join("store")
+                .join(logical.strip_prefix("/ruix/store/").unwrap())
+        )
+        .unwrap(),
+        b"hello"
+    );
+    let reused = ok(run(&["build", path(&module), "--store", path(&root)]));
+    assert!(text(&reused).contains("reused 2"));
+    ok(Command::new(env!("CARGO_BIN_EXE_ruix"))
+        .current_dir(temp.path())
+        .args(["import-seed", path(&seed), &hash, "fixture"])
+        .output()
+        .unwrap());
+    let default_build = ok(Command::new(env!("CARGO_BIN_EXE_ruix"))
+        .current_dir(temp.path())
+        .args(["build", path(&module)])
+        .output()
+        .unwrap());
+    assert_eq!(
+        String::from_utf8(default_build.stdout).unwrap().trim(),
+        logical
+    );
+    let scheme = temp.path().join("scheme");
+    fs::create_dir_all(scheme.join("packages")).unwrap();
+    fs::create_dir_all(scheme.join("services")).unwrap();
+    fs::copy(&module, scheme.join("packages/example.scm")).unwrap();
+    ok(run(&["check-repo", "--scheme", path(&scheme)]));
+    fs::write(
+        scheme.join("services/bad.scm"),
+        "(module (root \"missing\" \"out\"))",
+    )
+    .unwrap();
+    let result = run(&["check-repo", "--scheme", path(&scheme)]);
+    assert!(!result.status.success());
+    assert!(text(&result).contains("missing package"));
+}
+#[test]
+fn invalid_graphs_and_host_access_fail_before_store_initialization() {
+    let temp = tempfile::tempdir().unwrap();
+    let module = temp.path().join("invalid.scm");
+    let store = temp.path().join("not-created");
+    let prefix =
+        "(origin \"fixture\" \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\")";
+    let cases = vec![
+        (
+            "(module (text-file \"a\" \"x86_64-unknown-linux-gnu\" \"missing-origin\" \"x\") (root \"a\" \"out\"))".to_string(),
+            "missing origin",
+        ),
+        (
+            format!(
+                "(module {prefix} (text-file \"bad/name\" \"x86_64-unknown-linux-gnu\" \"fixture\" \"x\") (root \"bad/name\" \"out\"))"
+            ),
+            "invalid",
+        ),
+        (
+            format!(
+                "(module {prefix} (copy-file \"b\" \"x86_64-unknown-linux-gnu\" \"fixture\" \"missing\") (root \"b\" \"out\"))"
+            ),
+            "missing package",
+        ),
+        (
+            format!(
+                "(module {prefix} (copy-file \"a\" \"x86_64-unknown-linux-gnu\" \"fixture\" \"b\") (copy-file \"b\" \"x86_64-unknown-linux-gnu\" \"fixture\" \"a\") (root \"a\" \"out\"))"
+            ),
+            "cycle",
+        ),
+        (
+            "(module (origin (list) \"bad\") (root \"x\" \"out\"))".to_string(),
+            "expected a string",
+        ),
+        (
+            "(module (current-time))".to_string(),
+            "unsupported expression",
+        ),
+        (
+            "(module (require \"/etc/passwd\"))".to_string(),
+            "constructor name",
+        ),
+    ];
+    for (source, expected) in cases {
+        fs::write(&module, source).unwrap();
+        let out = run(&["build", path(&module), "--store", path(&store)]);
+        assert!(!out.status.success());
+        assert!(text(&out).contains(expected), "{}", text(&out));
+        assert!(!store.exists());
+    }
+}

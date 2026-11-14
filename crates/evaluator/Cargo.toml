@@ -3,3 +3,8 @@ name = "ruix-evaluator"
 version = "0.1.0"
 edition = "2024"
 publish = false
+
+[dependencies]
+ruix-common = { path = "../common" }
+steel-core = "=0.8.3"
+thiserror = "2"

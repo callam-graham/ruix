@@ -17,9 +17,10 @@ The workspace has `common`, `store`, `builder`, `evaluator`, `activator`,
 `supervisor`, and `cli` crates. `scheme/` holds future Steel definitions;
 `tests/` holds integration fixtures. The [initial contracts](docs/contracts.md)
 and [test seed](docs/test-seed.md) describe the implemented Phase 1 contracts
-and test fixture.
+and test fixture. The [Phase 2 guide](docs/phase2.md) describes Steel
+modules and CLI commands.
 
-Current phase: Phase 2 is next; Phases 0 and 1 are complete. Follow the phase
+Current phase: Phase 3 is next; Phases 0–2 are complete. Follow the phase
 gates and update the plan's progress record and this file as scope or commands change.
 Validate the scaffold with `cargo metadata --no-deps` and
 `cargo check --workspace` and `RUIX_TEST_AMBIENT=secret cargo test --workspace`;

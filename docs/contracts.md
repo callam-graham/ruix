@@ -128,8 +128,8 @@ each ASCII byte of the label, making the mapping unambiguous. For example,
 `out` maps to `RUIX_OUTPUT_6F7574`. `RUIX_` and `SOURCE_DATE_EPOCH` are reserved;
 all other builder environment variables are explicitly declared. Output paths
 are supplied this way because embedding an output's path in its own derivation
-would create a hash cycle. The initial CLI is a placeholder; the working entry
-point is the Rust store API, demonstrated in `crates/store/tests/phase1.rs`.
+would create a hash cycle. The Rust store API is demonstrated in `crates/store/tests/phase1.rs`; the
+Phase 2 CLI is documented in [the Steel package guide](phase2.md).
 
 Outputs may be regular files or directories; a top-level symlink is rejected to
 avoid following it when mounting an input. Nested symlinks are stored as links.

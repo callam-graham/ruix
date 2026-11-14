@@ -1,3 +1,141 @@
-fn main() {
-    println!("ruix: implementation has not started");
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
+
+fn usage() -> &'static str {
+    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix eval <module.scm>"
+}
+fn options(
+    args: &[String],
+    accepted: &[&str],
+) -> Result<(Vec<String>, std::collections::BTreeMap<String, String>), String> {
+    let mut positional = Vec::new();
+    let mut flags = std::collections::BTreeMap::new();
+    let mut i = 0;
+    while i < args.len() {
+        let x = &args[i];
+        if x.starts_with("--") {
+            if !accepted.contains(&x.as_str()) {
+                return Err(format!("unknown option {x}"));
+            }
+            i += 1;
+            let value = args
+                .get(i)
+                .ok_or_else(|| format!("missing value for {x}"))?;
+            if flags.insert(x.clone(), value.clone()).is_some() {
+                return Err(format!("duplicate option {x}"));
+            }
+        } else {
+            positional.push(x.clone());
+        }
+        i += 1;
+    }
+    Ok((positional, flags))
+}
+fn scheme_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+    for entry in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let ty = entry.file_type().map_err(|e| e.to_string())?;
+        if ty.is_symlink() {
+            return Err(format!(
+                "module tree contains symlink: {}",
+                entry.path().display()
+            ));
+        }
+        if ty.is_dir() {
+            scheme_files(&entry.path(), files)?;
+        } else if ty.is_file() && entry.path().extension().is_some_and(|s| s == "scm") {
+            files.push(entry.path());
+        }
+    }
+    Ok(())
+}
+fn run() -> Result<(), String> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    let (cmd, rest) = args.split_first().ok_or_else(|| usage().to_owned())?;
+    match cmd.as_str() {
+        "check-repo" => {
+            let (pos, opts) = options(rest, &["--scheme"])?;
+            if !pos.is_empty() {
+                return Err(usage().into());
+            }
+            let root = PathBuf::from(opts.get("--scheme").map(String::as_str).unwrap_or("scheme"));
+            let mut files = Vec::new();
+            for dir in ["packages", "services"] {
+                scheme_files(&root.join(dir), &mut files)?;
+            }
+            files.sort();
+            for f in &files {
+                ruix_evaluator::evaluate_file(f).map_err(|e| e.to_string())?;
+                println!("checked {}", f.display());
+            }
+            println!("checked {} module(s)", files.len());
+        }
+        "eval" => {
+            let (pos, _) = options(rest, &[])?;
+            if pos.len() != 1 {
+                return Err(usage().into());
+            }
+            let p = ruix_evaluator::evaluate_file(Path::new(&pos[0])).map_err(|e| e.to_string())?;
+            println!(
+                "{}",
+                String::from_utf8(ruix_common::canonical_json(&p).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?
+            );
+        }
+        "import-seed" => {
+            let (pos, opts) = options(rest, &["--store"])?;
+            if pos.len() != 3 {
+                return Err(usage().into());
+            }
+            let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+            let mut store = ruix_store::Store::open(path).map_err(|e| e.to_string())?;
+            let result = store
+                .import_seed(&pos[0], &pos[1], &pos[2])
+                .map_err(|e| e.to_string())?;
+            println!("{result}");
+        }
+        "build" => {
+            let (pos, opts) = options(rest, &["--store", "--bwrap"])?;
+            if pos.len() != 1 {
+                return Err(usage().into());
+            }
+            let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+            // Evaluate and validate before opening the store or starting a builder.
+            let plan =
+                ruix_evaluator::evaluate_file(Path::new(&pos[0])).map_err(|e| e.to_string())?;
+            let mut store = ruix_store::Store::open(path).map_err(|e| e.to_string())?;
+            let bwrap = Path::new(
+                opts.get("--bwrap")
+                    .map(String::as_str)
+                    .unwrap_or("/usr/bin/bwrap"),
+            );
+            let result = store.build(&plan, bwrap).map_err(|e| e.to_string())?;
+            eprintln!(
+                "built {}, reused {} derivation(s)",
+                result.built.len(),
+                result.reused.len()
+            );
+            for root in plan.roots {
+                let meta = store
+                    .output_metadata(&root.id, &root.output)
+                    .map_err(|e| e.to_string())?
+                    .ok_or("missing root output")?;
+                println!("{}", meta.path);
+            }
+        }
+        _ => return Err(usage().into()),
+    }
+    Ok(())
+}
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("ruix: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }

@@ -1,12 +1,15 @@
 # ruix
 
 ruix is an experimental declarative Linux distribution and package manager for
-servers. The [plan](plan.md) describes the phased implementation; the
-[contracts](docs/contracts.md) document the current local store and sandbox API.
-The CLI is not implemented yet.
+servers and homelabs. The [plan](plan.md) describes the phased implementation.
+The current CLI evaluates a restricted Steel package language and builds its
+explicit derivations in the local namespace sandbox.
 
-For the Phase 1 demonstration on Linux, install Bubblewrap at `/usr/bin/bwrap`
-and a Rust toolchain that can build a static x86-64 GNU fixture, and permit
-unprivileged namespaces. Run `RUIX_TEST_AMBIENT=secret cargo test --workspace`.
-The test fails if the required sandbox cannot be created; it does not fall back
-to running builders on the host. See [test seed provenance](docs/test-seed.md).
+See [the Phase 2 guide](docs/phase2.md) for the package format, seed import,
+build commands, and the two-package example. [The contracts](docs/contracts.md)
+describe the store, sandbox requirements, and its development limitations.
+
+On Linux with Rust, Bubblewrap at `/usr/bin/bwrap`, and unprivileged namespaces,
+run `RUIX_TEST_AMBIENT=secret cargo test --workspace` for the implementation
+checks. Namespace tests fail if isolation cannot be created; they do not run
+builders on the host as a fallback.

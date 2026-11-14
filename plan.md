@@ -343,11 +343,11 @@ The phases below are planned work, not evidence of implemented features. Update
 this record after each gate with the demonstration commands/results and remaining
 limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 
-- **Current state:** Phase 1 local store and sandboxed derivation demonstration
-  is implemented. The English Guix 1.5.0 HTML reference remains in
-  `docs/reference/guix/`.
-- **Next phase:** Phase 2.
-- **Completed implementation phases:** Phases 0 and 1.
+- **Current state:** Phase 2 Steel evaluation, package graphs, and CLI
+  demonstration are implemented. The English Guix 1.5.0 HTML reference remains
+  in `docs/reference/guix/`.
+- **Next phase:** Phase 3.
+- **Completed implementation phases:** Phases 0–2.
 
 **Phase 0 — 2026-11-13 (working tree):** Created the seven-crate workspace,
 project guidance, initial versioned build contracts, and a static development
@@ -383,6 +383,26 @@ namespaces on this host. Reference scanning, fixed-output limitations, recovery,
 and the lack of a Phase 1 CLI are documented in `docs/contracts.md`. There is
 no claim of arbitrary package reproducibility or production sandbox hardening.
 Next: Phase 2.
+
+**Phase 2 — 2026-11-14 (working tree):** Embedded steel-core 0.8.3,
+implemented restricted pure Steel declarations and Rust graph lowering,
+versioned canonical plan output, seed import, `ruix build`, and `check-repo`.
+The CLI integration test builds and reuses a Steel-defined A/B graph, checks
+identical canonical evaluations with a changed host environment, and rejects
+invalid fields, missing origins and packages, cycles, and stateful expressions
+before store initialization. It also checks package and service module trees
+without building. `RUIX_TEST_AMBIENT=secret cargo test --workspace`, `cargo
+check --workspace`, `cargo metadata --no-deps --format-version 1`, and `cargo
+fmt --all -- --check` passed. One debug `ruix check-repo` run over the single
+current package module took 4.378 seconds on the development host; latency has
+not been optimized or generalized to a larger repository.
+
+Modules are currently self-contained and limited to pure constructor expressions;
+Steel's general facilities, cross-module imports, fetching URL origins, and
+service-specific contracts are not supported. Text-file and copy-file helpers
+use the explicitly imported Phase 1 test seed. The restricted language is an
+intentional departure from Guix's general Guile modules, documented in
+`docs/phase2.md`. Next: Phase 3.
 
 For each completed phase, record:
 

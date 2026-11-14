@@ -1,1 +1,349 @@
-//! Reserved for the ruix evaluator component.
+//! Evaluate a deliberately restricted Steel declaration language into BuildPlan v1.
+use ruix_common::{BuildPlan, BuilderRef, Derivation, Input, Output, OutputRef};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+use steel::{
+    SteelVal,
+    parser::{ast::ExprKind, parser::Parser, tokens::TokenType},
+    steel_vm::engine::Engine,
+};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+#[error("{0}")]
+pub struct Error(pub String);
+type Result<T> = std::result::Result<T, Error>;
+const CORE: &str = include_str!("../../../scheme/core/records.scm");
+const ALLOWED: &[&str] = &[
+    "module",
+    "origin",
+    "seed-input",
+    "package-input",
+    "environment",
+    "ordinary-output",
+    "fixed-output",
+    "derivation",
+    "package",
+    "root",
+    "text-file",
+    "copy-file",
+    "list",
+];
+
+// Steel's general sandbox includes time and other stateful primitives. Accept
+// only literal strings and calls to our fixed pure constructors, with no bare
+// identifiers, definitions, imports, macros, mutation, or arbitrary calls.
+fn check_expression(expr: &ExprKind, depth: usize) -> Result<()> {
+    if depth > 128 {
+        return Err(Error("declaration nesting exceeds 128".into()));
+    }
+    match expr {
+        ExprKind::Atom(a) if matches!(a.syn.ty, TokenType::StringLiteral(_)) => Ok(()),
+        ExprKind::List(l) if !l.improper && !l.args.is_empty() => {
+            let head = l.args[0]
+                .atom_identifier()
+                .ok_or_else(|| Error("expected a constructor name".into()))?;
+            if !ALLOWED.contains(&head.to_string().as_str()) {
+                return Err(Error(format!("unsupported expression: {head}")));
+            }
+            for x in &l.args[1..] {
+                check_expression(x, depth + 1)?;
+            }
+            Ok(())
+        }
+        _ => Err(Error(
+            "only string literals and declaration constructors are supported".into(),
+        )),
+    }
+}
+#[derive(Debug)]
+enum Value {
+    String(String),
+    List(Vec<Value>),
+}
+fn lower_value(value: &SteelVal, depth: usize) -> Result<Value> {
+    if depth > 128 {
+        return Err(Error("result nesting exceeds 128".into()));
+    }
+    match value {
+        SteelVal::StringV(s) => Ok(Value::String(s.to_string())),
+        SteelVal::ListV(v) => Ok(Value::List(
+            v.iter()
+                .map(|v| lower_value(v, depth + 1))
+                .collect::<Result<_>>()?,
+        )),
+        _ => Err(Error("declaration produced an unsupported value".into())),
+    }
+}
+fn list(v: &Value) -> Result<&[Value]> {
+    if let Value::List(a) = v {
+        Ok(a)
+    } else {
+        Err(Error("expected a list".into()))
+    }
+}
+fn string(v: &Value) -> Result<&str> {
+    if let Value::String(s) = v {
+        Ok(s)
+    } else {
+        Err(Error("expected a string".into()))
+    }
+}
+fn record<'a>(v: &'a Value, kind: &str, len: usize) -> Result<&'a [Value]> {
+    let a = list(v)?;
+    if a.len() != len || string(&a[0])? != kind {
+        return Err(Error(format!(
+            "expected {kind} declaration with {} fields",
+            len - 1
+        )));
+    }
+    Ok(a)
+}
+fn insert<T>(map: &mut BTreeMap<String, T>, key: &str, value: T, what: &str) -> Result<()> {
+    if map.insert(key.into(), value).is_some() {
+        return Err(Error(format!("duplicate {what}: {key}")));
+    }
+    Ok(())
+}
+struct Context<'a> {
+    origins: BTreeMap<String, String>,
+    packages: BTreeMap<String, (&'a str, &'a Value)>,
+    built: BTreeMap<String, Derivation>,
+    active: BTreeSet<String>,
+}
+impl Context<'_> {
+    fn build(&mut self, name: &str) -> Result<Derivation> {
+        if let Some(d) = self.built.get(name) {
+            return Ok(d.clone());
+        }
+        if !self.active.insert(name.into()) {
+            return Err(Error(format!("package dependency cycle at {name}")));
+        }
+        let (system, recipe) = self
+            .packages
+            .get(name)
+            .copied()
+            .ok_or_else(|| Error(format!("missing package: {name}")))?;
+        let r =
+            record(recipe, "derivation", 7).map_err(|e| Error(format!("package {name}: {e}")))?;
+        let mut env = BTreeMap::new();
+        let mut inputs = BTreeMap::new();
+        let mut outputs = BTreeMap::new();
+        for v in list(&r[4])? {
+            let x = record(v, "environment", 3)?;
+            insert(
+                &mut env,
+                string(&x[1])?,
+                string(&x[2])?.to_owned(),
+                "environment variable",
+            )?;
+        }
+        for v in list(&r[5])? {
+            let x = list(v)?;
+            let kind = x
+                .first()
+                .ok_or_else(|| Error("empty input".into()))
+                .and_then(string)?;
+            let (label, input) = match kind {
+                "seed-input" => {
+                    let x = record(v, "seed-input", 3)?;
+                    let origin = string(&x[2])?;
+                    let hash = self
+                        .origins
+                        .get(origin)
+                        .ok_or_else(|| Error(format!("package {name}: missing origin {origin}")))?;
+                    (
+                        string(&x[1])?,
+                        Input::Seed {
+                            sha256: hash.clone(),
+                            name: origin.into(),
+                        },
+                    )
+                }
+                "package-input" => {
+                    let x = record(v, "package-input", 4)?;
+                    let dependency = string(&x[2])?;
+                    let output = string(&x[3])?;
+                    let d = self.build(dependency)?;
+                    if !d.outputs.contains_key(output) {
+                        return Err(Error(format!(
+                            "package {name}: {dependency} has no output {output}"
+                        )));
+                    }
+                    (
+                        string(&x[1])?,
+                        Input::Derivation {
+                            id: d.id().map_err(|e| Error(e.to_string()))?,
+                            output: output.into(),
+                        },
+                    )
+                }
+                _ => return Err(Error(format!("package {name}: unknown input kind {kind}"))),
+            };
+            insert(&mut inputs, label, input, "input")?;
+        }
+        for v in list(&r[6])? {
+            let x = list(v)?;
+            let kind = x
+                .first()
+                .ok_or_else(|| Error("empty output".into()))
+                .and_then(string)?;
+            let (label, output) = match kind {
+                "ordinary-output" => {
+                    let x = record(v, kind, 2)?;
+                    (string(&x[1])?, Output::Ordinary)
+                }
+                "fixed-output" => {
+                    let x = record(v, kind, 3)?;
+                    (
+                        string(&x[1])?,
+                        Output::Fixed {
+                            sha256: string(&x[2])?.into(),
+                        },
+                    )
+                }
+                _ => return Err(Error(format!("package {name}: unknown output kind {kind}"))),
+            };
+            insert(&mut outputs, label, output, "output")?;
+        }
+        let args = list(&r[3])?
+            .iter()
+            .map(|v| string(v).map(str::to_owned))
+            .collect::<Result<Vec<_>>>()?;
+        let d = Derivation {
+            name: name.into(),
+            system: system.into(),
+            builder: BuilderRef {
+                input: string(&r[1])?.into(),
+                path: string(&r[2])?.into(),
+            },
+            args,
+            env,
+            inputs,
+            outputs,
+        };
+        self.active.remove(name);
+        self.built.insert(name.into(), d.clone());
+        Ok(d)
+    }
+}
+/// Evaluate one self-contained module. No host path, env, clock or filesystem
+/// values are available to the supported input language.
+pub fn evaluate(source: &str) -> Result<BuildPlan> {
+    if source.len() > 1024 * 1024 {
+        return Err(Error("module exceeds 1 MiB".into()));
+    }
+    let exprs =
+        Parser::parse_without_lowering(source).map_err(|e| Error(format!("Steel syntax: {e}")))?;
+    if exprs.len() != 1 {
+        return Err(Error("expected exactly one module expression".into()));
+    }
+    check_expression(&exprs[0], 0)?;
+    if !matches!(&exprs[0],ExprKind::List(l) if l.args.first().and_then(|x|x.atom_identifier()).is_some_and(|s|s.to_string()=="module"))
+    {
+        return Err(Error("top-level expression must be module".into()));
+    }
+    let mut engine = Engine::new_sandboxed();
+    engine
+        .run(CORE)
+        .map_err(|e| Error(format!("core contracts: {e}")))?;
+    let vals = engine
+        .run(source.to_owned())
+        .map_err(|e| Error(format!("Steel evaluation: {e}")))?;
+    let val = lower_value(
+        vals.last()
+            .ok_or_else(|| Error("module returned no value".into()))?,
+        0,
+    )?;
+    let declarations = list(&val)?;
+    if declarations.first().and_then(|v| string(v).ok()) != Some("module") {
+        return Err(Error("invalid module result".into()));
+    }
+    let mut ctx = Context {
+        origins: BTreeMap::new(),
+        packages: BTreeMap::new(),
+        built: BTreeMap::new(),
+        active: BTreeSet::new(),
+    };
+    let mut roots = Vec::new();
+    for v in &declarations[1..] {
+        let x = list(v)?;
+        let kind = x
+            .first()
+            .ok_or_else(|| Error("empty declaration".into()))
+            .and_then(string)?;
+        match kind {
+            "origin" => {
+                let x = record(v, kind, 3)?;
+                let origin = string(&x[1])?;
+                let hash = string(&x[2])?;
+                if origin.is_empty()
+                    || origin.len() > 80
+                    || !origin.as_bytes()[0].is_ascii_alphanumeric()
+                    || !origin
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"+-_.".contains(&b))
+                    || hash.len() != 64
+                    || !hash
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                {
+                    return Err(Error(format!(
+                        "invalid origin {origin}: expected a store name and lowercase SHA-256"
+                    )));
+                }
+                insert(&mut ctx.origins, origin, hash.into(), "origin")?;
+            }
+            "package" => {
+                let x = record(v, kind, 4)?;
+                insert(
+                    &mut ctx.packages,
+                    string(&x[1])?,
+                    (string(&x[2])?, &x[3]),
+                    "package",
+                )?;
+            }
+            "root" => {
+                let x = record(v, kind, 3)?;
+                roots.push((string(&x[1])?.to_owned(), string(&x[2])?.to_owned()));
+            }
+            _ => return Err(Error(format!("unknown module declaration {kind}"))),
+        }
+    }
+    if roots.is_empty() {
+        return Err(Error("module must declare at least one root".into()));
+    }
+    let mut references = Vec::new();
+    for (name, output) in roots {
+        let d = ctx.build(&name)?;
+        if !d.outputs.contains_key(&output) {
+            return Err(Error(format!("root {name} has no output {output}")));
+        }
+        references.push(OutputRef {
+            id: d.id().map_err(|e| Error(e.to_string()))?,
+            output,
+        });
+    }
+    // Validate even unselected declarations; reject unused packages to avoid
+    // silently ignoring bad or cyclic definitions.
+    if ctx.built.len() != ctx.packages.len() {
+        return Err(Error("module contains unreachable packages".into()));
+    }
+    let mut derivations: Vec<_> = ctx.built.into_values().collect();
+    derivations.sort_by_key(|d| d.id().expect("serializable derivation"));
+    references.sort();
+    let plan = BuildPlan {
+        ir_version: 1,
+        derivations,
+        roots: references,
+    };
+    plan.validate()
+        .map_err(|e| Error(format!("invalid build plan: {e}")))?;
+    Ok(plan)
+}
+pub fn evaluate_file(path: &Path) -> Result<BuildPlan> {
+    let s = std::fs::read_to_string(path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
+    evaluate(&s).map_err(|e| Error(format!("{}: {e}", path.display())))
+}

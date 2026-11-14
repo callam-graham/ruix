@@ -3,3 +3,16 @@ name = "ruix-cli"
 version = "0.1.0"
 edition = "2024"
 publish = false
+
+[[bin]]
+name = "ruix"
+path = "src/main.rs"
+
+[dependencies]
+ruix-common = { path = "../common" }
+ruix-evaluator = { path = "../evaluator" }
+ruix-store = { path = "../store" }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
