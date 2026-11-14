@@ -118,7 +118,8 @@ piped into `xz -T1 -3`, produced the recorded vendor archive hash. To recreate t
 From the vendor directory, run `tar --sort=name --mtime=@1 --owner=0 --group=0
 --numeric-owner -cf - . | xz -T1 -3 > <archive>` and verify the recorded SHA-256.
 `bootstrap/prepare-uutils-sources.sh` imports that archive and the pinned crate,
-then unpacks both through offline derivations. It expects the archive at
+then unpacks both through offline derivations. On the recorded host, both
+outputs were successfully built in the offline sandbox. It expects the archive at
 `$RUIX_BOOTSTRAP_DIR/downloads/coreutils-0.12.0-vendor.tar.xz` (or under the
 default cache directory). This is preparatory work: uutils itself has not yet
 been built in a derivation. Host Cargo resolved the pinned lockfile against the
