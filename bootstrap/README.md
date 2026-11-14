@@ -208,3 +208,10 @@ the Buildroot shell ran in an isolated namespace with that libc as its loader.
 selects the source-built musl loader and the store-built uutils binary; mounting
 only its recorded closure ran the BusyBox shell and uutils echo in an isolated
 namespace. Linux, networking and OpenSSH source build recipes remain.
+
+`bootstrap/prepare-linux-headers.sh` builds Linux 6.12.73 userspace headers in
+an offline derivation using the declared Buildroot compiler, BusyBox shell and
+host make. The helper runs the kernel's `headers` target and installs only
+regular `.h` files, avoiding an undeclared `rsync`. The recorded build produced
+1,000 headers, including `asm/unistd_64.h` and the 6.12.73 version header. This
+is a headers recipe, not a kernel image build.
