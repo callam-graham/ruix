@@ -346,9 +346,9 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 - **Current state:** Phase 3 is in progress. Buildroot and Rust seed inputs are
   pinned; verified source import, restricted archive extraction, and declared
   host-runtime mounts support offline musl C and Rust hello-world demonstrations.
-  A provisional profile runs a shell and store-built uutils echo from its recorded
-  closure with a source-built musl loader; Linux userspace headers build offline.
-  Complete execution closures, remaining package recipes, and the final
+  A provisional profile runs a source-built shell, networking applet and uutils
+  echo from its recorded closure with a source-built musl loader; Linux userspace
+  headers build offline. Complete execution closures, remaining recipes, and the final
   profile gate remain.
   The English Guix 1.5.0 HTML reference remains in `docs/reference/guix/`.
 - **Next phase:** Complete Phase 3.

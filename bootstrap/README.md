@@ -215,3 +215,18 @@ host make. The helper runs the kernel's `headers` target and installs only
 regular `.h` files, avoiding an undeclared `rsync`. The recorded build produced
 1,000 headers, including `asm/unistd_64.h` and the 6.12.73 version header. This
 is a headers recipe, not a kernel image build.
+
+`bootstrap/prepare-source-core-profile.sh` builds BusyBox 1.37.0 from the
+pinned source and configuration, including its ash shell and `ip` applets. Its
+archive is decompressed by a separately declared, hash-verified host `bzip2`
+and runtime; the helper replaces BusyBox's hardcoded `/bin/pwd` with the
+explicitly supplied PATH applet and builds only the executable target. The
+result is a dynamically linked x86-64 ELF, SHA-256
+`f40da9e8ead19866b3fa467cf41a6fbda958d02104adf2cccc7f010a6275a6ef`.
+
+The source core profile links that BusyBox, the source-built musl loader and
+uutils echo. Mounting only its four recorded closure objects in an isolated
+namespace successfully ran the shell, uutils echo and `ip link show lo`.
+These provide an initial shell and networking tool; they do not supply the
+remaining Linux kernel image or OpenSSH recipes. The source-built BusyBox and
+musl derivations still use the recorded Buildroot seed to bootstrap their tools.
