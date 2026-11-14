@@ -1,5 +1,5 @@
 //! Evaluate a deliberately restricted Steel declaration language into BuildPlan v1.
-use ruix_common::{BuildPlan, BuilderRef, Derivation, Input, Output, OutputRef};
+use ruix_common::{BuildPlan, BuilderRef, Derivation, Input, Output, OutputRef, RuntimeMount};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -25,10 +25,14 @@ const ALLOWED: &[&str] = &[
     "ordinary-output",
     "fixed-output",
     "derivation",
+    "derivation-with-mounts",
+    "runtime-mount",
     "package",
     "root",
     "text-file",
     "copy-file",
+    "unpack-source",
+    "assemble-rust-sysroot",
     "list",
 ];
 
@@ -126,8 +130,16 @@ impl Context<'_> {
             .get(name)
             .copied()
             .ok_or_else(|| Error(format!("missing package: {name}")))?;
-        let r =
-            record(recipe, "derivation", 7).map_err(|e| Error(format!("package {name}: {e}")))?;
+        let kind = list(recipe)?
+            .first()
+            .ok_or_else(|| Error(format!("package {name}: empty recipe")))
+            .and_then(string)?;
+        let r = match kind {
+            "derivation" => record(recipe, kind, 7),
+            "derivation-v2" => record(recipe, kind, 8),
+            _ => Err(Error(format!("unknown derivation kind {kind}"))),
+        }
+        .map_err(|e| Error(format!("package {name}: {e}")))?;
         let mut env = BTreeMap::new();
         let mut inputs = BTreeMap::new();
         let mut outputs = BTreeMap::new();
@@ -212,6 +224,21 @@ impl Context<'_> {
             .iter()
             .map(|v| string(v).map(str::to_owned))
             .collect::<Result<Vec<_>>>()?;
+        let mut mounts = BTreeMap::new();
+        if kind == "derivation-v2" {
+            for mount in list(&r[7])? {
+                let x = record(mount, "runtime-mount", 4)?;
+                insert(
+                    &mut mounts,
+                    string(&x[1])?,
+                    RuntimeMount {
+                        input: string(&x[2])?.into(),
+                        path: string(&x[3])?.into(),
+                    },
+                    "runtime mount",
+                )?;
+            }
+        }
         let d = Derivation {
             name: name.into(),
             system: system.into(),
@@ -223,6 +250,7 @@ impl Context<'_> {
             env,
             inputs,
             outputs,
+            mounts,
         };
         self.active.remove(name);
         self.built.insert(name.into(), d.clone());
@@ -334,8 +362,13 @@ pub fn evaluate(source: &str) -> Result<BuildPlan> {
     let mut derivations: Vec<_> = ctx.built.into_values().collect();
     derivations.sort_by_key(|d| d.id().expect("serializable derivation"));
     references.sort();
+    let version = if derivations.iter().any(|d| !d.mounts.is_empty()) {
+        2
+    } else {
+        1
+    };
     let plan = BuildPlan {
-        ir_version: 1,
+        ir_version: version,
         derivations,
         roots: references,
     };

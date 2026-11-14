@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 ruix-common = { path = "../common" }
+ruix-source = { path = "../source" }
 ruix-builder = { path = "../builder" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 sha2 = "0.10"
@@ -13,3 +14,9 @@ serde_json = "1"
 fs2 = "0.4"
 tempfile = "3"
 thiserror = "2"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+
+[dev-dependencies]
+tar = "0.4"
+flate2 = "1"
+xz2 = "0.1"

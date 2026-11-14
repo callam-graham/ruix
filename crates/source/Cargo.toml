@@ -1,0 +1,13 @@
+[package]
+name = "ruix-source"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+filetime = "0.2"
+flate2 = "1"
+tar = "0.4"
+tempfile = "3"
+thiserror = "2"
+xz2 = "0.1"

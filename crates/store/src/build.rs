@@ -65,6 +65,62 @@ impl Store {
         })
         .transpose()
     }
+    /// Return the complete registered runtime-reference closure of the roots.
+    /// Every object is checked before it is included; build-time inputs which
+    /// are not referenced by output bytes are deliberately excluded.
+    pub fn closure(&self, roots: &[String]) -> Result<Vec<String>> {
+        let mut pending: BTreeSet<String> = roots.iter().cloned().collect();
+        let mut visited = BTreeSet::new();
+        while let Some(logical) = pending.pop_first() {
+            if !visited.insert(logical.clone()) {
+                continue;
+            }
+            let seed: Option<(String, String)> = self
+                .db
+                .query_row(
+                    "SELECT sha256, name FROM seeds WHERE path=?1",
+                    params![logical],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            if let Some((sha256, name)) = seed {
+                let input = Input::Seed { sha256, name };
+                if input.seed_path()? != logical {
+                    return Err(Error::Build(format!(
+                        "inconsistent seed metadata: {logical}"
+                    )));
+                }
+                self.verify_seed(&input)?;
+                continue;
+            }
+            let output: Option<(String, String)> = self
+                .db
+                .query_row(
+                    "SELECT hash, refs FROM outputs WHERE path=?1",
+                    params![logical],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?;
+            let (expected, refs) = output
+                .ok_or_else(|| Error::Build(format!("unregistered closure object: {logical}")))?;
+            let path = self.backing_path(&logical)?;
+            verify_read_only(&path)?;
+            if content_hash(&path)? != expected {
+                return Err(Error::Build(format!(
+                    "registered output {logical} is corrupt"
+                )));
+            }
+            let refs: Vec<String> = serde_json::from_str(&refs)
+                .map_err(|e| Error::Build(format!("invalid reference metadata: {e}")))?;
+            for reference in refs {
+                if !visited.contains(&reference) {
+                    pending.insert(reference);
+                }
+            }
+        }
+        Ok(visited.into_iter().collect())
+    }
+
     /// Validate the whole graph and every seed before executing anything.
     pub fn build(&mut self, plan: &BuildPlan, bwrap: &Path) -> Result<BuildReport> {
         plan.validate()?;

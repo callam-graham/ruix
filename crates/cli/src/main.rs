@@ -5,7 +5,7 @@ use std::{
 };
 
 fn usage() -> &'static str {
-    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix eval <module.scm>"
+    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix eval <module.scm>"
 }
 fn options(
     args: &[String],
@@ -84,6 +84,47 @@ fn run() -> Result<(), String> {
                 String::from_utf8(ruix_common::canonical_json(&p).map_err(|e| e.to_string())?)
                     .map_err(|e| e.to_string())?
             );
+        }
+        "closure" => {
+            let (roots, opts) = options(rest, &["--store"])?;
+            if roots.is_empty() {
+                return Err(usage().into());
+            }
+            let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+            let store = ruix_store::Store::open(path).map_err(|e| e.to_string())?;
+            for logical in store.closure(&roots).map_err(|e| e.to_string())? {
+                println!("{logical}");
+            }
+        }
+        "unpack-source" => {
+            let (pos, _) = options(rest, &[])?;
+            if pos.len() != 3 {
+                return Err(usage().into());
+            }
+            let format = match pos[2].as_str() {
+                "tar" => ruix_store::ArchiveFormat::Tar,
+                "tar.gz" => ruix_store::ArchiveFormat::TarGz,
+                "tar.xz" => ruix_store::ArchiveFormat::TarXz,
+                _ => {
+                    return Err(
+                        "unsupported archive format (expected tar, tar.gz, or tar.xz)".into(),
+                    );
+                }
+            };
+            ruix_store::unpack_archive(Path::new(&pos[0]), Path::new(&pos[1]), format)
+                .map_err(|e| e.to_string())?;
+        }
+        "fetch-source" => {
+            let (pos, opts) = options(rest, &["--store"])?;
+            if pos.len() != 3 {
+                return Err(usage().into());
+            }
+            let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+            let mut store = ruix_store::Store::open(path).map_err(|e| e.to_string())?;
+            let result = store
+                .fetch_source(&pos[0], &pos[1], &pos[2])
+                .map_err(|e| e.to_string())?;
+            println!("{result}");
         }
         "import-seed" => {
             let (pos, opts) = options(rest, &["--store"])?;

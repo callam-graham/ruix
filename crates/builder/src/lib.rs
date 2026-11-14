@@ -76,6 +76,11 @@ pub fn run(
         .args([
             "--dir",
             "/tmp",
+            "--dir",
+            "/dev",
+            "--dev-bind",
+            "/dev/null",
+            "/dev/null",
             "--chdir",
             "/tmp",
             "--setenv",
@@ -84,6 +89,39 @@ pub fn run(
         ]);
     for (logical, host) in inputs {
         cmd.arg("--ro-bind").arg(host).arg(logical);
+    }
+    if !derivation.mounts.is_empty() {
+        cmd.args(["--dir", "/lib", "--dir", "/lib64"]);
+    }
+    for (destination, mount) in &derivation.mounts {
+        let logical = labels
+            .get(&mount.input)
+            .ok_or_else(|| Error::Invalid(format!("missing runtime input {}", mount.input)))?;
+        let base = inputs
+            .get(logical)
+            .ok_or_else(|| Error::Invalid(format!("missing runtime object {logical}")))?;
+        let base = std::fs::canonicalize(base)?;
+        let source = if mount.path == "self" {
+            base.clone()
+        } else {
+            std::fs::canonicalize(base.join(&mount.path))?
+        };
+        if !source.starts_with(&base) {
+            return Err(Error::Invalid(format!(
+                "runtime mount escapes declared input: {destination}"
+            )));
+        }
+        let metadata = std::fs::metadata(&source)?;
+        match destination.as_str() {
+            "/lib64/ld-linux-x86-64.so.2" if metadata.is_file() => (),
+            "/lib/x86_64-linux-gnu" if metadata.is_dir() => (),
+            _ => {
+                return Err(Error::Invalid(format!(
+                    "invalid runtime mount type or destination: {destination}"
+                )));
+            }
+        }
+        cmd.arg("--ro-bind").arg(source).arg(destination);
     }
     for (label, logical) in labels {
         cmd.arg("--setenv")
@@ -104,4 +142,59 @@ pub fn run(
         return Err(Error::Failed(status));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ruix_common::{BuilderRef, Output};
+    use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn mount_source_cannot_escape_declared_tree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tree = tmp.path().join("tree");
+        fs::create_dir(&tree).unwrap();
+        symlink("/etc", tree.join("escape")).unwrap();
+        let logical = "/ruix/store/test".to_string();
+        let derivation = Derivation {
+            name: "mount-test".into(),
+            system: "x86_64-unknown-linux-gnu".into(),
+            builder: BuilderRef {
+                input: "tree".into(),
+                path: "bin/builder".into(),
+            },
+            args: vec![],
+            env: BTreeMap::new(),
+            inputs: BTreeMap::from([(
+                "tree".into(),
+                Input::Derivation {
+                    id: "a".repeat(64),
+                    output: "out".into(),
+                },
+            )]),
+            outputs: BTreeMap::from([("out".into(), Output::Ordinary)]),
+            mounts: BTreeMap::from([(
+                "/lib/x86_64-linux-gnu".into(),
+                ruix_common::RuntimeMount {
+                    input: "tree".into(),
+                    path: "escape".into(),
+                },
+            )]),
+        };
+        let inputs = BTreeMap::from([(logical.clone(), tree)]);
+        let labels = BTreeMap::from([("tree".into(), logical)]);
+        let error = run(
+            &derivation,
+            &inputs,
+            &labels,
+            tmp.path(),
+            Path::new("/usr/bin/bwrap"),
+        )
+        .unwrap_err();
+        assert!(
+            error.to_string().contains("escapes declared input"),
+            "{error}"
+        );
+    }
 }

@@ -114,8 +114,9 @@ to compile the store. Bubblewrap 0.12.0 is the tested namespace launcher; Linux
 must permit unprivileged user, PID, mount, UTS, IPC, and network namespaces.
 Failure to create any required namespace fails the build; there is no unsandboxed
 fallback. Bubblewrap runs with a cleared host environment, null stdin, no
-capabilities, no host home, shell, or device tree, and only declared read-only
-input mounts. The build root contains a writable scratch `/ruix/store` and
+capabilities, no host home or shell, and only declared read-only input mounts. The
+sandbox exposes `/dev/null` as a device for compiler and linker subprocesses;
+it does not expose the host device tree. The build root contains a writable scratch `/ruix/store` and
 `/tmp`; only declared named outputs may remain. It maps the invoking user/group
 to uid/gid 0 inside the namespace and sets `SOURCE_DATE_EPOCH=1` and hostname
 `ruix-build`. Nested user namespaces are not disabled on this host; the tested
@@ -161,3 +162,54 @@ failed publication invokes the same recovery. Reuse checks output hashes and
 read-only permissions; imported seeds are rehashed before execution. An exclusive
 store-wide lock serializes competing operations, including competing builds of
 the same derivation. The lock favors correctness over parallel build throughput.
+
+## Phase 3 source input work in progress
+
+A source download is an explicitly named, single-file store seed with an
+expected SHA-256. Fetching happens outside ordinary build sandboxes. The
+network client must reject unsuccessful HTTP responses, verify the complete
+bytes against the declared hash before publication, and leave no registered
+object on mismatch or transfer failure. A verified existing seed may be reused.
+URLs are provenance; the verified bytes and seed name determine store identity.
+This is an incremental source-import mechanism, not yet the Phase 3 fixed-output
+fetch derivation or a toolchain bootstrap.
+
+`ruix-source` implements this restricted extraction as an ordinary builder:
+`unpack-source` lowers to a derivation with explicit `unpacker` and `source`
+seed inputs. The standalone `unpack-source` CLI is also available for local
+inspection; it is not an isolated derivation by itself.
+
+Archive extraction rejects absolute paths, parent traversal in entry names,
+duplicate files, device nodes, special files, and entries exceeding the limits
+of 100,000 entries and 4 GiB of extracted file bytes. Links are deferred until
+regular entries are written. Relative symlinks are accepted only after their
+entire link graph is checked for escapes and cycles; hard links must name an
+in-tree regular file. Entries below symlinks, absolute link targets, and escaping
+links are rejected. Extraction uses a fresh private staging directory and
+publishes only after validation. Files are normalized to `0644` or `0755`,
+directories to `0755`, and regular file and directory times to epoch second 1;
+symlink timestamps are not normalized. The destination parent must be trusted
+and exclusively controlled by the caller. These restrictions may reject valid
+upstream archives.
+
+`Store::closure` and `ruix closure` traverse and verify registered reference
+metadata for roots. This is a store-reference closure only: it does not inspect
+ELF interpreters, dynamic-library names, script interpreters, or external mutable
+state. Such requirements must be represented as declared references and verified
+with an isolated target execution before claiming a runnable profile closure.
+
+### Provisional IR v2 runtime mounts
+
+To execute GNU-host bootstrap tools while keeping the sandbox hermetic, an IR v2
+derivation may carry `mounts`, an object keyed by sandbox destination. Each
+value is `{"input":"LABEL","path":"self"}` for the root of a declared
+input, or a slash-separated relative path within a declared directory input.
+Phase 3 initially permits only `/lib64/ld-linux-x86-64.so.2` and
+`/lib/x86_64-linux-gnu`; the former must be a file, the latter a directory.
+Each is mounted read-only from a verified input. Targets outside these two paths,
+escaping relative paths, missing inputs, and symlink escapes are errors. No host
+filesystem object is made visible implicitly. The derivation ID uses
+`ruix-derivation-v2\n` when mounts are present; an empty mount object is omitted
+from canonical serialization and retains the existing v1 identity. BuildPlan
+v1 cannot contain mounts; v2 may contain mounted and unmounted derivations.
+These aliases address build-host executables only and are not target libraries.

@@ -16,3 +16,4 @@ ruix-store = { path = "../store" }
 [dev-dependencies]
 serde_json = "1"
 tempfile = "3"
+tar = "0.4"

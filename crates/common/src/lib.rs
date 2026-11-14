@@ -29,6 +29,18 @@ pub struct Derivation {
     pub inputs: BTreeMap<String, Input>,
     #[serde(deserialize_with = "unique_map")]
     pub outputs: BTreeMap<String, Output>,
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "unique_map"
+    )]
+    pub mounts: BTreeMap<String, RuntimeMount>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RuntimeMount {
+    pub input: String,
+    pub path: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -182,7 +194,12 @@ fn safe_path(s: &str) -> bool {
 }
 impl Derivation {
     pub fn id(&self) -> Result<String> {
-        Ok(hex(&digest("ruix-derivation-v1\n", self)?))
+        let domain = if self.mounts.is_empty() {
+            "ruix-derivation-v1\n"
+        } else {
+            "ruix-derivation-v2\n"
+        };
+        Ok(hex(&digest(domain, self)?))
     }
     pub fn output_path(&self, output: &str) -> Result<String> {
         if !self.outputs.contains_key(output) {
@@ -215,6 +232,18 @@ impl Derivation {
         ) && self.builder.path != "self"
         {
             return Err(Error("single-file seed builder path must be self".into()));
+        }
+        for (destination, mount) in &self.mounts {
+            if !matches!(
+                destination.as_str(),
+                "/lib64/ld-linux-x86-64.so.2" | "/lib/x86_64-linux-gnu"
+            ) || !self.inputs.contains_key(&mount.input)
+                || !safe_path(&mount.path)
+                || matches!(self.inputs.get(&mount.input), Some(Input::Seed { .. }))
+                    && mount.path != "self"
+            {
+                return Err(Error(format!("invalid runtime mount {destination}")));
+            }
         }
         if self.outputs.is_empty() {
             return Err(Error("derivation has no outputs".into()));
@@ -264,12 +293,15 @@ impl Input {
 }
 impl BuildPlan {
     pub fn validate(&self) -> Result<()> {
-        if self.ir_version != 1 {
+        if self.ir_version != 1 && self.ir_version != 2 {
             return Err(Error("unsupported IR version".into()));
         }
         let mut all = BTreeMap::new();
         let mut previous = String::new();
         for d in &self.derivations {
+            if self.ir_version == 1 && !d.mounts.is_empty() {
+                return Err(Error("runtime mounts require IR version 2".into()));
+            }
             d.validate()
                 .map_err(|e| Error(format!("{}: {e}", d.name)))?;
             let id = d.id()?;
@@ -350,6 +382,7 @@ mod tests {
                 },
             )]),
             outputs: BTreeMap::from([("out".into(), Output::Ordinary)]),
+            mounts: BTreeMap::new(),
         }
     }
     #[test]
@@ -391,7 +424,7 @@ mod tests {
             .insert("RUIX_OUTPUT".into(), "x".into());
         assert!(p.validate().is_err());
         let mut p = plan;
-        p.ir_version = 2;
+        p.ir_version = 3;
         assert!(p.validate().is_err());
     }
     #[test]
@@ -407,5 +440,41 @@ mod tests {
         let mut value = serde_json::to_string(&d).unwrap();
         value = value.replace("\"env\":{}", "\"env\":{\"X\":\"1\",\"X\":\"2\"}");
         assert!(serde_json::from_str::<Derivation>(&value).is_err());
+    }
+    #[test]
+    fn runtime_mounts_are_versioned_and_restricted() {
+        let d = sample();
+        let id = d.id().unwrap();
+        let mut with = d.clone();
+        with.mounts.insert(
+            "/lib64/ld-linux-x86-64.so.2".into(),
+            RuntimeMount {
+                input: "seed".into(),
+                path: "self".into(),
+            },
+        );
+        assert_ne!(id, with.id().unwrap());
+        let root = OutputRef {
+            id: with.id().unwrap(),
+            output: "out".into(),
+        };
+        let mut plan = BuildPlan {
+            ir_version: 1,
+            derivations: vec![with],
+            roots: vec![root],
+        };
+        assert!(plan.validate().is_err());
+        plan.ir_version = 2;
+        assert!(plan.validate().is_ok());
+        plan.derivations[0].mounts.insert(
+            "/etc/passwd".into(),
+            RuntimeMount {
+                input: "seed".into(),
+                path: "self".into(),
+            },
+        );
+        assert!(plan.validate().is_err());
+        let json = serde_json::to_value(d).unwrap();
+        assert!(json.get("mounts").is_none());
     }
 }

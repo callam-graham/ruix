@@ -343,10 +343,12 @@ The phases below are planned work, not evidence of implemented features. Update
 this record after each gate with the demonstration commands/results and remaining
 limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 
-- **Current state:** Phase 2 Steel evaluation, package graphs, and CLI
-  demonstration are implemented. The English Guix 1.5.0 HTML reference remains
-  in `docs/reference/guix/`.
-- **Next phase:** Phase 3.
+- **Current state:** Phase 3 is in progress. Buildroot and Rust seed inputs are
+  pinned; verified source import, restricted archive extraction, and declared
+  host-runtime mounts support an offline musl Rust hello-world demonstration.
+  The complete toolchain import, package recipes, and profile closure gate remain.
+  The English Guix 1.5.0 HTML reference remains in `docs/reference/guix/`.
+- **Next phase:** Complete Phase 3.
 - **Completed implementation phases:** Phases 0–2.
 
 **Phase 0 — 2026-11-13 (working tree):** Created the seven-crate workspace,

@@ -1,0 +1,126 @@
+# Development bootstrap work in progress
+
+`seed-manifest.toml` pins Buildroot 2025.02.12 and the Rust 1.98.1 host and
+musl-target components. The Buildroot release notice contains a signed SHA-256;
+the tarball digest matches that notice. The notice signature verified using the
+key linked by that notice (fingerprint in the manifest); that key was retrieved
+over HTTPS and was not independently authenticated. Rust component hashes were
+read from the pinned upstream channel manifest; that manifest was checked
+against its upstream HTTPS `.sha256` file, not an independently authenticated
+signature. Download and hash matching pins bytes, not a complete trust chain.
+
+The initial Buildroot build was started on Debian GNU/Linux 13.6, Linux
+7.0.0-3-pve x86-64, GCC 14.2.0, GNU Make 4.4.1, glibc 2.41-12+deb13u4.
+Buildroot required `bc` and `rsync`; the host lacked them, so the build used
+locally extracted Debian packages (not installed system-wide):
+
+- `bc_1.07.1-4_amd64.deb`, SHA-256
+  `d055a11f0f9c5f8fe78b31d502c01dfe46ddf9c24f753aaddadaaff95fcc75ad`.
+- `rsync_3.4.1+ds1-5+deb13u4_amd64.deb`, SHA-256
+  `8aa122f6ba8d2ff112c72bb9814ee096ee516f0213b36b98bbe79c83c92fb226`.
+
+The selected C target is `x86_64-buildroot-linux-musl`; Rust's corresponding
+userland target is `x86_64-unknown-linux-musl`. The Buildroot toolchain itself
+executes on the GNU host, and its host dynamic-loader/library closure is not the
+same as the musl target libraries. Capture and import that execution closure
+before attempting to run the toolchain in an isolated derivation.
+
+This file records an in-progress bootstrap, not a completed seed import or a
+reproducibility claim. The Rust archives are individually hash-pinned but are
+not yet imported as an executable closure. Buildroot itself builds using ambient
+host tools and downloads sources; later builds must use explicit verified store
+inputs as described in the plan.
+
+## Verified source prototype
+
+`ruix fetch-source URL SHA256 NAME --store DIR` downloads a source archive
+outside the build sandbox and registers it as a verified single-file seed. It
+is not yet the network-enabled fixed-output derivation specified by the plan.
+`ruix unpack-source ARCHIVE DEST tar.xz` can inspect an archive outside the
+store. `crates/source` also provides the same extractor as a builder executable;
+its input label must be `source`, its output label `out`, and its sole argument
+is `tar`, `tar.gz`, or `tar.xz`. Relative links are supported only if their
+resolved link graph remains inside the archive; absolute or escaping links and
+special files are rejected. Some valid upstream archives may still be rejected.
+
+The development helper was built with rustc 1.99.0
+(`b940084d7eb6a299eb4bfeb8e34901bc051e7ac4`) and the workspace `Cargo.lock`:
+
+```sh
+CARGO_BUILD_JOBS=1 CARGO_TARGET_DIR=/tmp/ruix-phase3-bootstrap/helper-target \
+  RUSTFLAGS='-C target-feature=+crt-static' cargo build --release \
+  --target x86_64-unknown-linux-gnu -p ruix-source
+sha256sum /tmp/ruix-phase3-bootstrap/helper-target/x86_64-unknown-linux-gnu/release/ruix-source
+RUIX_SOURCE_HELPER=/tmp/ruix-phase3-bootstrap/helper-target/x86_64-unknown-linux-gnu/release/ruix-source \
+  CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test phase3_unpack -- --nocapture
+```
+
+On this host the helper SHA-256 was
+`497d96e080a569a3ab57c262697d7242ac1ef21ce6bfc25ec79e69ad5f7d7bb6`.
+`file` identified it as a static PIE. The integration test imports that helper
+and a source tar as explicit seeds, evaluates the Steel `unpack-source` helper,
+and unpacks the archive in the ordinary offline namespace build. Without
+`RUIX_SOURCE_HELPER`, this particular demonstration is reported as not run;
+it is not evidence that the complete Phase 3 gate passed. A separately fetched
+and verified Cargo 1.98.1 archive was also unpacked inside a derivation using
+the earlier regular-file-only helper (`89c3a05b6e402702a8a2e0e2a528665256ebefc855f21bc341822fa8e4b733d9`); its
+extracted `cargo` binary SHA-256 was
+`da77c8b33849312255ccde3179198ada4c8deb370488d050286146b1d1b27e14`.
+
+The binary is dynamically linked and names `/lib64/ld-linux-x86-64.so.2`.
+Its `ldd` output on the development host included `libdl.so.2`,
+`libgcc_s.so.1`, `librt.so.1`, `libpthread.so.0`, `libm.so.6`, and `libc.so.6`.
+The Rust compiler additionally uses its packaged `librustc_driver` and LLVM
+shared objects and host `libz.so.1`. These are observations, not yet a verified
+or imported complete execution closure. `ruix closure` traverses references
+recorded in store outputs; it does not infer ELF interpreter or `DT_NEEDED`
+requirements, and must not be treated as proof that an executable can run.
+
+## Offline Rust compiler demonstration
+
+`bootstrap/prepare-rust-demo.sh` records and recreates the initial Rust-only
+proof on the matching Debian 13.6 host. It builds three static development
+helpers, imports them and the named GNU host runtime as hash-verified seeds,
+fetches the pinned Rust compiler and standard-library archives, then builds
+`bootstrap/examples/rust-hello.scm`. The example assembles a sysroot from the
+three declared Rust outputs and uses the Rust-provided `rust-lld` to compile
+`hello.rs` for `x86_64-unknown-linux-musl` in an offline derivation.
+
+On the recorded host, the result was a static x86-64 ELF with SHA-256
+`05a6acaaa14daf8b901a6daff791fb29fc93d2e59271e6d17d0ed358518a8b1f`.
+It printed `hello from ruix musl` when mounted alone and executed in an
+unprivileged Bubblewrap user, PID, mount and network namespace. This is a
+controlled Rust compiler proof, not yet a coreutils build or a Phase 3 gate.
+The generated helper, loader and GNU runtime hashes in the example are specific
+to the recorded host; differing artifacts must be recorded and intentionally
+updated rather than accepted under those hashes.
+
+The current `ruix-run` development helper has SHA-256
+`0e96f8f7c23ee012d6f175deb9ee40336d99e86b5dcf14419bf09bd733613041`;
+`ruix-sysroot` has SHA-256
+`5f2a076d5e6735bcdeb58898fc5195d2f5fe6854fe3493055051859d5547bb06`.
+The GNU runtime archive SHA-256 is
+`67b72fbe9ae073231fa3769bf6bb9c163e55ebf7efc108438e1421e3dd21ec44`;
+its glibc loader SHA-256 is
+`c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307`.
+These hashes identify local development seed artifacts and do not establish a
+portable or source-bootstrapped trust root.
+
+## uutils source prefetch (not yet a package build)
+
+The published `coreutils` 0.12.0 crate and its upstream `Cargo.lock` are pinned
+in `seed-manifest.toml`. The copied lock file records the 488 registry packages
+and their checksums. On the development host, `cargo vendor --locked
+--manifest-path <coreutils-0.12.0>/Cargo.toml <vendor-dir>` prefetched those
+packages, and GNU tar with sorted names, numeric owner/group 0 and mtime 1,
+piped into `xz -T1 -3`, produced the recorded vendor archive hash. To recreate the archive, first verify and extract the pinned crate, then run
+`cargo vendor --locked --manifest-path <extracted-crate>/Cargo.toml <vendor-dir>`.
+From the vendor directory, run `tar --sort=name --mtime=@1 --owner=0 --group=0
+--numeric-owner -cf - . | xz -T1 -3 > <archive>` and verify the recorded SHA-256.
+`bootstrap/prepare-uutils-sources.sh` imports that archive and the pinned crate,
+then unpacks both through offline derivations. It expects the archive at
+`$RUIX_BOOTSTRAP_DIR/downloads/coreutils-0.12.0-vendor.tar.xz` (or under the
+default cache directory). This is preparatory work: uutils itself has not yet
+been built in a derivation. Host Cargo resolved the pinned lockfile against the
+vendor directory with `cargo metadata --offline --locked`; this only checks
+dependency resolution and does not demonstrate an offline package build.

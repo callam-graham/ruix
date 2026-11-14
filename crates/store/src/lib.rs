@@ -11,7 +11,9 @@ use std::{
 };
 use thiserror::Error;
 mod build;
+mod source;
 pub use build::{BuildReport, OutputMetadata};
+pub use ruix_source::{ArchiveFormat, unpack_archive};
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -23,6 +25,8 @@ pub enum Error {
     Contract(#[from] ruix_common::Error),
     #[error("seed hash mismatch: expected {expected}, got {actual}")]
     HashMismatch { expected: String, actual: String },
+    #[error("source: {0}")]
+    Source(String),
     #[error("build: {0}")]
     Build(String),
     #[error("invalid seed: {0}")]
@@ -92,19 +96,7 @@ impl Store {
         expected: &str,
         name: &str,
     ) -> Result<String> {
-        if expected.len() != 64
-            || !expected
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            || name.is_empty()
-            || name.len() > 80
-            || !name.as_bytes()[0].is_ascii_alphanumeric()
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"+-_.".contains(&b))
-        {
-            return Err(Error::InvalidSeed("invalid digest or name".into()));
-        }
+        validate_seed_fields(expected, name)?;
         let seed = Input::Seed {
             sha256: expected.into(),
             name: name.into(),
@@ -183,6 +175,22 @@ impl Store {
         }
         Ok(path)
     }
+}
+fn validate_seed_fields(expected: &str, name: &str) -> Result<()> {
+    if expected.len() != 64
+        || !expected
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        || name.is_empty()
+        || name.len() > 80
+        || !name.as_bytes()[0].is_ascii_alphanumeric()
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+-_.".contains(&b))
+    {
+        return Err(Error::InvalidSeed("invalid digest or name".into()));
+    }
+    Ok(())
 }
 fn hash_file(path: &Path) -> Result<String> {
     if !fs::symlink_metadata(path)?.file_type().is_file() {

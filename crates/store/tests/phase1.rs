@@ -54,6 +54,7 @@ fn drv(seed: &Input, name: &str, args: &[&str], dep: Option<&Derivation>) -> Der
         env: BTreeMap::new(),
         inputs,
         outputs: BTreeMap::from([("out".into(), Output::Ordinary)]),
+        mounts: BTreeMap::new(),
     }
 }
 fn plan(ds: &[Derivation], root: &Derivation) -> BuildPlan {
@@ -141,6 +142,11 @@ fn phase1_gate() {
         .unwrap()
         .references;
     assert_eq!(refs, vec![a.output_path("out").unwrap()]);
+    let ref_path = refdrv.output_path("out").unwrap();
+    let closure = store.closure(std::slice::from_ref(&ref_path)).unwrap();
+    assert_eq!(closure.len(), 2);
+    assert!(closure.contains(&a.output_path("out").unwrap()) && closure.contains(&ref_path));
+    assert!(store.closure(&["/ruix/store/missing".into()]).is_err());
     let tree = drv(&seed, "tree", &["write-tree"], None);
     store
         .build(&plan(std::slice::from_ref(&tree), &tree), bwrap)

@@ -32,3 +32,27 @@
       (list (seed-input "seed" builder) (package-input "a" source "out"))
       (list (ordinary-output "out")))))
 (define (module . declarations) (cons "module" declarations))
+;; This helper is itself an explicit static seed; unpacking runs as an ordinary
+;; offline derivation with the archive and executable mounted as declared inputs.
+(define (unpack-source name system unpacker source format)
+  (package name system
+    (derivation "unpacker" "self" (list (string-field "archive format" format)) (list)
+      (list (seed-input "unpacker" unpacker) (seed-input "source" source))
+      (list (ordinary-output "out")))))
+(define (runtime-mount destination input path)
+  (list "runtime-mount" (string-field "mount destination" destination)
+        (string-field "mount input" input) (string-field "mount path" path)))
+(define (derivation-with-mounts builder path args env inputs outputs mounts)
+  (list "derivation-v2" (string-field "builder" builder) (string-field "builder path" path)
+        (list-field "arguments" args) (list-field "environment" env)
+        (list-field "inputs" inputs) (list-field "outputs" outputs) (list-field "mounts" mounts)))
+;; Assemble a Rust seed sysroot using only declared compiler and std outputs.
+(define (assemble-rust-sysroot name system helper compiler hoststd targetstd compiler-path host-path target-path)
+  (package name system
+    (derivation "helper" "self" (list (string-field "compiler path" compiler-path)
+                                      (string-field "host std path" host-path)
+                                      (string-field "target std path" target-path))
+      (list)
+      (list (seed-input "helper" helper) (package-input "compiler" compiler "out")
+            (package-input "hoststd" hoststd "out") (package-input "targetstd" targetstd "out"))
+      (list (ordinary-output "out")))))
