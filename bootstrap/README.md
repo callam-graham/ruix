@@ -77,12 +77,12 @@ and ran alone in an isolated namespace. The narrowly scoped helper is a
 bootstrap demonstration; dependencies, build scripts and procedural macros are
 not yet covered.
 
-The provisional profile links the Buildroot BusyBox and musl seeds and the
-store-built Rust hello program. `ruix closure` reported those three objects and
-the profile; mounting only those objects in an isolated namespace ran both the
-shell and Rust hello. Hello is a compiler demonstration, not the required Rust
-core utility. Linux, musl, uutils, networking tools and OpenSSH package recipes,
-Cargo's host execution closure, and the completed profile gate remain open.
+The first provisional profile links the Buildroot BusyBox and musl seeds and
+the store-built Rust hello program. `ruix closure` reported those three objects
+and the profile; mounting only those objects in an isolated namespace ran both
+the shell and Rust hello. Linux, musl, networking and OpenSSH package recipes,
+complete seed-tool execution closures, and the completed Phase 3 gate remain
+open.
 
 ## Verified source prototype
 
@@ -159,7 +159,7 @@ its glibc loader SHA-256 is
 These hashes identify local development seed artifacts and do not establish a
 portable or source-bootstrapped trust root.
 
-## uutils source prefetch (not yet a package build)
+## Offline uutils build and profile
 
 The published `coreutils` 0.12.0 crate and its upstream `Cargo.lock` are pinned
 in `seed-manifest.toml`. The copied lock file records the 488 registry packages
@@ -174,7 +174,28 @@ From the vendor directory, run `tar --sort=name --mtime=@1 --owner=0 --group=0
 then unpacks both through offline derivations. On the recorded host, both
 outputs were successfully built in the offline sandbox. It expects the archive at
 `$RUIX_BOOTSTRAP_DIR/downloads/coreutils-0.12.0-vendor.tar.xz` (or under the
-default cache directory). This is preparatory work: uutils itself has not yet
-been built in a derivation. Host Cargo resolved the pinned lockfile against the
-vendor directory with `cargo metadata --offline --locked`; this only checks
-dependency resolution and does not demonstrate an offline package build.
+default cache directory). Host Cargo also resolved the pinned lockfile against the vendor directory
+with `cargo metadata --offline --locked`.
+
+`bootstrap/prepare-uutils-build.sh` builds the selected `echo` utility with
+`cargo build --offline --locked --no-default-features --features echo` in an
+offline derivation, using the pinned Rust and Cargo archives, vendor tree and
+the explicitly imported host GNU linker inputs. Those inputs include the
+recorded host's GCC 14 startup objects and glibc libraries, archived as
+`aad533e8f7d2be9f8e1abaf4583849d0e46ae4898601defa72338d942471fd5f`.
+This is a development seed, not a source-built or portable host toolchain.
+The static musl uutils binary had SHA-256
+`bb73b2fef91741989d1099acf05263632075c33cfb5403dfc04b9a434793debf`.
+
+A second profile contains the Buildroot BusyBox shell, its musl loader, and the
+store-built uutils binary. Mounting only its `ruix closure` in an isolated
+namespace ran `/bin/sh -c '/bin/echo hello-from-uutils-profile'`. The compiler remaps the source and vendor paths; the resulting closure contained
+only the profile, BusyBox, musl and uutils binary. This exercises one Rust utility and shell, not
+the still-missing package recipes or the full Phase 3 gate.
+
+The Linux 6.12.73 and musl 1.2.5 source hashes used in the Buildroot seed are
+also recorded in `seed-manifest.toml`. They match the hash files shipped with
+the pinned Buildroot release; they are source pins, not ruix package recipes.
+The musl 1.2.5 upstream tarball currently fails extraction because its global
+PAX metadata header is rejected; source import succeeds, but that unpack
+limitation must be addressed before a source-based musl recipe can run.

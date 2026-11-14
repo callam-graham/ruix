@@ -45,3 +45,15 @@ source_sha256 = "a179dc3f3af0389cbd0a8d238ea047abbd72b47225bb49cbadb9a3824a44938
 lockfile = "bootstrap/uutils-coreutils-0.12.0.Cargo.lock"
 lockfile_sha256 = "435e47c355a32c33e6d401face0889a6816517f6a3c4bccea77b52ffefb19498"
 vendor_archive_sha256 = "d9221a204f5135748b0dcbd63ada4b76328c1283b826e675f73fd2724a97dac6"
+
+# Source versions and digests used by the pinned Buildroot configuration.
+# These pins do not yet constitute package build recipes.
+[linux_source]
+version = "6.12.73"
+url = "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.73.tar.xz"
+sha256 = "4059d394cbf8e9548df36d37e0b8a80c4409ac4e14ecc5019a72a770ef7b41ba"
+
+[musl_source]
+version = "1.2.5"
+url = "https://musl.libc.org/releases/musl-1.2.5.tar.gz"
+sha256 = "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
