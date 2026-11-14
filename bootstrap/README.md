@@ -198,5 +198,6 @@ also recorded in `seed-manifest.toml`. They match the hash files shipped with
 the pinned Buildroot release; they are source pins, not ruix package recipes.
 The extractor accepts harmless global PAX comments, including the one in the
 musl 1.2.5 source archive, and rejects global fields that might alter file
-interpretation. The upstream musl archive has been extracted with the updated
-helper; a source-based musl build recipe remains to be implemented.
+interpretation. The upstream Linux and musl archives have been unpacked and published by
+offline derivations with the updated helper; their source-based build recipes
+remain to be implemented.
