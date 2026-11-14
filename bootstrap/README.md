@@ -109,7 +109,7 @@ RUIX_SOURCE_HELPER=/tmp/ruix-phase3-bootstrap/helper-target/x86_64-unknown-linux
 ```
 
 On this host the helper SHA-256 was
-`497d96e080a569a3ab57c262697d7242ac1ef21ce6bfc25ec79e69ad5f7d7bb6`.
+`917aa065380a1e0893485fdeef4bbf7dbe7dce08a9a6a5cef901607a68a5bf97`.
 `file` identified it as a static PIE. The integration test imports that helper
 and a source tar as explicit seeds, evaluates the Steel `unpack-source` helper,
 and unpacks the archive in the ordinary offline namespace build. Without
@@ -196,6 +196,7 @@ the still-missing package recipes or the full Phase 3 gate.
 The Linux 6.12.73 and musl 1.2.5 source hashes used in the Buildroot seed are
 also recorded in `seed-manifest.toml`. They match the hash files shipped with
 the pinned Buildroot release; they are source pins, not ruix package recipes.
-The musl 1.2.5 upstream tarball currently fails extraction because its global
-PAX metadata header is rejected; source import succeeds, but that unpack
-limitation must be addressed before a source-based musl recipe can run.
+The extractor accepts harmless global PAX comments, including the one in the
+musl 1.2.5 source archive, and rejects global fields that might alter file
+interpretation. The upstream musl archive has been extracted with the updated
+helper; a source-based musl build recipe remains to be implemented.

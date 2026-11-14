@@ -205,3 +205,30 @@ fn archive_links_are_confined_and_not_followed_during_extraction() {
         assert!(!dst.exists());
     }
 }
+
+#[test]
+fn global_pax_comments_are_accepted_but_semantic_overrides_are_rejected() {
+    let temp = tempfile::tempdir().unwrap();
+    for (name, data, valid) in [
+        ("comment", &b"16 comment=note\n"[..], true),
+        ("path", &b"18 path=../escape\n"[..], false),
+    ] {
+        let path = temp.path().join(format!("{name}.tar"));
+        let mut tar = tar::Builder::new(fs::File::create(&path).unwrap());
+        let mut header = tar::Header::new_ustar();
+        header.set_size(data.len() as u64);
+        header.set_mode(0o644);
+        header.set_entry_type(tar::EntryType::new(b'g'));
+        header.set_cksum();
+        tar.append_data(&mut header, "pax_global_header", data)
+            .unwrap();
+        let mut header = tar::Header::new_ustar();
+        header.set_size(4);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, "safe", &b"data"[..]).unwrap();
+        tar.finish().unwrap();
+        let result = unpack_archive(&path, &temp.path().join(name), ArchiveFormat::Tar);
+        assert_eq!(result.is_ok(), valid, "{result:?}");
+    }
+}

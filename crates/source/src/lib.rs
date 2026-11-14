@@ -64,6 +64,25 @@ pub fn unpack_archive(source: &Path, destination: &Path, format: ArchiveFormat) 
             return Err(Error::Source("archive entry limit exceeded".into()));
         }
         let mut entry = entry.map_err(|e| Error::Source(format!("archive entry: {e}")))?;
+        // Global PAX fields can change the meaning of subsequent entries. Only
+        // comments are harmless to ignore; reject all other global metadata.
+        if entry.header().entry_type().is_pax_global_extensions() {
+            if entry.size() > 1024 * 1024 {
+                return Err(Error::Source("global PAX header too large".into()));
+            }
+            let extensions = entry
+                .pax_extensions()
+                .map_err(|e| Error::Source(format!("global PAX header: {e}")))?
+                .ok_or_else(|| Error::Source("invalid global PAX header".into()))?;
+            for extension in extensions {
+                let extension =
+                    extension.map_err(|e| Error::Source(format!("global PAX header: {e}")))?;
+                if extension.key_bytes() != b"comment" {
+                    return Err(Error::Source("unsupported global PAX metadata".into()));
+                }
+            }
+            continue;
+        }
         let raw = entry
             .path()
             .map_err(|e| Error::Source(format!("archive path: {e}")))?;
