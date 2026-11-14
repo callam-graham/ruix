@@ -1,1 +1,403 @@
-//! Reserved for the ruix common component.
+//! Versioned build-plan data and deterministic derivation identities.
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+#[error("{0}")]
+pub struct Error(pub String);
+type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BuildPlan {
+    pub ir_version: u32,
+    pub derivations: Vec<Derivation>,
+    pub roots: Vec<OutputRef>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Derivation {
+    pub name: String,
+    pub system: String,
+    pub builder: BuilderRef,
+    pub args: Vec<String>,
+    #[serde(deserialize_with = "unique_map")]
+    pub env: BTreeMap<String, String>,
+    #[serde(deserialize_with = "unique_map")]
+    pub inputs: BTreeMap<String, Input>,
+    #[serde(deserialize_with = "unique_map")]
+    pub outputs: BTreeMap<String, Output>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BuilderRef {
+    pub input: String,
+    pub path: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Input {
+    Seed { sha256: String, name: String },
+    Derivation { id: String, output: String },
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Output {
+    Ordinary,
+    Fixed { sha256: String },
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(deny_unknown_fields)]
+pub struct OutputRef {
+    pub id: String,
+    pub output: String,
+}
+
+fn unique_map<'de, D, V>(deserializer: D) -> std::result::Result<BTreeMap<String, V>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    V: Deserialize<'de>,
+{
+    use serde::de::{Error as _, MapAccess, Visitor};
+    struct MapVisitor<V>(std::marker::PhantomData<V>);
+    impl<'de, V: Deserialize<'de>> Visitor<'de> for MapVisitor<V> {
+        type Value = BTreeMap<String, V>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("an object with unique keys")
+        }
+        fn visit_map<M: MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> std::result::Result<Self::Value, M::Error> {
+            let mut out = BTreeMap::new();
+            while let Some((key, value)) = map.next_entry::<String, V>()? {
+                if out.insert(key.clone(), value).is_some() {
+                    return Err(M::Error::custom(format!("duplicate key {key}")));
+                }
+            }
+            Ok(out)
+        }
+    }
+    deserializer.deserialize_map(MapVisitor(std::marker::PhantomData))
+}
+
+pub fn sha256(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+fn digest(prefix: &str, value: &impl Serialize) -> Result<[u8; 32]> {
+    let value = serde_json::to_value(value).map_err(|e| Error(e.to_string()))?;
+    let mut bytes = Vec::new();
+    canonical(&value, &mut bytes)?;
+    let mut h = Sha256::new();
+    h.update(prefix.as_bytes());
+    h.update(bytes);
+    Ok(h.finalize().into())
+}
+// RFC 8785 ordering compares UTF-16 code units, not Rust's UTF-8 ordering.
+fn canonical(v: &serde_json::Value, out: &mut Vec<u8>) -> Result<()> {
+    use serde_json::Value;
+    match v {
+        Value::Object(m) => {
+            out.push(b'{');
+            let mut keys: Vec<_> = m.keys().collect();
+            keys.sort_by_key(|s| s.encode_utf16().collect::<Vec<_>>());
+            for (i, k) in keys.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                out.extend(serde_json::to_vec(k).map_err(|e| Error(e.to_string()))?);
+                out.push(b':');
+                canonical(&m[*k], out)?;
+            }
+            out.push(b'}');
+        }
+        Value::Array(a) => {
+            out.push(b'[');
+            for (i, v) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',');
+                }
+                canonical(v, out)?;
+            }
+            out.push(b']');
+        }
+        Value::Number(n) if !n.is_i64() && !n.is_u64() => {
+            return Err(Error("non-integer JSON number".into()));
+        }
+        _ => out.extend(serde_json::to_vec(v).map_err(|e| Error(e.to_string()))?),
+    }
+    Ok(())
+}
+fn base32(bytes: &[u8]) -> String {
+    const A: &[u8] = b"abcdefghijklmnopqrstuvwxyz234567";
+    let (mut bits, mut buffer) = (0, 0u32);
+    let mut s = String::new();
+    for &b in bytes {
+        buffer = (buffer << 8) | b as u32;
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            s.push(A[((buffer >> bits) & 31) as usize] as char);
+        }
+    }
+    if bits > 0 {
+        s.push(A[((buffer << (5 - bits)) & 31) as usize] as char);
+    }
+    s
+}
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+fn valid_hash(s: &str) -> bool {
+    s.len() == 64
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+fn name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 80
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+-_.".contains(&b))
+}
+fn env_name(s: &str) -> bool {
+    let mut b = s.bytes();
+    matches!(b.next(),Some(c) if c.is_ascii_alphabetic() || c==b'_')
+        && b.all(|c| c.is_ascii_alphanumeric() || c == b'_')
+}
+fn safe_path(s: &str) -> bool {
+    !s.is_empty()
+        && s.split('/')
+            .all(|c| !c.is_empty() && c != "." && c != ".." && !c.contains('\0'))
+}
+impl Derivation {
+    pub fn id(&self) -> Result<String> {
+        Ok(hex(&digest("ruix-derivation-v1\n", self)?))
+    }
+    pub fn output_path(&self, output: &str) -> Result<String> {
+        if !self.outputs.contains_key(output) {
+            return Err(Error(format!("unknown output {output}")));
+        }
+        let r = OutputRef {
+            id: self.id()?,
+            output: output.into(),
+        };
+        Ok(format!(
+            "/ruix/store/{}-{}-{output}",
+            base32(&digest("ruix-output-v1\n", &r)?),
+            self.name
+        ))
+    }
+    fn validate(&self) -> Result<()> {
+        if !name(&self.name)
+            || self.system.is_empty()
+            || !self.system.is_ascii()
+            || self.system.contains('\0')
+        {
+            return Err(Error("invalid derivation name or system".into()));
+        }
+        if !self.inputs.contains_key(&self.builder.input) || !safe_path(&self.builder.path) {
+            return Err(Error("invalid builder input or path".into()));
+        }
+        if matches!(
+            self.inputs.get(&self.builder.input),
+            Some(Input::Seed { .. })
+        ) && self.builder.path != "self"
+        {
+            return Err(Error("single-file seed builder path must be self".into()));
+        }
+        if self.outputs.is_empty() {
+            return Err(Error("derivation has no outputs".into()));
+        }
+        for (k, v) in &self.env {
+            if !env_name(k)
+                || k.starts_with("RUIX_")
+                || k == "SOURCE_DATE_EPOCH"
+                || v.contains('\0')
+            {
+                return Err(Error(format!(
+                    "invalid or reserved environment variable {k}"
+                )));
+            }
+        }
+        if self.args.iter().any(|s| s.contains('\0')) {
+            return Err(Error("NUL in argument".into()));
+        }
+        for (k, v) in &self.inputs {
+            if !name(k) {
+                return Err(Error(format!("invalid input label {k}")));
+            }
+            match v {
+                Input::Seed { sha256, name: n } if valid_hash(sha256) && name(n) => (),
+                Input::Derivation { id, output } if valid_hash(id) && name(output) => (),
+                _ => return Err(Error(format!("invalid input {k}"))),
+            }
+        }
+        for (k, v) in &self.outputs {
+            if !name(k) || matches!(v, Output::Fixed {sha256} if !valid_hash(sha256)) {
+                return Err(Error(format!("invalid output {k}")));
+            }
+        }
+        Ok(())
+    }
+}
+impl Input {
+    pub fn seed_path(&self) -> Result<String> {
+        match self {
+            Self::Seed { name, .. } => Ok(format!(
+                "/ruix/store/{}-{name}",
+                base32(&digest("ruix-seed-v1\n", self)?)
+            )),
+            _ => Err(Error("not a seed".into())),
+        }
+    }
+}
+impl BuildPlan {
+    pub fn validate(&self) -> Result<()> {
+        if self.ir_version != 1 {
+            return Err(Error("unsupported IR version".into()));
+        }
+        let mut all = BTreeMap::new();
+        let mut previous = String::new();
+        for d in &self.derivations {
+            d.validate()
+                .map_err(|e| Error(format!("{}: {e}", d.name)))?;
+            let id = d.id()?;
+            if id <= previous {
+                return Err(Error("derivations must be unique and sorted by ID".into()));
+            }
+            previous = id.clone();
+            all.insert(id, d);
+        }
+        if self.roots.is_empty() || self.roots.windows(2).any(|w| w[0] >= w[1]) {
+            return Err(Error("roots must be nonempty, unique and sorted".into()));
+        }
+        fn visit(
+            r: &OutputRef,
+            all: &BTreeMap<String, &Derivation>,
+            active: &mut BTreeSet<String>,
+            seen: &mut BTreeSet<String>,
+        ) -> Result<()> {
+            let d = all
+                .get(&r.id)
+                .ok_or_else(|| Error(format!("missing derivation {}", r.id)))?;
+            if !d.outputs.contains_key(&r.output) {
+                return Err(Error(format!("{}: missing output {}", r.id, r.output)));
+            }
+            if active.contains(&r.id) {
+                return Err(Error(format!("dependency cycle at {}", r.id)));
+            }
+            if seen.contains(&r.id) {
+                return Ok(());
+            }
+            active.insert(r.id.clone());
+            for v in d.inputs.values() {
+                if let Input::Derivation { id, output } = v {
+                    visit(
+                        &OutputRef {
+                            id: id.clone(),
+                            output: output.clone(),
+                        },
+                        all,
+                        active,
+                        seen,
+                    )?;
+                }
+            }
+            active.remove(&r.id);
+            seen.insert(r.id.clone());
+            Ok(())
+        }
+        let (mut active, mut seen) = (BTreeSet::new(), BTreeSet::new());
+        for r in &self.roots {
+            visit(r, &all, &mut active, &mut seen)?;
+        }
+        if seen.len() != all.len() {
+            return Err(Error("plan contains unreachable derivations".into()));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample() -> Derivation {
+        Derivation {
+            name: "example".into(),
+            system: "x86_64-unknown-linux-gnu".into(),
+            builder: BuilderRef {
+                input: "seed".into(),
+                path: "self".into(),
+            },
+            args: vec!["write".into()],
+            env: BTreeMap::new(),
+            inputs: BTreeMap::from([(
+                "seed".into(),
+                Input::Seed {
+                    sha256: "a".repeat(64),
+                    name: "fixture".into(),
+                },
+            )]),
+            outputs: BTreeMap::from([("out".into(), Output::Ordinary)]),
+        }
+    }
+    #[test]
+    fn identity_and_paths_are_stable_and_input_addressed() {
+        let a = sample();
+        let id = a.id().unwrap();
+        let path = a.output_path("out").unwrap();
+        assert_eq!(id.len(), 64);
+        assert!(path.starts_with("/ruix/store/"));
+        assert_eq!(id, a.clone().id().unwrap());
+        assert_eq!(path, a.clone().output_path("out").unwrap());
+        let mut changed = a.clone();
+        changed.args.push("new".into());
+        assert_ne!(id, changed.id().unwrap());
+        assert_ne!(path, changed.output_path("out").unwrap());
+    }
+    #[test]
+    fn validates_references_and_rejects_invalid_fields() {
+        let d = sample();
+        let root = OutputRef {
+            id: d.id().unwrap(),
+            output: "out".into(),
+        };
+        let plan = BuildPlan {
+            ir_version: 1,
+            derivations: vec![d.clone()],
+            roots: vec![root],
+        };
+        assert!(plan.validate().is_ok());
+        let mut p = plan.clone();
+        p.roots[0].id = "0".repeat(64);
+        assert!(p.validate().is_err());
+        let mut p = plan.clone();
+        p.derivations[0].builder.path = "../escape".into();
+        assert!(p.validate().is_err());
+        let mut p = plan.clone();
+        p.derivations[0]
+            .env
+            .insert("RUIX_OUTPUT".into(), "x".into());
+        assert!(p.validate().is_err());
+        let mut p = plan;
+        p.ir_version = 2;
+        assert!(p.validate().is_err());
+    }
+    #[test]
+    fn canonical_order_uses_utf16() {
+        let v = serde_json::json!({"\u{e000}": 1,"\u{10000}":2});
+        let mut bytes = vec![];
+        canonical(&v, &mut bytes).unwrap();
+        assert_eq!(String::from_utf8(bytes).unwrap(), "{\"𐀀\":2,\"\":1}");
+    }
+    #[test]
+    fn rejects_duplicate_map_keys() {
+        let d = sample();
+        let mut value = serde_json::to_string(&d).unwrap();
+        value = value.replace("\"env\":{}", "\"env\":{\"X\":\"1\",\"X\":\"2\"}");
+        assert!(serde_json::from_str::<Derivation>(&value).is_err());
+    }
+}

@@ -343,10 +343,11 @@ The phases below are planned work, not evidence of implemented features. Update
 this record after each gate with the demonstration commands/results and remaining
 limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 
-- **Current state:** Phase 0 scaffold and initial contracts are in place. The
-  English Guix 1.5.0 HTML reference remains in `docs/reference/guix/`.
-- **Next phase:** Phase 1.
-- **Completed implementation phases:** Phase 0.
+- **Current state:** Phase 1 local store and sandboxed derivation demonstration
+  is implemented. The English Guix 1.5.0 HTML reference remains in
+  `docs/reference/guix/`.
+- **Next phase:** Phase 2.
+- **Completed implementation phases:** Phases 0 and 1.
 
 **Phase 0 — 2026-11-13 (working tree):** Created the seven-crate workspace,
 project guidance, initial versioned build contracts, and a static development
@@ -358,6 +359,30 @@ passed. The artifact itself is not distributed; a rebuilt seed must be recorded
 and verified. No store, sandbox, Steel evaluator, or runtime functionality is
 implemented. The initial path and encoding choices deliberately do not promise
 Guix compatibility. Next: Phase 1.
+
+**Phase 1 — 2026-11-13 (working tree):** Implemented versioned plan types,
+canonical derivation and store identities, verified seed imports, SQLite output
+registration, namespace builds, named outputs, content hashes and reference
+metadata, locked publication, recovery, and reuse. On Linux 7.0.0-3-pve x86-64,
+with rustc 1.99.0 and Bubblewrap 0.12.0, the unprivileged command
+`RUIX_TEST_AMBIENT=secret cargo test --workspace` passed. The Phase 1 integration
+tests built dependent A and B in two fresh stores and checked matching bytes and
+hashes, identity changes, reuse, bad seed and fixed-output hashes, clean
+execution environment, inaccessible undeclared host file and network listener,
+read-only input, failed-builder non-registration, multi-output and directory
+publication, competing builds, and recovery from simulated interrupted staging
+and publication. `cargo check --workspace`, `cargo metadata --no-deps
+--format-version 1`, and `cargo fmt --all -- --check` passed. The recorded
+fixture provenance and hashes are in `docs/test-seed.md`.
+
+The development implementation requires Bubblewrap and working unprivileged
+Linux namespaces, and deliberately uses a project-specific encoding and store
+rather than Guix formats. Store ownership is trusted; read-only modes are not
+protection against the store owner. The sandbox does not disable nested user
+namespaces on this host. Reference scanning, fixed-output limitations, recovery,
+and the lack of a Phase 1 CLI are documented in `docs/contracts.md`. There is
+no claim of arbitrary package reproducibility or production sandbox hardening.
+Next: Phase 2.
 
 For each completed phase, record:
 

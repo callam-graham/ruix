@@ -3,3 +3,13 @@ name = "ruix-store"
 version = "0.1.0"
 edition = "2024"
 publish = false
+
+[dependencies]
+ruix-common = { path = "../common" }
+ruix-builder = { path = "../builder" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+serde_json = "1"
+fs2 = "0.4"
+tempfile = "3"
+thiserror = "2"

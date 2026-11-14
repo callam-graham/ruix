@@ -3,3 +3,7 @@ name = "ruix-builder"
 version = "0.1.0"
 edition = "2024"
 publish = false
+
+[dependencies]
+ruix-common = { path = "../common" }
+thiserror = "2"

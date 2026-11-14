@@ -1,6 +1,6 @@
 # Initial build contracts (IR version 1)
 
-This is a design contract, not an implemented API. It covers Phase 1; the
+This is the versioned Phase 1 contract; the
 Steel transport will be chosen in Phase 2. The [Guix manual's derivation and
 store sections](reference/guix/README.md#relevant-sections) are the design
 reference. ruix does not promise Guix's wire format, hash algorithm, or store
@@ -31,7 +31,8 @@ full 32-byte digest (52 characters), not Nix/Guix base32.
 `name` is 1–80 ASCII letters, digits, `+`, `-`, `_`, or `.`, and must start
 with an ASCII letter or digit. `system` is a nonempty ASCII platform identifier
 such as `x86_64-unknown-linux-gnu`. `builder` is an input file reference:
-`{"input":"LABEL","path":"bin/builder"}`. `args` is an ordered array of
+`{"input":"LABEL","path":"bin/builder"}`. When the input is a single-file
+seed, the path must be `self` and denotes that file itself. `args` is an ordered array of
 strings; `env` is an object of explicit string values with nonempty POSIX-style
 variable names (`[A-Za-z_][A-Za-z0-9_]*`). No host environment is inherited.
 Builder-relative paths use slash-separated, nonempty components, excluding `.`
@@ -54,10 +55,8 @@ referenced derivation itself.
 `outputs` is a nonempty object keyed by output name (same name rule), whose
 value is either `{"kind":"ordinary"}` or
 `{"kind":"fixed","sha256":"HEX"}`. Phase 1 fixed outputs are single files
-whose bytes must match the digest; directory hashing and network-enabled fetches
-are deferred. Ordinary outputs can be files or directories; Phase 1 must define
-and document a deterministic content-tree encoding before recording their
-actual hashes. Actual content hashes and discovered store references are
+whose bytes must match the digest; network-enabled fetches are deferred. Ordinary outputs can be files or directories; the deterministic content-tree
+encoding is specified below. Actual content hashes and discovered store references are
 metadata and do not affect derivation identity.
 
 The derivation ID is SHA-256 of `ruix-derivation-v1\n` followed by the canonical
@@ -88,10 +87,8 @@ The full plan is validated before execution: schema, names, references, platform
 cycles, root reachability, canonical order, and seed availability/verification.
 Unused derivations are rejected. Errors should identify the derivation, field,
 and offending reference without discarding the underlying IO or sandbox error.
-Build failures never register successful outputs. Phase 1 must specify and test
-locking, staging, interrupted builds, publication and registration recovery
-before claiming its gate. The current contract does not claim implementation of
-those behaviors.
+Build failures never register successful outputs. Locking, staging, and
+publication recovery are specified below.
 
 ## Later IR
 
@@ -100,3 +97,67 @@ its runtime services and activation inputs. `ServiceSpec` will describe a
 lowered runtime service and its dependency and process supervision requirements.
 Their complete fields and versions remain provisional until Phase 4; Steel's
 composition graph is distinct from the supervisor's runtime graph.
+
+## Phase 1 execution and storage
+
+The current Rust library implements this contract for unprivileged Linux builds.
+`Store::open` takes an exclusive advisory lock for the store's lifetime. A new
+store must be an empty directory; a marker distinguishes it from other data.
+The backing directory is trusted and private to the store owner: read-only mode
+bits and verified hashes protect against accidental changes, not an owner who
+can chmod or race store files. The SQLite database and store objects must remain
+on the same reliable local filesystem, and callers must use the store lock.
+
+`Store::build` takes a plan and an absolute path to a trusted Bubblewrap
+executable. It requires the derivation's system to equal the Rust target used
+to compile the store. Bubblewrap 0.12.0 is the tested namespace launcher; Linux
+must permit unprivileged user, PID, mount, UTS, IPC, and network namespaces.
+Failure to create any required namespace fails the build; there is no unsandboxed
+fallback. Bubblewrap runs with a cleared host environment, null stdin, no
+capabilities, no host home, shell, or device tree, and only declared read-only
+input mounts. The build root contains a writable scratch `/ruix/store` and
+`/tmp`; only declared named outputs may remain. It maps the invoking user/group
+to uid/gid 0 inside the namespace and sets `SOURCE_DATE_EPOCH=1` and hostname
+`ruix-build`. Nested user namespaces are not disabled on this host; the tested
+kernel's mount restrictions and dropped capabilities remain part of the sandbox
+boundary. These development sandboxes are not yet a production hardening claim.
+
+The engine sets `RUIX_INPUT_<hex>` and `RUIX_OUTPUT_<hex>` to the logical path
+for each label. `<hex>` is the uppercase two-digit hexadecimal encoding of
+each ASCII byte of the label, making the mapping unambiguous. For example,
+`out` maps to `RUIX_OUTPUT_6F7574`. `RUIX_` and `SOURCE_DATE_EPOCH` are reserved;
+all other builder environment variables are explicitly declared. Output paths
+are supplied this way because embedding an output's path in its own derivation
+would create a hash cycle. The initial CLI is a placeholder; the working entry
+point is the Rust store API, demonstrated in `crates/store/tests/phase1.rs`.
+
+Outputs may be regular files or directories; a top-level symlink is rejected to
+avoid following it when mounting an input. Nested symlinks are stored as links.
+Other file types are rejected. Files are finalized as `0444` or `0555` depending
+on whether any executable bit was set; directories are `0555`. A fixed output
+must be a regular file and is checked against SHA-256 of its raw bytes.
+
+The recorded content hash is SHA-256 of `ruix-tree-v1\n` followed by this
+recursive binary encoding: a file is byte `f`, one byte (`0` or `1`) for
+executability, an unsigned 64-bit big-endian byte length and its contents; a
+symlink is byte `l`, a length and its raw target bytes; a directory is byte `d`,
+an unsigned 64-bit entry count, then for each entry its name's byte length,
+raw name bytes, and recursively encoded object. Directory entries are sorted by
+raw name bytes. Ownership, timestamps, and other permissions are not hashed.
+The content hash is separate from derivation identity and fixed-output SHA-256.
+Reference metadata scans file contents and symlink targets for the fixed-width
+store hash prefix of registered objects and the current derivation's outputs.
+The scan is conservative: hash matches are recorded even if the name differs,
+and an unknown well-formed store hash is rejected rather than silently omitted.
+It does not follow links or scan seed bytes for references; this phase's seeds
+are individual static artifacts with no declared runtime closure.
+
+All outputs are staged under the locked store, validated, normalized and synced.
+They are renamed into the backing store, the store directory is synced, and
+one SQLite transaction registers all of them. A failed builder or output check
+registers nothing. Store opening removes unregistered published objects and
+abandoned staging entries after a crash; registered objects are retained. A
+failed publication invokes the same recovery. Reuse checks output hashes and
+read-only permissions; imported seeds are rehashed before execution. An exclusive
+store-wide lock serializes competing operations, including competing builds of
+the same derivation. The lock favors correctness over parallel build throughput.

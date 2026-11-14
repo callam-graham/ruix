@@ -16,12 +16,12 @@ later at self-hosting and a reduced binary trust root.
 The workspace has `common`, `store`, `builder`, `evaluator`, `activator`,
 `supervisor`, and `cli` crates. `scheme/` holds future Steel definitions;
 `tests/` holds integration fixtures. The [initial contracts](docs/contracts.md)
-and [test seed](docs/test-seed.md) describe Phase 1's starting point, not
-implemented functionality.
+and [test seed](docs/test-seed.md) describe the implemented Phase 1 contracts
+and test fixture.
 
-Current phase: Phase 1 is next; Phase 0 is complete. Follow the phase gates and
-update the plan's progress record and this file as scope or commands change.
+Current phase: Phase 2 is next; Phases 0 and 1 are complete. Follow the phase
+gates and update the plan's progress record and this file as scope or commands change.
 Validate the scaffold with `cargo metadata --no-deps` and
-`cargo check --workspace`; use focused behavior and failure tests for subsequent
-implementation. Namespace demonstrations require a Linux host that permits the
+`cargo check --workspace` and `RUIX_TEST_AMBIENT=secret cargo test --workspace`;
+use focused behavior and failure tests for subsequent implementation. Namespace demonstrations require a Linux host that permits the
 necessary unprivileged namespaces; report unavailable capabilities explicitly.
