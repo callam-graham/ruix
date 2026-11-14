@@ -236,7 +236,10 @@ impl Derivation {
         for (destination, mount) in &self.mounts {
             if !matches!(
                 destination.as_str(),
-                "/lib64/ld-linux-x86-64.so.2" | "/lib/x86_64-linux-gnu"
+                "/lib64/ld-linux-x86-64.so.2"
+                    | "/lib/x86_64-linux-gnu"
+                    | "/lib/ld-musl-x86_64.so.1"
+                    | "/bin/sh"
             ) || !self.inputs.contains_key(&mount.input)
                 || !safe_path(&mount.path)
                 || matches!(self.inputs.get(&mount.input), Some(Input::Seed { .. }))

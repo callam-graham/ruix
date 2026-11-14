@@ -204,9 +204,9 @@ To execute GNU-host bootstrap tools while keeping the sandbox hermetic, an IR v2
 derivation may carry `mounts`, an object keyed by sandbox destination. Each
 value is `{"input":"LABEL","path":"self"}` for the root of a declared
 input, or a slash-separated relative path within a declared directory input.
-Phase 3 initially permits only `/lib64/ld-linux-x86-64.so.2` and
-`/lib/x86_64-linux-gnu`; the former must be a file, the latter a directory.
-Each is mounted read-only from a verified input. Targets outside these two paths,
+Phase 3 permits `/lib64/ld-linux-x86-64.so.2`, `/lib/ld-musl-x86_64.so.1`,
+`/bin/sh` and `/lib/x86_64-linux-gnu`. The first three must be files and the
+last a directory. Each is mounted read-only from a verified input. Other targets,
 escaping relative paths, missing inputs, and symlink escapes are errors. No host
 filesystem object is made visible implicitly. The derivation ID uses
 `ruix-derivation-v2\n` when mounts are present; an empty mount object is omitted

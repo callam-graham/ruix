@@ -168,3 +168,98 @@ fn declared_host_runtime_can_execute_dynamic_tool_offline() {
         .join(root.trim().strip_prefix("/ruix/store/").unwrap());
     assert_eq!(fs::read(path).unwrap(), b"hello\n");
 }
+
+#[test]
+fn declared_musl_shell_is_available_to_build_tools() {
+    let (Some(unpacker), Some(runner), Some(busybox), Some(loader)) = (
+        std::env::var_os("RUIX_SOURCE_HELPER"),
+        std::env::var_os("RUIX_RUN_HELPER"),
+        std::env::var_os("RUIX_BUSYBOX"),
+        std::env::var_os("RUIX_MUSL_LOADER"),
+    ) else {
+        eprintln!("bootstrap inputs not supplied; musl shell demonstration not run");
+        return;
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let store = temp.path().join("store");
+    let tool_archive = temp.path().join("tool.tar");
+    let bytes = fs::read(&busybox).unwrap();
+    let mut tar = tar::Builder::new(fs::File::create(&tool_archive).unwrap());
+    let mut header = tar::Header::new_gnu();
+    header.set_mode(0o755);
+    header.set_size(bytes.len() as u64);
+    header.set_cksum();
+    tar.append_data(&mut header, "bin/sh", bytes.as_slice())
+        .unwrap();
+    tar.finish().unwrap();
+    let cli = env!("CARGO_BIN_EXE_ruix");
+    let mut origins = String::new();
+    for (name, path) in [
+        ("unpacker", Path::new(&unpacker)),
+        ("runner", Path::new(&runner)),
+        ("busybox", Path::new(&busybox)),
+        ("loader", Path::new(&loader)),
+        ("tool-archive", tool_archive.as_path()),
+    ] {
+        let hash = ruix_common::sha256(&fs::read(path).unwrap());
+        origins.push_str(&format!("(origin \"{name}\" \"{hash}\")"));
+        let result = Command::new(cli)
+            .args([
+                "import-seed",
+                path.to_str().unwrap(),
+                &hash,
+                name,
+                "--store",
+                store.to_str().unwrap(),
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+    let module = temp.path().join("shell.scm");
+    fs::write(
+        &module,
+        format!(
+            r#"(module {origins}
+      (unpack-source "tool-tree" "x86_64-unknown-linux-gnu" "unpacker" "tool-archive" "tar")
+      (package "shell-check" "x86_64-unknown-linux-gnu"
+        (derivation-with-mounts "runner" "self"
+          (list "bin/sh" "-c" "/bin/sh -c 'echo shell-ok'") (list)
+          (list (seed-input "runner" "runner") (seed-input "busybox" "busybox")
+                (seed-input "loader" "loader") (package-input "tool" "tool-tree" "out"))
+          (list (ordinary-output "out"))
+          (list (runtime-mount "/bin/sh" "busybox" "self")
+                (runtime-mount "/lib/ld-musl-x86_64.so.1" "loader" "self"))))
+      (root "shell-check" "out"))"#
+        ),
+    )
+    .unwrap();
+    let result = Command::new(cli)
+        .args([
+            "build",
+            module.to_str().unwrap(),
+            "--store",
+            store.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let root = String::from_utf8(result.stdout).unwrap();
+    assert_eq!(
+        fs::read(
+            store
+                .join("store")
+                .join(root.trim().strip_prefix("/ruix/store/").unwrap())
+        )
+        .unwrap(),
+        b"shell-ok\n"
+    );
+}

@@ -91,7 +91,7 @@ pub fn run(
         cmd.arg("--ro-bind").arg(host).arg(logical);
     }
     if !derivation.mounts.is_empty() {
-        cmd.args(["--dir", "/lib", "--dir", "/lib64"]);
+        cmd.args(["--dir", "/bin", "--dir", "/lib", "--dir", "/lib64"]);
     }
     for (destination, mount) in &derivation.mounts {
         let logical = labels
@@ -113,7 +113,11 @@ pub fn run(
         }
         let metadata = std::fs::metadata(&source)?;
         match destination.as_str() {
-            "/lib64/ld-linux-x86-64.so.2" if metadata.is_file() => (),
+            "/lib64/ld-linux-x86-64.so.2" | "/lib/ld-musl-x86_64.so.1" | "/bin/sh"
+                if metadata.is_file() =>
+            {
+                ()
+            }
             "/lib/x86_64-linux-gnu" if metadata.is_dir() => (),
             _ => {
                 return Err(Error::Invalid(format!(
