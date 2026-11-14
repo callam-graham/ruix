@@ -80,9 +80,8 @@ not yet covered.
 The first provisional profile links the Buildroot BusyBox and musl seeds and
 the store-built Rust hello program. `ruix closure` reported those three objects
 and the profile; mounting only those objects in an isolated namespace ran both
-the shell and Rust hello. Linux, musl, networking and OpenSSH package recipes,
-complete seed-tool execution closures, and the completed Phase 3 gate remain
-open.
+the shell and Rust hello. Linux, networking and OpenSSH package recipes, complete seed-tool execution
+closures, and the completed Phase 3 gate remain open.
 
 ## Verified source prototype
 
@@ -199,5 +198,13 @@ the pinned Buildroot release; they are source pins, not ruix package recipes.
 The extractor accepts harmless global PAX comments, including the one in the
 musl 1.2.5 source archive, and rejects global fields that might alter file
 interpretation. The upstream Linux and musl archives have been unpacked and published by
-offline derivations with the updated helper; their source-based build recipes
-remain to be implemented.
+offline derivations with the updated helper. `bootstrap/prepare-musl-build.sh`
+builds musl 1.2.5 from the verified source in an offline derivation, with the
+Buildroot cross-compiler, recorded GNU host `make`, and a declared BusyBox shell
+and musl loader. Its shared libc was an x86-64 ELF with SHA-256
+`1e5fe14f00f9e7d2e94119859b2df190d1519405dcd6bbc918ea05ebdff32e33`;
+the Buildroot shell ran in an isolated namespace with that libc as its loader.
+`bootstrap/prepare-rebuilt-musl-profile.sh` assembles a second profile that
+selects the source-built musl loader and the store-built uutils binary; mounting
+only its recorded closure ran the BusyBox shell and uutils echo in an isolated
+namespace. Linux, networking and OpenSSH source build recipes remain.
