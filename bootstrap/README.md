@@ -31,6 +31,26 @@ not yet imported as an executable closure. Buildroot itself builds using ambient
 host tools and downloads sources; later builds must use explicit verified store
 inputs as described in the plan.
 
+## Completed Buildroot seed build
+
+The pinned configuration completed on the recorded host. Its GCC 13.4.0
+cross-compiler built a statically linked x86-64 musl C hello-world, which ran
+on the host. The generated BusyBox shell also ran in an unprivileged Bubblewrap
+user, PID, mount and network namespace with just the BusyBox binary and its musl
+interpreter mounted. The checks used the Buildroot output directly, not store
+inputs. On this host the relevant output hashes were:
+
+- BusyBox: `7edb0ba7f576110fde3d61b3850718f9506dfb3d5951737167b96854f273b39a`.
+- musl loader/libc: `54e966cc767c4ecd36ace6cfcfea3ffcb4c725bd078aed3f7995c14f20a0b440`.
+- GCC toolchain wrapper: `ec40929cd19244240e56d06ae0829c1cd9db9c7893a68a3001cab08832858265`.
+- GCC driver: `ea15d258b8d4b947ec9e06227ad5e41d430aa6329046311da79877ecc382c403`.
+
+The driver and wrapper are GNU-host executables and depend on the host loader
+and libc; the complete compiler execution closure, including its subordinate
+programs and target sysroot, still needs to be recorded and imported. The
+Buildroot output records build paths and is not yet a portable store artifact.
+These observations do not establish the Phase 3 profile or package-build gate.
+
 ## Verified source prototype
 
 `ruix fetch-source URL SHA256 NAME --store DIR` downloads a source archive
