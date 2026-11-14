@@ -69,8 +69,12 @@ which ran alone in an isolated namespace. This checks the dependencies exercised
 by this compilation, not every program in the SDK.
 
 `bootstrap/examples/cargo-version.scm` also ran the pinned Cargo 1.98.1 binary
-with the declared GNU runtime in an offline derivation. This exercises only
-`cargo --version`; build scripts, procedural macros, and linker execution are
+with the declared GNU runtime in an offline derivation. A second example,
+`bootstrap/examples/cargo-hello.scm`, uses pinned Cargo and rustc to compile
+a dependency-free musl program in an offline derivation. Its static PIE output
+had SHA-256 `eae157d3fce042306ff84ba835ca8558e7174693033d2fde1be7abe4143603aa`
+and ran alone in an isolated namespace. The narrowly scoped helper is a
+bootstrap demonstration; dependencies, build scripts and procedural macros are
 not yet covered.
 
 The provisional profile links the Buildroot BusyBox and musl seeds and the

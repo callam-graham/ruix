@@ -14,6 +14,10 @@ bootstrap/prepare-rust-demo.sh
 "$ruix" build bootstrap/examples/c-hello.scm --store "$store_dir"
 "$ruix" fetch-source https://static.rust-lang.org/dist/2026-09-03/cargo-1.98.1-x86_64-unknown-linux-gnu.tar.xz ea1de9f9e23107d97ee2b41a72c552f34064a593da503789218387aee59f3ba4 cargo-source --store "$store_dir"
 "$ruix" build bootstrap/examples/cargo-version.scm --store "$store_dir"
+tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C bootstrap/examples/cargo-hello -cf "$cache_dir/cargo-hello.tar" .
+"$ruix" import-seed "$cache_dir/cargo-hello.tar" 7ccdebc6201a38ca358ee9b6b56ed1f531f80c68dca4a0597de05688f5436a23 cargo-project --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-cargo-hello" e3044b5b9c863c8e2f681c4c9cca31593cd417f5beb43fdf12b93e53c03b994c cargo-helper --store "$store_dir"
+"$ruix" build bootstrap/examples/cargo-hello.scm --store "$store_dir"
 profile=$("$ruix" build bootstrap/examples/bootstrap-profile.scm --store "$store_dir" | tail -n 1)
 printf '%s\n' "$profile"
 closure_output=$("$ruix" closure "$profile" --store "$store_dir")
