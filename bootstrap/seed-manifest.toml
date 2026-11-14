@@ -10,6 +10,8 @@ release_key_fingerprint = "18C7DF2819C1733D822D599EA500D6EE9CB0E540"
 defconfig = "bootstrap/buildroot/ruix_defconfig"
 defconfig_sha256 = "34a9976cbc63f13aca8edb80a5dce7a93347ead51ad05047c4a08aea4978bea6"
 target = "x86_64-buildroot-linux-musl"
+# Local SDK produced on the host described in bootstrap/README.md; not an upstream checksum.
+local_sdk_sha256 = "75c2c1cc0b455546375f44c545885e6d8cbe5396219376da5f2ddf4d2312dd15"
 
 [rust]
 version = "1.98.1"

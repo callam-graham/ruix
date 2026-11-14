@@ -51,6 +51,35 @@ programs and target sysroot, still needs to be recorded and imported. The
 Buildroot output records build paths and is not yet a portable store artifact.
 These observations do not establish the Phase 3 profile or package-build gate.
 
+## Store-imported SDK and provisional profile
+
+`make sdk` produced the locally generated Buildroot SDK archive with SHA-256
+`75c2c1cc0b455546375f44c545885e6d8cbe5396219376da5f2ddf4d2312dd15`.
+`bootstrap/prepare-buildroot-demo.sh` requires this exact archive and the
+recorded Buildroot outputs, imports them as verified seeds, and builds the
+examples. The SDK archive is a locally generated artifact: the hash is not an
+upstream release checksum, and the Buildroot SDK archive process has not been
+shown to be reproducible across machines.
+
+The C example unpacks the SDK in an offline derivation, then runs its cross
+compiler with an explicitly declared GNU loader and runtime. The result is a
+static x86-64 musl executable, SHA-256
+`02dd434dbb951e7fae6d623832643bbb9ade5a03ede5e617ab6b15f7e3a55a55`,
+which ran alone in an isolated namespace. This checks the dependencies exercised
+by this compilation, not every program in the SDK.
+
+`bootstrap/examples/cargo-version.scm` also ran the pinned Cargo 1.98.1 binary
+with the declared GNU runtime in an offline derivation. This exercises only
+`cargo --version`; build scripts, procedural macros, and linker execution are
+not yet covered.
+
+The provisional profile links the Buildroot BusyBox and musl seeds and the
+store-built Rust hello program. `ruix closure` reported those three objects and
+the profile; mounting only those objects in an isolated namespace ran both the
+shell and Rust hello. Hello is a compiler demonstration, not the required Rust
+core utility. Linux, musl, uutils, networking tools and OpenSSH package recipes,
+Cargo's host execution closure, and the completed profile gate remain open.
+
 ## Verified source prototype
 
 `ruix fetch-source URL SHA256 NAME --store DIR` downloads a source archive

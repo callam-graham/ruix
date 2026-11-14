@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Requires the exact local Buildroot outputs recorded in bootstrap/README.md.
+cache_dir=${RUIX_BOOTSTRAP_DIR:-"${XDG_CACHE_HOME:-$HOME/.cache}/ruix-phase3"}
+store_dir="$cache_dir/source-store"
+helper_dir="$cache_dir/helper-target/x86_64-unknown-linux-gnu/release"
+ruix=target/debug/ruix
+bootstrap/prepare-rust-demo.sh
+"$ruix" import-seed "$cache_dir/output/images/x86_64-buildroot-linux-musl_sdk-buildroot.tar.gz" 75c2c1cc0b455546375f44c545885e6d8cbe5396219376da5f2ddf4d2312dd15 buildroot-sdk --store "$store_dir"
+"$ruix" import-seed bootstrap/examples/hello.c 2393ddb52d0a06a31cbc550ce870c4bd18780917878bcfad2ff609ca61b95cd7 hello-c-source --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-profile" 567ca741af9feea1e2052555dcfc5c9e3959818a4fdb163f608cba85be640019 profile-helper --store "$store_dir"
+"$ruix" import-seed "$cache_dir/output/target/bin/busybox" 7edb0ba7f576110fde3d61b3850718f9506dfb3d5951737167b96854f273b39a busybox --store "$store_dir"
+"$ruix" import-seed "$cache_dir/output/target/lib/libc.so" 54e966cc767c4ecd36ace6cfcfea3ffcb4c725bd078aed3f7995c14f20a0b440 musl-loader --store "$store_dir"
+"$ruix" build bootstrap/examples/c-hello.scm --store "$store_dir"
+"$ruix" fetch-source https://static.rust-lang.org/dist/2026-09-03/cargo-1.98.1-x86_64-unknown-linux-gnu.tar.xz ea1de9f9e23107d97ee2b41a72c552f34064a593da503789218387aee59f3ba4 cargo-source --store "$store_dir"
+"$ruix" build bootstrap/examples/cargo-version.scm --store "$store_dir"
+profile=$("$ruix" build bootstrap/examples/bootstrap-profile.scm --store "$store_dir" | tail -n 1)
+printf '%s\n' "$profile"
+closure_output=$("$ruix" closure "$profile" --store "$store_dir")
+mapfile -t closure <<< "$closure_output"
+bwrap_args=(--unshare-all --die-with-parent --dir /ruix --dir /ruix/store)
+for logical in "${closure[@]}"; do
+  bwrap_args+=(--ro-bind "$store_dir${logical#/ruix}" "$logical")
+done
+profile_backing="$store_dir${profile#/ruix}"
+bwrap_args+=(--ro-bind "$profile_backing/bin" /bin --ro-bind "$profile_backing/lib" /lib)
+bwrap "${bwrap_args[@]}" -- /bin/sh -c 'echo hello from profile shell; /bin/hello'

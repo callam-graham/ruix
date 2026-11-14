@@ -1,0 +1,36 @@
+(module
+ (origin "profile-helper" "567ca741af9feea1e2052555dcfc5c9e3959818a4fdb163f608cba85be640019")
+ (origin "busybox" "7edb0ba7f576110fde3d61b3850718f9506dfb3d5951737167b96854f273b39a")
+ (origin "musl-loader" "54e966cc767c4ecd36ace6cfcfea3ffcb4c725bd078aed3f7995c14f20a0b440")
+ (origin "unpacker" "497d96e080a569a3ab57c262697d7242ac1ef21ce6bfc25ec79e69ad5f7d7bb6")
+ (origin "runner" "0e96f8f7c23ee012d6f175deb9ee40336d99e86b5dcf14419bf09bd733613041")
+ (origin "sysroot-helper" "5f2a076d5e6735bcdeb58898fc5195d2f5fe6854fe3493055051859d5547bb06")
+ (origin "rustc-source" "e974f036b28565f37c0f3bd92ddefa809bee16c04f9dcf07b9ed96e05aaaf7c4")
+ (origin "hoststd-source" "fa3ff450172a16c026944030230c5069947af93c728d9179971d44e5e0cfb561")
+ (origin "targetstd-source" "bd9f35880de21dab0e387e84009c00001ae7836a4ba565cb16823f13f75f325f")
+ (origin "gnu-libs-source" "67b72fbe9ae073231fa3769bf6bb9c163e55ebf7efc108438e1421e3dd21ec44")
+ (origin "gnu-loader" "c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307")
+ (origin "hello-source" "d06e1738c3d54ea186fc9361925b1ec146abb546f9655a617407788b6ac7dee1")
+ (unpack-source "rustc-tree" "x86_64-unknown-linux-gnu" "unpacker" "rustc-source" "tar.xz")
+ (unpack-source "hoststd-tree" "x86_64-unknown-linux-gnu" "unpacker" "hoststd-source" "tar.xz")
+ (unpack-source "targetstd-tree" "x86_64-unknown-linux-gnu" "unpacker" "targetstd-source" "tar.xz")
+ (unpack-source "gnu-libs" "x86_64-unknown-linux-gnu" "unpacker" "gnu-libs-source" "tar")
+ (assemble-rust-sysroot "rust-sysroot" "x86_64-unknown-linux-gnu" "sysroot-helper" "rustc-tree" "hoststd-tree" "targetstd-tree"
+  "rustc-1.98.1-x86_64-unknown-linux-gnu/rustc" "rust-std-1.98.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu" "rust-std-1.98.1-x86_64-unknown-linux-musl/rust-std-x86_64-unknown-linux-musl")
+ (package "rust-hello" "x86_64-unknown-linux-gnu"
+  (derivation-with-mounts "runner" "self"
+   (list "--artifact" "--tool-lib" "rustc-1.98.1-x86_64-unknown-linux-gnu/rustc/lib" "rustc-1.98.1-x86_64-unknown-linux-gnu/rustc/bin/rustc" "@input:source" "--target" "x86_64-unknown-linux-musl" "--sysroot" "@input:sysroot" "-C" "linker-flavor=ld.lld" "-C" "linker=@input:sysroot/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" "-C" "target-feature=+crt-static" "-o" "@output:out")
+   (list (environment "LD_LIBRARY_PATH" "/lib/x86_64-linux-gnu") (environment "HOME" "/tmp"))
+   (list (seed-input "runner" "runner") (seed-input "loader" "gnu-loader") (seed-input "source" "hello-source")
+         (package-input "tool" "rustc-tree" "out") (package-input "hoststd" "hoststd-tree" "out")
+         (package-input "targetstd" "targetstd-tree" "out") (package-input "sysroot" "rust-sysroot" "out") (package-input "libs" "gnu-libs" "out"))
+   (list (ordinary-output "out"))
+   (list (runtime-mount "/lib64/ld-linux-x86-64.so.2" "loader" "self") (runtime-mount "/lib/x86_64-linux-gnu" "libs" "self"))))
+ (package "bootstrap-profile" "x86_64-unknown-linux-gnu"
+  (derivation "profile-helper" "self"
+   (list "bin/busybox" "busybox" "bin/sh" "busybox" "bin/hello" "hello" "lib/ld-musl-x86_64.so.1" "loader")
+   (list)
+   (list (seed-input "profile-helper" "profile-helper") (seed-input "busybox" "busybox")
+         (seed-input "loader" "musl-loader") (package-input "hello" "rust-hello" "out"))
+   (list (ordinary-output "out"))))
+ (root "bootstrap-profile" "out"))
