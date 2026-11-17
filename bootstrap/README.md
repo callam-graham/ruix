@@ -230,3 +230,18 @@ namespace successfully ran the shell, uutils echo and `ip link show lo`.
 These provide an initial shell and networking tool; they do not supply the
 remaining Linux kernel image or OpenSSH recipes. The source-built BusyBox and
 musl derivations still use the recorded Buildroot seed to bootstrap their tools.
+
+`bootstrap/prepare-openssh.sh` builds pinned zlib 1.3.2 and OpenSSH 9.9p2 in
+offline derivations. This first OpenSSH build explicitly uses upstream's
+**experimental `--without-openssl` mode**, which supports only its limited
+internal crypto; it is not a production OpenSSH configuration or part of the
+core profile. The derivation builds `ssh`, `ssh-keygen`, `sshd`, and
+`sshd-session`, and strips debug information that otherwise retained the SDK
+in its runtime closure. The x86-64 executables use the musl loader. In an
+isolated namespace the client printed `OpenSSH_9.9p2, without OpenSSL`, and
+`ssh-keygen` created an Ed25519 host key with which `sshd -t` passed. A live
+connection reached privilege separation but failed because the unprivileged
+user namespace disallowed `setgroups`; an actual connection and an
+OpenSSL-backed build are not yet verified. The zlib archive came from the
+Buildroot source mirror after the upstream URL returned 404, and its digest
+matches the pinned Buildroot release.
