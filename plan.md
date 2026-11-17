@@ -348,7 +348,8 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   host-runtime mounts support offline musl C and Rust hello-world demonstrations.
   A provisional profile runs a source-built shell, networking applet and uutils
   echo from its recorded closure with a source-built musl loader; Linux userspace
-  headers build offline; experimental OpenSSH builds without OpenSSL. Complete
+  headers and an x86-64 kernel configuration build offline; experimental OpenSSH
+  builds without OpenSSL. A kernel image, complete
   execution closures, remaining recipes, and the final
   profile gate remain.
   The English Guix 1.5.0 HTML reference remains in `docs/reference/guix/`.

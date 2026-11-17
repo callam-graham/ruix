@@ -245,3 +245,12 @@ user namespace disallowed `setgroups`; an actual connection and an
 OpenSSL-backed build are not yet verified. The zlib archive came from the
 Buildroot source mirror after the upstream URL returned 404, and its digest
 matches the pinned Buildroot release.
+
+`bootstrap/prepare-linux-config.sh` generates the Linux 6.12.73 x86-64
+`defconfig` in an offline derivation using the recorded Buildroot SDK, GNU make,
+and BusyBox. It expects Debian bison 3.8.2 and flex 2.6.4 packages in the cache's
+`tools/` directory and verifies their SHA-256 digests before assembling the
+pinned host-tools archive. This configuration is not a kernel image. An
+experimental image build reached `objtool` but failed because its sandbox did
+not provide libelf headers or an unprefixed linker; those dependencies and a
+successful image build remain to be implemented and verified.
