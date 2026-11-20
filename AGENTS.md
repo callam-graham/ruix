@@ -19,7 +19,8 @@ The workspace has `common`, `store`, `source`, `builder`, `evaluator`, `activato
 and [test seed](docs/test-seed.md) describe the implemented Phase 1 contracts
 and test fixture. The [Phase 2 guide](docs/phase2.md) describes Steel
 modules and CLI commands. [Bootstrap notes](bootstrap/README.md) record
-Phase 3 pins, provenance, and remaining work.
+Phase 3 pins, provenance, and remaining work. Network-enabled fixed-output
+fetch derivations use IR version 3; ordinary builds remain offline.
 
 Current phase: Phase 3 is in progress; Phases 0–2 are complete. Follow the phase
 gates and update the plan's progress record and this file as scope or commands change.

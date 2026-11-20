@@ -56,3 +56,16 @@
       (list (seed-input "helper" helper) (package-input "compiler" compiler "out")
             (package-input "hoststd" hoststd "out") (package-input "targetstd" targetstd "out"))
       (list (ordinary-output "out")))))
+
+;; Network access is explicit and valid only for a single fixed output.
+(define (network-derivation builder path args env inputs outputs mounts)
+  (list "derivation-v3" (string-field "builder" builder) (string-field "builder path" path)
+        (list-field "arguments" args) (list-field "environment" env)
+        (list-field "inputs" inputs) (list-field "outputs" outputs) (list-field "mounts" mounts)))
+;; Fetch one verified file with explicitly declared DNS configuration.
+(define (fetch-source name system fetcher resolver url hash)
+  (package name system
+    (network-derivation "fetcher" "self" (list (string-field "source URL" url)) (list)
+      (list (seed-input "fetcher" fetcher) (seed-input "resolver" resolver))
+      (list (fixed-output "out" (string-field "source SHA-256" hash)))
+      (list (runtime-mount "/etc/resolv.conf" "resolver" "self")))))

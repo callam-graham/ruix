@@ -254,3 +254,13 @@ pinned host-tools archive. This configuration is not a kernel image. An
 experimental image build reached `objtool` but failed because its sandbox did
 not provide libelf headers or an unprefixed linker; those dependencies and a
 successful image build remain to be implemented and verified.
+
+`bootstrap/prepare-fixed-fetch.sh URL SHA256` builds and imports the recorded
+static `ruix-fetch` seed (SHA-256
+`28afc09e454bcb9028bc7a6c4d3a3401149664640756845dcab09ce6157ed526`)
+and the current resolver configuration as declared inputs, then builds an IR v3
+network-enabled fixed-output derivation. Its output must match the supplied hash.
+The resolver bytes affect derivation identity. A local HTTP server test verified
+the complete path, including rejection of a wrong output hash and network
+isolation for ordinary derivations. Direct outbound HTTPS was unavailable on
+the development host; HTTPS through this builder has not yet been demonstrated.

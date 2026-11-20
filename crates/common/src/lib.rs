@@ -19,6 +19,8 @@ pub struct BuildPlan {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Derivation {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub network: bool,
     pub name: String,
     pub system: String,
     pub builder: BuilderRef,
@@ -194,7 +196,9 @@ fn safe_path(s: &str) -> bool {
 }
 impl Derivation {
     pub fn id(&self) -> Result<String> {
-        let domain = if self.mounts.is_empty() {
+        let domain = if self.network {
+            "ruix-derivation-v3\n"
+        } else if self.mounts.is_empty() {
             "ruix-derivation-v1\n"
         } else {
             "ruix-derivation-v2\n"
@@ -240,6 +244,8 @@ impl Derivation {
                     | "/lib/x86_64-linux-gnu"
                     | "/lib/ld-musl-x86_64.so.1"
                     | "/bin/sh"
+                    | "/etc/resolv.conf"
+                    | "/etc/ssl/certs/ca-certificates.crt"
             ) || !self.inputs.contains_key(&mount.input)
                 || !safe_path(&mount.path)
                 || matches!(self.inputs.get(&mount.input), Some(Input::Seed { .. }))
@@ -247,6 +253,17 @@ impl Derivation {
             {
                 return Err(Error(format!("invalid runtime mount {destination}")));
             }
+        }
+        if self.network
+            && (self.outputs.len() != 1
+                || !self
+                    .outputs
+                    .values()
+                    .all(|o| matches!(o, Output::Fixed { .. })))
+        {
+            return Err(Error(
+                "network access requires exactly one fixed output".into(),
+            ));
         }
         if self.outputs.is_empty() {
             return Err(Error("derivation has no outputs".into()));
@@ -296,12 +313,15 @@ impl Input {
 }
 impl BuildPlan {
     pub fn validate(&self) -> Result<()> {
-        if self.ir_version != 1 && self.ir_version != 2 {
+        if self.ir_version != 1 && self.ir_version != 2 && self.ir_version != 3 {
             return Err(Error("unsupported IR version".into()));
         }
         let mut all = BTreeMap::new();
         let mut previous = String::new();
         for d in &self.derivations {
+            if self.ir_version < 3 && d.network {
+                return Err(Error("network access requires IR version 3".into()));
+            }
             if self.ir_version == 1 && !d.mounts.is_empty() {
                 return Err(Error("runtime mounts require IR version 2".into()));
             }
@@ -369,6 +389,7 @@ mod tests {
     use super::*;
     fn sample() -> Derivation {
         Derivation {
+            network: false,
             name: "example".into(),
             system: "x86_64-unknown-linux-gnu".into(),
             builder: BuilderRef {
@@ -427,7 +448,7 @@ mod tests {
             .insert("RUIX_OUTPUT".into(), "x".into());
         assert!(p.validate().is_err());
         let mut p = plan;
-        p.ir_version = 3;
+        p.ir_version = 4;
         assert!(p.validate().is_err());
     }
     #[test]

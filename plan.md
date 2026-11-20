@@ -348,7 +348,8 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   host-runtime mounts support offline musl C and Rust hello-world demonstrations.
   A provisional profile runs a source-built shell, networking applet and uutils
   echo from its recorded closure with a source-built musl loader; Linux userspace
-  headers and an x86-64 kernel configuration build offline; experimental OpenSSH
+  headers and an x86-64 kernel configuration build offline; fixed-output
+  derivations can fetch over the network; experimental OpenSSH
   builds without OpenSSL. A kernel image, complete
   execution closures, remaining recipes, and the final
   profile gate remain.

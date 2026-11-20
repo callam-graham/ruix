@@ -44,6 +44,7 @@ fn drv(seed: &Input, name: &str, args: &[&str], dep: Option<&Derivation>) -> Der
         );
     }
     Derivation {
+        network: false,
         name: name.into(),
         system: env!("RUIX_BUILD_PLATFORM").into(),
         builder: BuilderRef {

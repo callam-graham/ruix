@@ -1,5 +1,5 @@
 //! Execute a derivation with only its declared inputs in Linux namespaces.
-use ruix_common::{Derivation, Input};
+use ruix_common::{Derivation, Input, Output};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -36,6 +36,17 @@ pub fn run(
     scratch_store: &Path,
     bwrap: &Path,
 ) -> Result<(), Error> {
+    if derivation.network
+        && (derivation.outputs.len() != 1
+            || !derivation
+                .outputs
+                .values()
+                .all(|o| matches!(o, Output::Fixed { .. })))
+    {
+        return Err(Error::Invalid(
+            "network access requires exactly one fixed output".into(),
+        ));
+    }
     if !bwrap.is_absolute() {
         return Err(Error::Invalid("bubblewrap path must be absolute".into()));
     }
@@ -53,7 +64,6 @@ pub fn run(
         .args([
             "--unshare-user",
             "--unshare-pid",
-            "--unshare-net",
             "--unshare-uts",
             "--unshare-ipc",
             "--uid",
@@ -87,11 +97,27 @@ pub fn run(
             "SOURCE_DATE_EPOCH",
             "1",
         ]);
+    if !derivation.network {
+        cmd.arg("--unshare-net");
+    }
     for (logical, host) in inputs {
         cmd.arg("--ro-bind").arg(host).arg(logical);
     }
     if !derivation.mounts.is_empty() {
-        cmd.args(["--dir", "/bin", "--dir", "/lib", "--dir", "/lib64"]);
+        cmd.args([
+            "--dir",
+            "/bin",
+            "--dir",
+            "/lib",
+            "--dir",
+            "/lib64",
+            "--dir",
+            "/etc",
+            "--dir",
+            "/etc/ssl",
+            "--dir",
+            "/etc/ssl/certs",
+        ]);
     }
     for (destination, mount) in &derivation.mounts {
         let logical = labels
@@ -113,7 +139,11 @@ pub fn run(
         }
         let metadata = std::fs::metadata(&source)?;
         match destination.as_str() {
-            "/lib64/ld-linux-x86-64.so.2" | "/lib/ld-musl-x86_64.so.1" | "/bin/sh"
+            "/lib64/ld-linux-x86-64.so.2"
+            | "/lib/ld-musl-x86_64.so.1"
+            | "/bin/sh"
+            | "/etc/resolv.conf"
+            | "/etc/ssl/certs/ca-certificates.crt"
                 if metadata.is_file() =>
             {
                 ()
@@ -162,6 +192,7 @@ mod tests {
         symlink("/etc", tree.join("escape")).unwrap();
         let logical = "/ruix/store/test".to_string();
         let derivation = Derivation {
+            network: false,
             name: "mount-test".into(),
             system: "x86_64-unknown-linux-gnu".into(),
             builder: BuilderRef {

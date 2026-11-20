@@ -26,6 +26,8 @@ const ALLOWED: &[&str] = &[
     "fixed-output",
     "derivation",
     "derivation-with-mounts",
+    "network-derivation",
+    "fetch-source",
     "runtime-mount",
     "package",
     "root",
@@ -136,7 +138,7 @@ impl Context<'_> {
             .and_then(string)?;
         let r = match kind {
             "derivation" => record(recipe, kind, 7),
-            "derivation-v2" => record(recipe, kind, 8),
+            "derivation-v2" | "derivation-v3" => record(recipe, kind, 8),
             _ => Err(Error(format!("unknown derivation kind {kind}"))),
         }
         .map_err(|e| Error(format!("package {name}: {e}")))?;
@@ -225,7 +227,7 @@ impl Context<'_> {
             .map(|v| string(v).map(str::to_owned))
             .collect::<Result<Vec<_>>>()?;
         let mut mounts = BTreeMap::new();
-        if kind == "derivation-v2" {
+        if kind == "derivation-v2" || kind == "derivation-v3" {
             for mount in list(&r[7])? {
                 let x = record(mount, "runtime-mount", 4)?;
                 insert(
@@ -240,6 +242,7 @@ impl Context<'_> {
             }
         }
         let d = Derivation {
+            network: kind == "derivation-v3",
             name: name.into(),
             system: system.into(),
             builder: BuilderRef {
@@ -362,7 +365,9 @@ pub fn evaluate(source: &str) -> Result<BuildPlan> {
     let mut derivations: Vec<_> = ctx.built.into_values().collect();
     derivations.sort_by_key(|d| d.id().expect("serializable derivation"));
     references.sort();
-    let version = if derivations.iter().any(|d| !d.mounts.is_empty()) {
+    let version = if derivations.iter().any(|d| d.network) {
+        3
+    } else if derivations.iter().any(|d| !d.mounts.is_empty()) {
         2
     } else {
         1
@@ -379,4 +384,34 @@ pub fn evaluate(source: &str) -> Result<BuildPlan> {
 pub fn evaluate_file(path: &Path) -> Result<BuildPlan> {
     let s = std::fs::read_to_string(path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
     evaluate(&s).map_err(|e| Error(format!("{}: {e}", path.display())))
+}
+
+#[cfg(test)]
+mod network_tests {
+    use super::*;
+
+    #[test]
+    fn fetch_source_lowers_to_versioned_network_fixed_output() {
+        let hash = "a".repeat(64);
+        let module = format!(
+            r#"(module (origin "fetcher" "{hash}") (origin "resolver" "{hash}")
+            (fetch-source "download" "x86_64-unknown-linux-gnu" "fetcher" "resolver" "https://example.org/source" "{hash}")
+            (root "download" "out"))"#
+        );
+        let plan = evaluate(&module).unwrap();
+        assert_eq!(plan.ir_version, 3);
+        assert!(plan.derivations[0].network);
+        assert!(matches!(
+            plan.derivations[0].outputs["out"],
+            Output::Fixed { .. }
+        ));
+        assert!(plan.derivations[0].mounts.contains_key("/etc/resolv.conf"));
+        let invalid = format!(
+            r#"(module (origin "fetcher" "{hash}")
+            (package "download" "x86_64-unknown-linux-gnu"
+              (network-derivation "fetcher" "self" (list) (list) (list (seed-input "fetcher" "fetcher"))
+                (list (ordinary-output "out")) (list))) (root "download" "out"))"#
+        );
+        assert!(evaluate(&invalid).is_err());
+    }
 }

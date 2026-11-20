@@ -232,3 +232,131 @@ fn global_pax_comments_are_accepted_but_semantic_overrides_are_rejected() {
         assert_eq!(result.is_ok(), valid, "{result:?}");
     }
 }
+
+#[test]
+fn network_derivations_require_and_verify_a_single_fixed_output() {
+    use ruix_common::{BuildPlan, BuilderRef, Derivation, Output, OutputRef};
+    use std::{collections::BTreeMap, process::Command};
+    let tmp = tempfile::tempdir().unwrap();
+    let seed_file = tmp.path().join("fetcher");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/fetch.rs");
+    assert!(
+        Command::new("rustc")
+            .args(["--edition=2024", "-C", "target-feature=+crt-static"])
+            .arg(fixture)
+            .arg("-o")
+            .arg(&seed_file)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let seed_hash = sha256(&fs::read(&seed_file).unwrap());
+    let mut store = Store::open(tmp.path().join("store")).unwrap();
+    store
+        .import_seed(&seed_file, &seed_hash, "fetcher")
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let mut drv = Derivation {
+        network: true,
+        name: "network-fetch".into(),
+        system: "x86_64-unknown-linux-gnu".into(),
+        builder: BuilderRef {
+            input: "fetcher".into(),
+            path: "self".into(),
+        },
+        args: vec![address.to_string()],
+        env: BTreeMap::new(),
+        inputs: BTreeMap::from([(
+            "fetcher".into(),
+            Input::Seed {
+                sha256: seed_hash,
+                name: "fetcher".into(),
+            },
+        )]),
+        outputs: BTreeMap::from([(
+            "out".into(),
+            Output::Fixed {
+                sha256: sha256(b"verified"),
+            },
+        )]),
+        mounts: BTreeMap::new(),
+    };
+    let make_plan = |d: &Derivation| BuildPlan {
+        ir_version: 3,
+        derivations: vec![d.clone()],
+        roots: vec![OutputRef {
+            id: d.id().unwrap(),
+            output: "out".into(),
+        }],
+    };
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut request = [0; 256];
+        stream.read(&mut request).unwrap();
+        stream
+            .write_all(b"HTTP/1.0 200 OK\r\n\r\nverified")
+            .unwrap();
+    });
+    let plan = make_plan(&drv);
+    store.build(&plan, Path::new("/usr/bin/bwrap")).unwrap();
+    server.join().unwrap();
+    assert_eq!(
+        fs::read(
+            store
+                .backing_path(&drv.output_path("out").unwrap())
+                .unwrap()
+        )
+        .unwrap(),
+        b"verified"
+    );
+    // A fixed-output mismatch never registers the downloaded bytes.
+    let (url, server) = serve(b"wrong", "200 OK");
+    drv.args = vec![
+        url.trim_start_matches("http://")
+            .trim_end_matches("/source")
+            .into(),
+    ];
+    drv.name = "bad-network-fetch".into();
+    assert!(
+        store
+            .build(&make_plan(&drv), Path::new("/usr/bin/bwrap"))
+            .is_err()
+    );
+    server.join().unwrap();
+    assert!(
+        store
+            .output_metadata(&drv.id().unwrap(), "out")
+            .unwrap()
+            .is_none()
+    );
+    // Ordinary builders cannot connect to the host loopback listener.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    drv.args = vec![listener.local_addr().unwrap().to_string()];
+    drv.name = "offline-fetch".into();
+    drv.network = false;
+    assert!(
+        store
+            .build(&make_plan(&drv), Path::new("/usr/bin/bwrap"))
+            .is_err()
+    );
+    drv.network = true;
+    let mut old_version = plan.clone();
+    old_version.ir_version = 2;
+    assert!(old_version.validate().is_err());
+    drv.outputs.insert("out".into(), Output::Ordinary);
+    assert!(make_plan(&drv).validate().is_err());
+    drv.outputs.insert(
+        "out".into(),
+        Output::Fixed {
+            sha256: sha256(b"verified"),
+        },
+    );
+    drv.outputs.insert(
+        "other".into(),
+        Output::Fixed {
+            sha256: sha256(b"other"),
+        },
+    );
+    assert!(make_plan(&drv).validate().is_err());
+}

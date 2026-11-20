@@ -55,7 +55,7 @@ referenced derivation itself.
 `outputs` is a nonempty object keyed by output name (same name rule), whose
 value is either `{"kind":"ordinary"}` or
 `{"kind":"fixed","sha256":"HEX"}`. Phase 1 fixed outputs are single files
-whose bytes must match the digest; network-enabled fetches are deferred. Ordinary outputs can be files or directories; the deterministic content-tree
+whose bytes must match the digest. Network-enabled fetches use the version 3 extension described below. Ordinary outputs can be files or directories; the deterministic content-tree
 encoding is specified below. Actual content hashes and discovered store references are
 metadata and do not affect derivation identity.
 
@@ -171,8 +171,19 @@ network client must reject unsuccessful HTTP responses, verify the complete
 bytes against the declared hash before publication, and leave no registered
 object on mismatch or transfer failure. A verified existing seed may be reused.
 URLs are provenance; the verified bytes and seed name determine store identity.
-This is an incremental source-import mechanism, not yet the Phase 3 fixed-output
-fetch derivation or a toolchain bootstrap.
+This seed-import mechanism remains available alongside version 3 network
+fixed-output derivations. These derivations explicitly set `network: true`, use
+the `ruix-derivation-v3` identity domain, and have exactly one fixed output.
+The builder shares the host network namespace and can contact local services;
+its only filesystem inputs are the declared store inputs and runtime mounts.
+The store verifies the output bytes before publication, including after a
+successful network request. Ordinary derivations retain their isolated network
+namespace. DNS configuration and any trust files must be declared inputs; the
+builder inherits no host environment or implicit filesystem configuration.
+The `ruix-fetch` builder accepts one HTTP(S) URL without credentials, rejects
+HTTP errors, and limits downloads to 2 GiB. Its built-in TLS roots are part of
+the builder seed. The `fetch-source` Scheme helper declares the builder,
+resolver seed, URL and output hash.
 
 `ruix-source` implements this restricted extraction as an ordinary builder:
 `unpack-source` lowers to a derivation with explicit `unpacker` and `source`
