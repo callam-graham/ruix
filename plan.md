@@ -349,8 +349,8 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   A provisional profile runs a source-built shell, networking applet and uutils
   echo from its recorded closure with a source-built musl loader; Linux userspace
   headers and an x86-64 kernel configuration build offline; fixed-output
-  derivations can fetch over the network; experimental OpenSSH
-  builds without OpenSSL. A kernel image, complete
+  derivations can fetch over the network; OpenSSH builds with a pinned musl
+  OpenSSL seed. A kernel image, a live SSH connection, complete
   execution closures, remaining recipes, and the final
   profile gate remain.
   The English Guix 1.5.0 HTML reference remains in `docs/reference/guix/`.

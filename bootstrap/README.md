@@ -80,14 +80,14 @@ not yet covered.
 The first provisional profile links the Buildroot BusyBox and musl seeds and
 the store-built Rust hello program. `ruix closure` reported those three objects
 and the profile; mounting only those objects in an isolated namespace ran both
-the shell and Rust hello. Linux, networking and OpenSSH package recipes, complete seed-tool execution
-closures, and the completed Phase 3 gate remain open.
+the shell and Rust hello. At that point the remaining package recipes, seed-tool
+closures, and Phase 3 gate were still open.
 
 ## Verified source prototype
 
 `ruix fetch-source URL SHA256 NAME --store DIR` downloads a source archive
 outside the build sandbox and registers it as a verified single-file seed. It
-is not yet the network-enabled fixed-output derivation specified by the plan.
+is separate from the network-enabled fixed-output derivation described below.
 `ruix unpack-source ARCHIVE DEST tar.xz` can inspect an archive outside the
 store. `crates/source` also provides the same extractor as a builder executable;
 its input label must be `source`, its output label `out`, and its sole argument
@@ -207,7 +207,7 @@ the Buildroot shell ran in an isolated namespace with that libc as its loader.
 `bootstrap/prepare-rebuilt-musl-profile.sh` assembles a second profile that
 selects the source-built musl loader and the store-built uutils binary; mounting
 only its recorded closure ran the BusyBox shell and uutils echo in an isolated
-namespace. Linux, networking and OpenSSH source build recipes remain.
+namespace. At that point Linux, networking and OpenSSH source build recipes remained.
 
 `bootstrap/prepare-linux-headers.sh` builds Linux 6.12.73 userspace headers in
 an offline derivation using the declared Buildroot compiler, BusyBox shell and
@@ -264,3 +264,16 @@ The resolver bytes affect derivation identity. A local HTTP server test verified
 the complete path, including rejection of a wrong output hash and network
 isolation for ordinary derivations. Direct outbound HTTPS was unavailable on
 the development host; HTTPS through this builder has not yet been demonstrated.
+
+`bootstrap/prepare-openssh-ssl.sh` adds an OpenSSL-backed variant of the
+OpenSSH 9.9p2 source recipe. Its declared bootstrap input includes the pinned
+Alpine 3.21 `openssl-dev` and `libcrypto3` 3.3.7-r2 packages, whose hashes and
+source URLs are recorded in `bootstrap/prepare-elf-seed.sh`; this is a binary
+crypto seed rather than a source-built OpenSSL. The resulting x86-64 musl
+client has SHA-256
+`9e5022ac938bae7a9b7fdf77ae03c6a9580e3edf5dc83e7db454de49251e0fd3`.
+Its output includes `libcrypto.so.3`, and its recorded store closure contains
+only that output. In an isolated namespace `ssh -V` reported OpenSSH 9.9p2
+with OpenSSL 3.3.7; `ssh-keygen` generated an Ed25519 key and `sshd -t` passed.
+A live SSH connection is not yet verified: the unprivileged user namespace
+previously rejected the server's privilege-separation `setgroups` operation.
