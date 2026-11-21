@@ -11,7 +11,7 @@ defconfig = "bootstrap/buildroot/ruix_defconfig"
 defconfig_sha256 = "34a9976cbc63f13aca8edb80a5dce7a93347ead51ad05047c4a08aea4978bea6"
 target = "x86_64-buildroot-linux-musl"
 # Local SDK produced on the host described in bootstrap/README.md; not an upstream checksum.
-local_sdk_sha256 = "75c2c1cc0b455546375f44c545885e6d8cbe5396219376da5f2ddf4d2312dd15"
+local_sdk_sha256 = "d5d85d17acbaa79ba685686866329734f3925d2ec5f07b4c80f43c7273f72406"
 
 [rust]
 version = "1.98.1"

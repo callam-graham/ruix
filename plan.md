@@ -716,3 +716,20 @@ Next phase:
   derivations declaring their own runtime mounts. Validation:
   `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace` passed
   twice (39 test groups, no failures).
+- **Phase 3 continuation — 2026-11-21 (Buildroot SDK rebuild, input-audit scope):**
+  Direct repair (Wheatley). Rebuilt the missing Buildroot 2025.02.12 SDK from
+  the pinned source (rsync/bc installed on the host; the staging dir moved from
+  the RAM-backed /tmp to /home/hermes/ruix-bootstrap after the tmpfs filled,
+  and 31 host RPATHs that referenced the old path were re-pointed with
+  patchelf). The regenerated SDK archive (`d5d85d17…72406`) and busybox
+  (`b7b1e25a…138d`) differ from the recorded pins because the build path
+  changed; `output/target/lib/libc.so` reproduced its recorded hash exactly
+  (`54e966cc…`). Pins refreshed across scripts, examples, recipes, and the
+  seed manifest's explicitly local SDK hash; upstream checksums untouched. The
+  input-file ELF audit was scoped like the output audit: only derivations
+  declaring an execution context (phases or runtime mounts) audit their input
+  files; helper derivations that only copy or assemble data skip it (their
+  builder binaries are always audited). With this, prepare-buildroot-demo.sh
+  rebuilt and ran c-hello, cargo-version, and cargo-hello in namespaces;
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace` passed
+  twice (39 groups, no failures).

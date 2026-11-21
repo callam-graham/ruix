@@ -396,9 +396,16 @@ pub fn run(
         }
         std::os::unix::fs::symlink(source, target)?;
     }
-    for host in inputs.values() {
-        if std::fs::metadata(host)?.is_file() && elf_requirements(host)?.is_some() {
-            audit_elf(host, &[runtime_view.path().to_path_buf()])?;
+    // Audit declared input files only when this derivation declares an
+    // execution context (phases or runtime mounts). Helper derivations that
+    // merely copy or assemble data (profile assembly, unpacking) never
+    // execute their inputs, and the consumers of their outputs declare their
+    // own runtime views. The builder binary itself is always audited.
+    if !derivation.phases.is_empty() || !derivation.mounts.is_empty() {
+        for host in inputs.values() {
+            if std::fs::metadata(host)?.is_file() && elf_requirements(host)?.is_some() {
+                audit_elf(host, &[runtime_view.path().to_path_buf()])?;
+            }
         }
     }
     if Path::new(&builder).is_file() {

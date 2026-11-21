@@ -1,7 +1,7 @@
 (module
  (origin "unpacker" "ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c")
  (origin "runner" "2312da3b61868aca111d8d8cbd29cf497edec0cd1a5440825173d6d18a53c42e")
- (origin "buildroot-sdk" "75c2c1cc0b455546375f44c545885e6d8cbe5396219376da5f2ddf4d2312dd15")
+ (origin "buildroot-sdk" "d5d85d17acbaa79ba685686866329734f3925d2ec5f07b4c80f43c7273f72406")
  (origin "gnu-libs-source" "2280a78917c4f6e09ec4ce8e3b1bc9c368b3881376ba6baa515b0d2057e6a46c")
  (origin "gnu-loader" "438c546d8e8cc48496bf3a95f753051afd9db66a629a74e31a9ded71586b56e0")
  (origin "hello-c-source" "2393ddb52d0a06a31cbc550ce870c4bd18780917878bcfad2ff609ca61b95cd7")

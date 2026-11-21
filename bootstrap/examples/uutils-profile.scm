@@ -6,7 +6,7 @@
  (origin "gnu-link-source" "b41654c5e692275abd6f5b5e2b08f1ca182239a596256343ae99850b21919d27")
  (origin "rustc-wrapper" "46a9757e8a13a0f1f41ee579e636a19d6bf999bba35644213fa1b29820815b2f")
  (origin "profile-helper" "b06ceba28fea6cccffda1274aa68021b6f878f30efc65ea204b372bda62df85f")
- (origin "busybox" "7edb0ba7f576110fde3d61b3850718f9506dfb3d5951737167b96854f273b39a")
+ (origin "busybox" "b7b1e25a39e5795e35ab1ae023762173fc084b5fc3eaa62741d93c6f056f138d")
  (origin "musl-loader" "54e966cc767c4ecd36ace6cfcfea3ffcb4c725bd078aed3f7995c14f20a0b440")
  (origin "unpacker" "ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c")
  (origin "runner" "2312da3b61868aca111d8d8cbd29cf497edec0cd1a5440825173d6d18a53c42e")

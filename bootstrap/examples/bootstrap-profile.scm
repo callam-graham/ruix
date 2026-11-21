@@ -1,6 +1,6 @@
 (module
  (origin "profile-helper" "b06ceba28fea6cccffda1274aa68021b6f878f30efc65ea204b372bda62df85f")
- (origin "busybox" "7edb0ba7f576110fde3d61b3850718f9506dfb3d5951737167b96854f273b39a")
+ (origin "busybox" "b7b1e25a39e5795e35ab1ae023762173fc084b5fc3eaa62741d93c6f056f138d")
  (origin "musl-loader" "54e966cc767c4ecd36ace6cfcfea3ffcb4c725bd078aed3f7995c14f20a0b440")
  (origin "unpacker" "ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c")
  (origin "runner" "2312da3b61868aca111d8d8cbd29cf497edec0cd1a5440825173d6d18a53c42e")

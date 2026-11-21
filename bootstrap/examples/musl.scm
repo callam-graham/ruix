@@ -1,11 +1,11 @@
 (module
  (origin "unpacker" "ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c")
  (origin "musl-builder" "6587d0b37ac393161cfa55059ad02f39944c31bdb4006a05e74c233464166719")
- (origin "buildroot-sdk" "75c2c1cc0b455546375f44c545885e6d8cbe5396219376da5f2ddf4d2312dd15")
+ (origin "buildroot-sdk" "d5d85d17acbaa79ba685686866329734f3925d2ec5f07b4c80f43c7273f72406")
  (origin "gnu-libs-source" "2280a78917c4f6e09ec4ce8e3b1bc9c368b3881376ba6baa515b0d2057e6a46c")
  (origin "gnu-loader" "438c546d8e8cc48496bf3a95f753051afd9db66a629a74e31a9ded71586b56e0")
  (origin "musl-source" "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4")
- (origin "busybox" "7edb0ba7f576110fde3d61b3850718f9506dfb3d5951737167b96854f273b39a")
+ (origin "busybox" "b7b1e25a39e5795e35ab1ae023762173fc084b5fc3eaa62741d93c6f056f138d")
  (origin "musl-loader" "54e966cc767c4ecd36ace6cfcfea3ffcb4c725bd078aed3f7995c14f20a0b440")
  (origin "host-make" "8a229baf64671988cfb5af43ba3070c6ce7214cf32bcf96155115559d1466fa7")
  (unpack-source "buildroot-sdk-tree" "x86_64-unknown-linux-gnu" "unpacker" "buildroot-sdk" "tar.gz")

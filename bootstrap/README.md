@@ -40,7 +40,7 @@ user, PID, mount and network namespace with just the BusyBox binary and its musl
 interpreter mounted. The checks used the Buildroot output directly, not store
 inputs. On this host the relevant output hashes were:
 
-- BusyBox: `7edb0ba7f576110fde3d61b3850718f9506dfb3d5951737167b96854f273b39a`.
+- BusyBox: `b7b1e25a39e5795e35ab1ae023762173fc084b5fc3eaa62741d93c6f056f138d`.
 - musl loader/libc: `54e966cc767c4ecd36ace6cfcfea3ffcb4c725bd078aed3f7995c14f20a0b440`.
 - GCC toolchain wrapper: `ec40929cd19244240e56d06ae0829c1cd9db9c7893a68a3001cab08832858265`.
 - GCC driver: `ea15d258b8d4b947ec9e06227ad5e41d430aa6329046311da79877ecc382c403`.
@@ -54,7 +54,7 @@ These observations do not establish the Phase 3 profile or package-build gate.
 ## Store-imported SDK and provisional profile
 
 `make sdk` produced the locally generated Buildroot SDK archive with SHA-256
-`75c2c1cc0b455546375f44c545885e6d8cbe5396219376da5f2ddf4d2312dd15`.
+`d5d85d17acbaa79ba685686866329734f3925d2ec5f07b4c80f43c7273f72406`.
 `bootstrap/prepare-buildroot-demo.sh` requires this exact archive and the
 recorded Buildroot outputs, imports them as verified seeds, and builds the
 examples. The SDK archive is a locally generated artifact: the hash is not an
