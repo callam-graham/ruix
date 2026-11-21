@@ -5,7 +5,7 @@ use std::{
 };
 
 fn usage() -> &'static str {
-    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix eval <module.scm>"
+    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>"
 }
 fn options(
     args: &[String],
@@ -72,6 +72,21 @@ fn run() -> Result<(), String> {
                 println!("checked {}", f.display());
             }
             println!("checked {} module(s)", files.len());
+        }
+        "check-recipes" => {
+            let (pos, opts) = options(rest, &["--scheme"])?;
+            if !pos.is_empty() {
+                return Err(usage().into());
+            }
+            let root = PathBuf::from(opts.get("--scheme").map(String::as_str).unwrap_or("scheme"));
+            let mut files = Vec::new();
+            scheme_files(&root.join("packages"), &mut files)?;
+            files.sort();
+            for f in &files {
+                ruix_evaluator::evaluate_file(f).map_err(|e| e.to_string())?;
+                println!("checked {}", f.display());
+            }
+            println!("checked {} package recipe(s)", files.len());
         }
         "eval" => {
             let (pos, _) = options(rest, &[])?;

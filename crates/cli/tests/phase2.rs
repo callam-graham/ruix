@@ -186,3 +186,44 @@ fn phase_list_recipe_evaluates_to_ir_v4() {
         vec!["configure", "compile"]
     );
 }
+
+#[test]
+fn core_phase3_recipes_validate_deterministically_and_reject_malformed_variants() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scheme/packages");
+    let temp = tempfile::tempdir().unwrap();
+    for recipe in ["musl.scm", "busybox.scm", "uutils-echo.scm"] {
+        let source = fs::read_to_string(root.join(recipe)).unwrap();
+        let module_path = root.join(recipe);
+        let first = ok(run(&["eval", path(&module_path)]));
+        let second = ok(Command::new(env!("CARGO_BIN_EXE_ruix"))
+            .args(["eval", module_path.to_str().unwrap()])
+            .env("HOME", temp.path().join("different-home"))
+            .env("RUIX_TEST_AMBIENT", "different")
+            .output()
+            .unwrap());
+        assert_eq!(first.stdout, second.stdout, "{recipe}");
+        let plan: ruix_common::BuildPlan = serde_json::from_slice(&first.stdout).unwrap();
+        plan.validate().unwrap();
+        assert_eq!(plan.ir_version, 4);
+
+        let malformed = temp.path().join(format!("bad-{recipe}"));
+        fs::write(
+            &malformed,
+            source.replace("(root ", "(current-time) (root "),
+        )
+        .unwrap();
+        let failed = run(&["eval", malformed.to_str().unwrap()]);
+        assert!(!failed.status.success(), "{recipe}");
+        assert!(
+            text(&failed).contains("unsupported expression"),
+            "{}",
+            text(&failed)
+        );
+    }
+    let checked = ok(run(&[
+        "check-recipes",
+        "--scheme",
+        path(root.parent().unwrap()),
+    ]));
+    assert!(String::from_utf8_lossy(&checked.stdout).contains("checked 4 package recipe(s)"));
+}
