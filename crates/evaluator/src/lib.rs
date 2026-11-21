@@ -336,7 +336,7 @@ impl Context<'_> {
                         }
                     }).collect::<Result<_>>()?,
                     derived_env: list(&x[10])?.iter().map(|v| { let f=record(v,"derived-environment",4)?; let paths=list(&f[3])?.iter().map(|v| { let p=list(v)?; if p.len()<3 || string(&p[0])? != "input-reference" { return Err(Error("expected input-reference".into())); } Ok(InputPath { input:string(&p[1])?.into(), components:p[2..].iter().map(|x|string(x).map(str::to_owned)).collect::<Result<_>>()? }) }).collect::<Result<_>>()?; Ok(DerivedEnv { key:string(&f[1])?.into(), format:string(&f[2])?.into(), input_paths:paths }) }).collect::<Result<_>>()?,
-                    operations: list(&x[11])?.iter().map(|v| { let p=list(v)?; match string(&p[0])? { "mkdir" => {let f=record(v,"mkdir",2)?; Ok(BuildOperation::Mkdir{path:string(&f[1])?.into()})}, "copy-tree" => {let f=record(v,"copy-tree",5)?; let mode=string(&f[4])?; if mode!="writable" && mode!="preserve" {return Err(Error("copy-tree mode must be writable or preserve".into()));} Ok(BuildOperation::CopyTree{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),make_writable:mode == "writable"})}, "declared-file-copy" => {let f=record(v,"declared-file-copy",5)?; let mode=if list(&f[4])?.is_empty(){None}else{let n=string(&list(&f[4])?[0])?.parse::<u32>().map_err(|_|Error("stage-file mode must be an octal string".into()))?;Some(n)}; Ok(BuildOperation::CopyFile{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),mode})}, "symlink" => {let f=record(v,"symlink",3)?; Ok(BuildOperation::Symlink{target:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "applet-symlinks" => {let f=record(v,"applet-symlinks",3)?; Ok(BuildOperation::AppletSymlinks{input:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "replace-one" => {let f=record(v,"replace-one",5)?; Ok(BuildOperation::ReplaceOne{input:string(&f[1])?.into(),path:string(&f[2])?.into(),token:string(&f[3])?.into(),replacement:string(&f[4])?.into()})}, _ => Err(Error("unknown build operation".into())) } }).collect::<Result<_>>()?,
+                    operations: list(&x[11])?.iter().map(|v| { let p=list(v)?; match string(&p[0])? { "mkdir" => {let f=record(v,"mkdir",2)?; Ok(BuildOperation::Mkdir{path:string(&f[1])?.into()})}, "copy-tree" => {let f=record(v,"copy-tree",5)?; let mode=string(&f[4])?; if mode!="writable" && mode!="preserve" {return Err(Error("copy-tree mode must be writable or preserve".into()));} Ok(BuildOperation::CopyTree{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),make_writable:mode == "writable"})}, "declared-file-copy" => {let f=record(v,"declared-file-copy",5)?; let mode=if list(&f[4])?.is_empty(){None}else{let n=u32::from_str_radix(string(&list(&f[4])?[0])?, 8).map_err(|_|Error("stage-file mode must be an octal string".into()))?;Some(n)}; Ok(BuildOperation::CopyFile{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),mode})}, "symlink" => {let f=record(v,"symlink",3)?; Ok(BuildOperation::Symlink{target:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "applet-symlinks" => {let f=record(v,"applet-symlinks",3)?; Ok(BuildOperation::AppletSymlinks{input:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "replace-one" => {let f=record(v,"replace-one",5)?; Ok(BuildOperation::ReplaceOne{input:string(&f[1])?.into(),path:string(&f[2])?.into(),token:string(&f[3])?.into(),replacement:string(&f[4])?.into()})}, _ => Err(Error("unknown build operation".into())) } }).collect::<Result<_>>()?,
                     installs: list(&x[6])?
                         .iter()
                         .map(|v| {
@@ -707,6 +707,37 @@ mod phase_tests {
             r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list) (list) (list (copy-tree "tool" "tree" "src" (current-time)))))"#,
         ] {
             assert!(evaluate(&module(bad)).is_err());
+        }
+    }
+
+    #[test]
+    fn declared_file_copy_and_composed_content_are_host_independent() {
+        let phase = r#"(list (build-phase "stage" (list "true") (list) (list "tool") (list "out") (list) (list) (list) (list (generated-file-compose "config.toml" (list (content-literal "directory = ") (input-reference "tool" "vendor") (content-literal "\n")))) (list) (list (declared-file-copy "tool" "busybox.config" "build/.config" "0644"))))"#;
+        let first = evaluate(&module(phase)).unwrap();
+        unsafe { std::env::set_var("RUIX_TEST_IR_HOST", "different") };
+        let second = evaluate(&module(phase)).unwrap();
+        unsafe { std::env::remove_var("RUIX_TEST_IR_HOST") };
+        let canonical = ruix_common::canonical_json(&first).unwrap();
+        assert_eq!(canonical, ruix_common::canonical_json(&second).unwrap());
+        let p = &first.derivations[0].phases[0];
+        assert!(matches!(
+            p.operations[0],
+            BuildOperation::CopyFile {
+                mode: Some(0o644),
+                ..
+            }
+        ));
+        assert!(matches!(
+            p.generated_files[0].content_parts[1],
+            GeneratedFilePart::InputPath { .. }
+        ));
+
+        for bad in [
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list (generated-file-compose "x" (list (current-time))))))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list (generated-file-compose "x" (list (input-reference "missing" "path"))))))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list) (list) (list (declared-file-copy "missing" "x" "y" "0644"))))"#,
+        ] {
+            assert!(evaluate(&module(bad)).is_err(), "accepted {bad}");
         }
     }
 }

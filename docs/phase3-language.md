@@ -94,4 +94,4 @@ ordered data contributes to canonical IR v4 and derivation identity.
 
 
 Staging also supports `(declared-file-copy "config" "busybox.config"
-"build/.config" "0644")` to copy one file from a declared input into the build tree, optionally setting a Unix mode. Generated files may use `generated-file-compose` with ordered `content-literal` and `input-reference` parts; paths are resolved only from declared input labels, without host lookups. Empty optional fields are omitted from canonical IR v4.
+"build/.config" "0644")` to copy one file from a declared input into the build tree, optionally setting a Unix mode. Generated files may use `generated-file-compose` with ordered `content-literal` and `input-reference` parts; paths are resolved only from declared input labels, without host lookups. `declared-file-copy` accepts an optional octal mode string such as `0644`; the mode is interpreted in base eight and retained in canonical IR. Empty optional fields are omitted from canonical IR v4.

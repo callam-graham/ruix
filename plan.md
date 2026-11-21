@@ -645,3 +645,11 @@ Next phase:
   Remaining: diagnose uutils Steel 3/4 arity failure, complete recipe alignment,
   add plan-shape fixtures for all three recipes, and finish required validation.
   No derivations or bwrap-dependent tests were run.
+
+- **Phase 3 continuation — 2026-11-21 (IR v4 behavior coverage):** Added
+  evaluator coverage for host-independent generated literal/path content and
+  declared single-file copies. The test revealed and corrected octal mode parsing
+  (`0644` now lowers to `0o644`). Updated language and recipe docs. Remaining:
+  repair the uutils Steel arity mismatch, add the three recipe plan-shape
+  fixtures, update this progress record with validation outcomes, and run all
+  requested validation. `/usr/bin/bwrap` is unavailable; no derivations were run.
