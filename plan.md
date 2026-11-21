@@ -628,3 +628,13 @@ Next phase:
   `CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test phase2 -- --skip
   steel_cli_builds_and_checks_the_graph` (3 passed, bwrap-dependent case
   filtered); and `cargo fmt --all -- --check`.
+- **Phase 3 continuation — 2026-11-21 (recipe migration attempt):** Reworked
+  musl and BusyBox IR v4 plans to record helper staging operations, phase
+  invocations, environment, working directories, and selected outputs. The
+  uutils echo recipe remains invalid with a Steel arity error. The BusyBox
+  config copy/chmod and uutils dynamic Cargo config content require generic
+  constructs not currently present. No helper-equivalence tests or plan-shape
+  fixtures were completed; `/usr/bin/bwrap` is absent and no derivations were
+  run. `cargo check --workspace` passed. Evaluator/common tests started, but
+  this command sequence did not complete successfully; CLI phase2 and fmt
+  validation remain unconfirmed. This recipe migration deliverable is open.
