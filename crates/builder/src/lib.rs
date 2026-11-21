@@ -124,13 +124,14 @@ pub fn execute_operations(
 ) -> Result<(), Error> {
     use std::os::unix::fs::symlink;
     for op in operations {
-        let destination = match op {
+        let relative = match op {
             BuildOperation::Mkdir { path }
             | BuildOperation::CopyTree { path, .. }
             | BuildOperation::Symlink { path, .. }
             | BuildOperation::AppletSymlinks { path, .. }
-            | BuildOperation::ReplaceOne { path, .. } => build_tree.join(path),
+            | BuildOperation::ReplaceOne { path, .. } => path,
         };
+        let destination = safe_build_path(build_tree, relative)?;
         match op {
             BuildOperation::Mkdir { .. } => std::fs::create_dir_all(destination)?,
             BuildOperation::Symlink { target, .. } => {
@@ -148,7 +149,13 @@ pub fn execute_operations(
                 let root = inputs
                     .get(input)
                     .ok_or_else(|| Error::Invalid(format!("missing input {input}")))?;
-                let src = root.join(source);
+                let root = std::fs::canonicalize(root)?;
+                let src = std::fs::canonicalize(root.join(source))?;
+                if !src.starts_with(&root) {
+                    return Err(Error::Invalid(
+                        "copy-tree source escapes declared input".into(),
+                    ));
+                }
                 if let Some(p) = destination.parent() {
                     std::fs::create_dir_all(p)?;
                 }
@@ -188,6 +195,14 @@ pub fn execute_operations(
                 let _ = inputs
                     .get(input)
                     .ok_or_else(|| Error::Invalid(format!("missing input {input}")))?;
+                if std::fs::symlink_metadata(&destination)?
+                    .file_type()
+                    .is_symlink()
+                {
+                    return Err(Error::Invalid(
+                        "guarded replacement target is a symlink".into(),
+                    ));
+                }
                 let contents = std::fs::read_to_string(&destination)?;
                 if contents.matches(token).count() != 1 {
                     return Err(Error::Invalid(
@@ -199,6 +214,36 @@ pub fn execute_operations(
         }
     }
     Ok(())
+}
+
+fn safe_build_path(root: &Path, relative: &str) -> Result<PathBuf, Error> {
+    let root = std::fs::canonicalize(root)?;
+    let candidate = root.join(relative);
+    let mut current = root.clone();
+    if let Some(parent) = Path::new(relative).parent() {
+        for component in parent.components() {
+            current.push(component);
+            match std::fs::symlink_metadata(&current) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    return Err(Error::Invalid(format!(
+                        "build operation traverses symlink: {relative}"
+                    )));
+                }
+                Ok(meta) if !meta.is_dir() => {
+                    return Err(Error::Invalid(format!(
+                        "build operation parent is not a directory: {relative}"
+                    )));
+                }
+                Ok(_) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+    if !candidate.starts_with(&root) {
+        return Err(Error::Invalid("build operation escapes build tree".into()));
+    }
+    Ok(candidate)
 }
 fn copy_tree(src: &Path, dst: &Path) -> Result<(), Error> {
     let meta = std::fs::symlink_metadata(src)?;
@@ -466,6 +511,7 @@ mod tests {
         let input = tmp.path().join("input");
         let build = tmp.path().join("build");
         fs::create_dir_all(&input).unwrap();
+        fs::create_dir_all(&build).unwrap();
         fs::write(input.join("Makefile"), "x /bin/pwd y").unwrap();
         let mut inputs = BTreeMap::new();
         inputs.insert("src".into(), input.clone());
@@ -514,6 +560,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let source = tmp.path().join("src");
         let build = tmp.path().join("build");
+        fs::create_dir_all(&build).unwrap();
         fs::create_dir_all(&source).unwrap();
         fs::create_dir_all(&build).unwrap();
         fs::write(build.join("Makefile"), "/bin/pwd /bin/pwd").unwrap();
@@ -541,6 +588,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let binary = tmp.path().join("busybox");
         let build = tmp.path().join("build");
+        fs::create_dir_all(&build).unwrap();
         fs::write(&binary, "#!/bin/sh\nprintf 'cp\\nchmod\\n'\n").unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
         let mut inputs = BTreeMap::new();
