@@ -1,8 +1,8 @@
 //! Evaluate a deliberately restricted Steel declaration language into BuildPlan v1.
 use ruix_common::{
     BuildOperation, BuildPhase, BuildPlan, BuilderRef, ConfigureOptions, ConfigureValue,
-    Derivation, DerivedEnv, FileInstall, GeneratedFile, Input, InputPath, Output, OutputRef,
-    RuntimeMount,
+    Derivation, DerivedEnv, FileInstall, GeneratedFile, GeneratedFilePart, Input, InputPath,
+    Output, OutputRef, RuntimeMount,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -37,7 +37,7 @@ const ALLOWED: &[&str] = &[
     "package",
     "root",
     "text-file",
-    "copy-file",
+    "stage-file",
     "unpack-source",
     "assemble-rust-sysroot",
     "list",
@@ -50,10 +50,13 @@ const ALLOWED: &[&str] = &[
     "configure-value",
     "working-directory",
     "generated-file",
+    "generated-file-compose",
+    "content-literal",
     "derived-environment",
     "input-reference",
     "mkdir",
     "copy-tree",
+    "declared-file-copy",
     "symlink",
     "applet-symlinks",
     "replace-one",
@@ -324,9 +327,16 @@ impl Context<'_> {
                         options
                     },
                     working_directory: if list(&x[8])?.is_empty() { None } else { let f=record(&x[8], "working-directory", 2)?; Some(string(&f[1])?.into()) },
-                    generated_files: list(&x[9])?.iter().map(|v| { let f=record(v,"generated-file",3)?; Ok(GeneratedFile { path:string(&f[1])?.into(), contents:string(&f[2])?.into() }) }).collect::<Result<_>>()?,
+                    generated_files: list(&x[9])?.iter().map(|v| {
+                        let f = list(v)?;
+                        match string(&f[0])? {
+                            "generated-file" => { let f=record(v,"generated-file",3)?; Ok(GeneratedFile { path:string(&f[1])?.into(), contents:string(&f[2])?.into(), content_parts: vec![] }) },
+                            "generated-file-compose" => { let f=record(v,"generated-file-compose",3)?; let parts=list(&f[2])?.iter().map(|part| { let p=list(part)?; match string(&p[0])? { "content-literal" => { let x=record(part,"content-literal",2)?; Ok(GeneratedFilePart::Literal{text:string(&x[1])?.into()}) }, "input-reference" => { if p.len()<3 {return Err(Error("input-reference requires path components".into()));} Ok(GeneratedFilePart::InputPath{input:string(&p[1])?.into(),components:p[2..].iter().map(|x|string(x).map(str::to_owned)).collect::<Result<_>>()?}) }, _ => Err(Error("generated content accepts only literals and input-reference paths".into())) } }).collect::<Result<_>>()?; Ok(GeneratedFile{path:string(&f[1])?.into(),contents:String::new(),content_parts:parts}) },
+                            _ => Err(Error("unknown generated-file declaration".into()))
+                        }
+                    }).collect::<Result<_>>()?,
                     derived_env: list(&x[10])?.iter().map(|v| { let f=record(v,"derived-environment",4)?; let paths=list(&f[3])?.iter().map(|v| { let p=list(v)?; if p.len()<3 || string(&p[0])? != "input-reference" { return Err(Error("expected input-reference".into())); } Ok(InputPath { input:string(&p[1])?.into(), components:p[2..].iter().map(|x|string(x).map(str::to_owned)).collect::<Result<_>>()? }) }).collect::<Result<_>>()?; Ok(DerivedEnv { key:string(&f[1])?.into(), format:string(&f[2])?.into(), input_paths:paths }) }).collect::<Result<_>>()?,
-                    operations: list(&x[11])?.iter().map(|v| { let p=list(v)?; match string(&p[0])? { "mkdir" => {let f=record(v,"mkdir",2)?; Ok(BuildOperation::Mkdir{path:string(&f[1])?.into()})}, "copy-tree" => {let f=record(v,"copy-tree",5)?; let mode=string(&f[4])?; if mode!="writable" && mode!="preserve" {return Err(Error("copy-tree mode must be writable or preserve".into()));} Ok(BuildOperation::CopyTree{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),make_writable:mode == "writable"})}, "symlink" => {let f=record(v,"symlink",3)?; Ok(BuildOperation::Symlink{target:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "applet-symlinks" => {let f=record(v,"applet-symlinks",3)?; Ok(BuildOperation::AppletSymlinks{input:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "replace-one" => {let f=record(v,"replace-one",5)?; Ok(BuildOperation::ReplaceOne{input:string(&f[1])?.into(),path:string(&f[2])?.into(),token:string(&f[3])?.into(),replacement:string(&f[4])?.into()})}, _ => Err(Error("unknown build operation".into())) } }).collect::<Result<_>>()?,
+                    operations: list(&x[11])?.iter().map(|v| { let p=list(v)?; match string(&p[0])? { "mkdir" => {let f=record(v,"mkdir",2)?; Ok(BuildOperation::Mkdir{path:string(&f[1])?.into()})}, "copy-tree" => {let f=record(v,"copy-tree",5)?; let mode=string(&f[4])?; if mode!="writable" && mode!="preserve" {return Err(Error("copy-tree mode must be writable or preserve".into()));} Ok(BuildOperation::CopyTree{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),make_writable:mode == "writable"})}, "declared-file-copy" => {let f=record(v,"declared-file-copy",5)?; let mode=if list(&f[4])?.is_empty(){None}else{let n=string(&list(&f[4])?[0])?.parse::<u32>().map_err(|_|Error("stage-file mode must be an octal string".into()))?;Some(n)}; Ok(BuildOperation::CopyFile{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),mode})}, "symlink" => {let f=record(v,"symlink",3)?; Ok(BuildOperation::Symlink{target:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "applet-symlinks" => {let f=record(v,"applet-symlinks",3)?; Ok(BuildOperation::AppletSymlinks{input:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "replace-one" => {let f=record(v,"replace-one",5)?; Ok(BuildOperation::ReplaceOne{input:string(&f[1])?.into(),path:string(&f[2])?.into(),token:string(&f[3])?.into(),replacement:string(&f[4])?.into()})}, _ => Err(Error("unknown build operation".into())) } }).collect::<Result<_>>()?,
                     installs: list(&x[6])?
                         .iter()
                         .map(|v| {

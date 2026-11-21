@@ -127,6 +127,7 @@ pub fn execute_operations(
         let relative = match op {
             BuildOperation::Mkdir { path }
             | BuildOperation::CopyTree { path, .. }
+            | BuildOperation::CopyFile { path, .. }
             | BuildOperation::Symlink { path, .. }
             | BuildOperation::AppletSymlinks { path, .. }
             | BuildOperation::ReplaceOne { path, .. } => path,
@@ -162,6 +163,32 @@ pub fn execute_operations(
                 copy_tree(&src, &destination)?;
                 if *make_writable {
                     make_tree_writable(&destination)?;
+                }
+            }
+            BuildOperation::CopyFile {
+                input,
+                source,
+                mode,
+                ..
+            } => {
+                let root = std::fs::canonicalize(
+                    inputs
+                        .get(input)
+                        .ok_or_else(|| Error::Invalid(format!("missing input {input}")))?,
+                )?;
+                let src = std::fs::canonicalize(root.join(source))?;
+                if !src.starts_with(&root) || !src.is_file() {
+                    return Err(Error::Invalid(
+                        "copy-file source escapes input or is not a file".into(),
+                    ));
+                }
+                if let Some(p) = destination.parent() {
+                    std::fs::create_dir_all(p)?;
+                }
+                std::fs::copy(src, &destination)?;
+                if let Some(mode) = mode {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(destination, std::fs::Permissions::from_mode(*mode))?;
                 }
             }
             BuildOperation::AppletSymlinks { input, .. } => {

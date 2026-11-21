@@ -33,6 +33,7 @@
            (applet-symlinks "busybox" "tools")
            (symlink "@input:bzip2/bin/bzip2" "tmp/tools/bzip2")
            (copy-tree "source" "busybox-1.37.0" "source" "writable")
+           (declared-file-copy "config" "busybox.config" "build/.config" "0644")
            (replace-one "source" "tmp/source/Makefile" "/bin/pwd" "pwd")))
     (build-phase "compile"
      (list (input-path "make" "self") "-C" "/tmp/source" "O=/tmp/build"

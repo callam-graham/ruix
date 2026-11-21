@@ -1,8 +1,7 @@
 # Phase 3 package recipe migration status
 
 Steel declarations exist for musl 1.2.5, BusyBox 1.37.0, and uutils/coreutils
-0.12.0 echo. Musl and BusyBox evaluate as deterministic IR v4; uutils currently
-fails evaluation with a Steel arity error and is not migrated. `ruix check-recipes`
+0.12.0 echo. Musl and BusyBox evaluate as deterministic IR v4. The uutils echo recipe now uses generated Cargo configuration with an input-relative vendor path, but still fails Steel evaluation with an arity error. `ruix check-recipes`
 validates recipes without executing derivations.
 
 The Rust helpers remain operational for bootstrap scripts. Generic phase
@@ -29,7 +28,4 @@ output file selection. Tree seed import remains unimplemented.
   resulting Cargo binary to its output path; selection can be described, but
   generic phase execution remains future work.
 
-Next: fix uutils evaluation, add generic deterministic operations for BusyBox
-config staging and generated-file path interpolation, then compare plans and
-build outputs with helpers when isolated execution is available. Do not weaken
-determinism or introduce package-specific constructors.
+Plan-shape fixtures and uutils arity diagnosis remain. Isolated helper-equivalence builds remain unavailable without bwrap. No derivations were run.

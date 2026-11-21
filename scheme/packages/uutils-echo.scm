@@ -35,8 +35,10 @@
      (list "cargo" "source" "vendor" "gnu-link" "wrapper" "compiler" "hoststd" "targetstd" "sysroot" "libs")
      (list "out") (install-files "out" (list "cargo-target/x86_64-unknown-linux-musl/release/coreutils") (list "bin/echo"))
      (list) (working-directory "@build") (list
-       (generated-file "cargo-home/config.toml"
-         "[source.crates-io]\nreplace-with = \"vendored-sources\"\n[source.vendored-sources]\ndirectory = \"@input:vendor\"\n"))
+       (generated-file-compose "cargo-home/config.toml"
+         (list (content-literal "[source.crates-io]\nreplace-with = \"vendored-sources\"\n[source.vendored-sources]\ndirectory = \"")
+               (input-reference "vendor")
+               (content-literal "\"\n"))))
      (list (derived-environment "RUSTC" "{}/bin/rustc" (list (input-reference "compiler" "rustc-1.98.1-x86_64-unknown-linux-gnu/rustc")))
            (derived-environment "RUSTC_WRAPPER" "{}" (list (input-reference "wrapper")))
            (derived-environment "RUIX_RUST_SYSROOT" "{}" (list (input-reference "sysroot")))

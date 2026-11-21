@@ -91,3 +91,7 @@ declared binary with `--list` and creates one symlink per returned applet.
 `replace-one` fails unless its literal token occurs exactly once. Operations
 are executed in order in the temporary build tree mounted as `/tmp`; their
 ordered data contributes to canonical IR v4 and derivation identity.
+
+
+Staging also supports `(declared-file-copy "config" "busybox.config"
+"build/.config" "0644")` to copy one file from a declared input into the build tree, optionally setting a Unix mode. Generated files may use `generated-file-compose` with ordered `content-literal` and `input-reference` parts; paths are resolved only from declared input labels, without host lookups. Empty optional fields are omitted from canonical IR v4.

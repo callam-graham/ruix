@@ -91,12 +91,32 @@ pub enum BuildOperation {
         token: String,
         replacement: String,
     },
+    CopyFile {
+        input: String,
+        source: String,
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<u32>,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct GeneratedFile {
     pub path: String,
     pub contents: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub content_parts: Vec<GeneratedFilePart>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum GeneratedFilePart {
+    Literal {
+        text: String,
+    },
+    InputPath {
+        input: String,
+        components: Vec<String>,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -397,6 +417,21 @@ impl Derivation {
                     if !safe_path(&file.path) || file.contents.contains('\0') {
                         return Err(Error(format!("invalid generated file {}", file.path)));
                     }
+                    for part in &file.content_parts {
+                        match part {
+                            GeneratedFilePart::Literal { text } if text.contains('\0') => {
+                                return Err(Error("invalid generated content literal".into()));
+                            }
+                            GeneratedFilePart::InputPath { input, components }
+                                if !self.inputs.contains_key(input)
+                                    || components.is_empty()
+                                    || components.iter().any(|p| !safe_path(p)) =>
+                            {
+                                return Err(Error("invalid generated input path".into()));
+                            }
+                            _ => {}
+                        }
+                    }
                 }
                 for operation in &phase.operations {
                     let (path, input) = match operation {
@@ -411,6 +446,19 @@ impl Derivation {
                         } => {
                             if !safe_path(source) {
                                 return Err(Error(format!("invalid copy-tree source {source}")));
+                            }
+                            (path, Some(input))
+                        }
+                        BuildOperation::CopyFile {
+                            input,
+                            source,
+                            path,
+                            mode,
+                        } => {
+                            if !safe_path(source) || mode.is_some_and(|m| m > 0o7777) {
+                                return Err(Error(format!(
+                                    "invalid copy-file source or mode {source}"
+                                )));
                             }
                             (path, Some(input))
                         }

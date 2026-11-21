@@ -638,3 +638,10 @@ Next phase:
   run. `cargo check --workspace` passed. Evaluator/common tests started, but
   this command sequence did not complete successfully; CLI phase2 and fmt
   validation remain unconfirmed. This recipe migration deliverable is open.
+
+- **Phase 3 continuation — 2026-11-21 (recipe IR extension):** Added generic
+  declared-file copy with optional mode and generated-file literal/path parts;
+  migrated the BusyBox config staging and uutils Cargo config declarations.
+  Remaining: diagnose uutils Steel 3/4 arity failure, complete recipe alignment,
+  add plan-shape fixtures for all three recipes, and finish required validation.
+  No derivations or bwrap-dependent tests were run.
