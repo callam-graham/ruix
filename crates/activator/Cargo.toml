@@ -7,3 +7,7 @@ publish = false
 [dependencies]
 ruix-common = { path = "../common" }
 ruix-store = { path = "../store" }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"

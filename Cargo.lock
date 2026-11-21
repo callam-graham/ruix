@@ -1435,6 +1435,8 @@ version = "0.1.0"
 dependencies = [
  "ruix-common",
  "ruix-store",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]
@@ -1454,6 +1456,7 @@ dependencies = [
  "ruix-common",
  "ruix-evaluator",
  "ruix-store",
+ "ruix-supervisor",
  "serde_json",
  "tar",
  "tempfile",

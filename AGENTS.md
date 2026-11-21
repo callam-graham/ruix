@@ -43,6 +43,8 @@ selection atomically switches a profile link, with a test-root
 `run/current-system` link resolving through it. This is not reachability GC or
 full activation. `ruix-supervisor` now has a testable runtime graph engine for
 ordered startup/shutdown, child reaping, bounded restarts, log capture, and
-state snapshots. PID 1 namespace integration, cgroups, control socket,
-activation, and reachability GC remain; see the current Phase 4 progress entry
-in `plan.md`.
+state snapshots. Activation now stages accounts and static `/etc` configuration
+before profile selection, and the supervisor has a mode-0600 Unix control socket
+with a line client; PID 1 wiring, cgroups, namespace integration, and reachability
+GC remain. See `docs/phase4-runtime.md` and the current Phase 4 progress entry in
+`plan.md`.

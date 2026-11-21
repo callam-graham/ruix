@@ -7,7 +7,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io,
+    io::{self, BufRead, BufReader, Read, Write},
+    os::unix::{
+        fs::PermissionsExt,
+        net::{UnixListener, UnixStream},
+    },
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
     thread,
@@ -304,6 +308,46 @@ impl<S: ProcessSpawner> Supervisor<S> {
         }
         Ok(())
     }
+    pub fn start(&mut self, id: &str) -> Result<(), SupervisorError> {
+        let svc = self
+            .services
+            .get(id)
+            .ok_or_else(|| SupervisorError::Manifest(format!("unknown service {id}")))?;
+        if let Some(dep) = svc
+            .spec
+            .requires
+            .iter()
+            .find(|d| !matches!(self.services[*d].state, ServiceState::Running))
+        {
+            return Err(SupervisorError::Startup {
+                service: id.into(),
+                reason: format!("prerequisite {dep} is not running"),
+            });
+        }
+        self.start_one(id)
+    }
+    pub fn stop(&mut self, id: &str) -> Result<(), SupervisorError> {
+        if !self.services.contains_key(id) {
+            return Err(SupervisorError::Manifest(format!("unknown service {id}")));
+        }
+        if let Some(dependent) = self.services.iter().find(|(name, svc)| {
+            *name != id
+                && svc.spec.requires.contains(id)
+                && matches!(svc.state, ServiceState::Running)
+        }) {
+            return Err(SupervisorError::Manifest(format!(
+                "cannot stop {id}: dependent {} is running",
+                dependent.0
+            )));
+        }
+        let svc = self.services.get_mut(id).unwrap();
+        if let Some(mut process) = svc.process.take() {
+            process.terminate()?;
+            process.wait()?;
+        }
+        svc.state = ServiceState::Stopped;
+        Ok(())
+    }
     pub fn snapshot(&self) -> StateSnapshot {
         self.services
             .iter()
@@ -319,6 +363,88 @@ impl<S: ProcessSpawner> Supervisor<S> {
             })
             .collect()
     }
+}
+
+/// Start a mode-0600 Unix control socket. Each connection carries one newline-terminated command.
+/// Commands are `status`, `start <name>`, and `stop <name>`; the server handles one line per connection.
+pub fn serve_control<S: ProcessSpawner + 'static>(
+    path: impl AsRef<Path>,
+    supervisor: std::sync::Arc<std::sync::Mutex<Supervisor<S>>>,
+) -> io::Result<()> {
+    let path = path.as_ref();
+    if path.exists() {
+        fs::remove_file(path)?;
+    }
+    let listener = UnixListener::bind(path)?;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    for stream in listener.incoming() {
+        match stream {
+            Ok(stream) => handle_control(stream, &supervisor),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+fn handle_control<S: ProcessSpawner>(
+    mut stream: UnixStream,
+    supervisor: &std::sync::Arc<std::sync::Mutex<Supervisor<S>>>,
+) {
+    let mut line = String::new();
+    let result = BufReader::new(&stream)
+        .read_line(&mut line)
+        .map_err(|e| e.to_string())
+        .and_then(|_| {
+            let command = line.trim_end_matches(['\r', '\n']);
+            let mut parts = command.split_whitespace();
+            let verb = parts.next().unwrap_or("");
+            let arg = parts.next();
+            if parts.next().is_some() {
+                return Err("malformed command".into());
+            }
+            let mut sup = supervisor
+                .lock()
+                .map_err(|_| "supervisor lock poisoned".to_string())?;
+            match (verb, arg) {
+                ("status", None) => {
+                    let snapshot = sup.snapshot();
+                    let rows = snapshot
+                        .iter()
+                        .map(|(name, s)| {
+                            format!(
+                                "{name} {:?} restarts={} failure={}",
+                                s.state,
+                                s.restart_count,
+                                s.failure.as_deref().unwrap_or("-")
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    Ok(format!("{rows}\n"))
+                }
+                ("start", Some(name)) => sup
+                    .start(name)
+                    .map(|_| "ok\n".into())
+                    .map_err(|e| e.to_string()),
+                ("stop", Some(name)) => sup
+                    .stop(name)
+                    .map(|_| "ok\n".into())
+                    .map_err(|e| e.to_string()),
+                _ => Err("malformed command".into()),
+            }
+        });
+    let response = result.unwrap_or_else(|e| format!("error: {e}\n"));
+    let _ = stream.write_all(response.as_bytes());
+}
+
+/// Small synchronous client used by `ruix ctl` and tests.
+pub fn control(socket: impl AsRef<Path>, command: &str) -> io::Result<String> {
+    let mut stream = UnixStream::connect(socket)?;
+    stream.write_all(command.trim_end().as_bytes())?;
+    stream.write_all(b"\n")?;
+    let mut response = String::new();
+    BufReader::new(stream).read_to_string(&mut response)?;
+    Ok(response)
 }
 
 // IR v1 has no readiness protocol. Treat surviving a short, bounded observation
@@ -462,6 +588,53 @@ mod tests {
         ));
         assert_eq!(snap["dependent"].state, ServiceState::Stopped);
         assert_eq!(snap["dependent"].restart_count, 0);
+    }
+
+    #[test]
+    fn control_socket_serves_status_start_stop_and_rejects_bad_commands() {
+        let root = tempfile::tempdir().unwrap();
+        let socket = root.path().join("control.sock");
+        let sup = Supervisor::from_manifest(
+            &manifest(&[("worker", spec(&["/bin/sleep", "10"], &[], 0))]),
+            root.path(),
+        )
+        .unwrap();
+        let shared = Arc::new(Mutex::new(sup));
+        let server_path = socket.clone();
+        let server_sup = shared.clone();
+        thread::spawn(move || serve_control(server_path, server_sup).unwrap());
+        for _ in 0..100 {
+            if socket.exists() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            fs::metadata(&socket).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(
+            control(&socket, "status")
+                .unwrap()
+                .contains("worker Stopped")
+        );
+        assert_eq!(control(&socket, "start worker").unwrap(), "ok\n");
+        assert!(
+            control(&socket, "status")
+                .unwrap()
+                .contains("worker Running")
+        );
+        assert_eq!(control(&socket, "stop worker").unwrap(), "ok\n");
+        assert!(
+            control(&socket, "start")
+                .unwrap()
+                .starts_with("error: malformed command")
+        );
+        assert!(
+            control(&socket, "status extra")
+                .unwrap()
+                .starts_with("error: malformed command")
+        );
     }
     #[derive(Clone)]
     struct Recorder(Arc<Mutex<Vec<String>>>);

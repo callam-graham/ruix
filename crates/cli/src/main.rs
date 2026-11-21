@@ -5,7 +5,7 @@ use std::{
 };
 
 fn usage() -> &'static str {
-    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix system build <module.scm>... [--store <directory>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>"
+    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix system build <module.scm>... [--store <directory>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>\n       ruix ctl [--socket <path>] <status|start <name>|stop <name>>"
 }
 fn options(
     args: &[String],
@@ -56,6 +56,24 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
     let (cmd, rest) = args.split_first().ok_or_else(|| usage().to_owned())?;
     match cmd.as_str() {
+        "ctl" => {
+            let (pos, opts) = options(rest, &["--socket"])?;
+            if pos.is_empty() {
+                return Err(
+                    "usage: ruix ctl [--socket <path>] <status|start <name>|stop <name>>".into(),
+                );
+            }
+            let socket = opts
+                .get("--socket")
+                .map(String::as_str)
+                .unwrap_or("/run/ruix/control.sock");
+            let response =
+                ruix_supervisor::control(socket, &pos.join(" ")).map_err(|e| e.to_string())?;
+            if response.starts_with("error:") {
+                return Err(response.trim().to_owned());
+            }
+            print!("{response}");
+        }
         "system" => {
             let (sub, tail) = rest.split_first().ok_or_else(|| usage().to_owned())?;
             if sub != "build" {

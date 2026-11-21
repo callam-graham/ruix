@@ -836,3 +836,17 @@ Next phase:
   window; readiness protocols and restart backoff are deferred. The runtime
   dependency DAG remains separate from Steel's composition graph. Next: finish
   PID 1 integration and remaining Phase 4 deliverables.
+- **Phase 4 continuation — 2026-11-21 (activation and control socket):** Added
+  test-root activation that validates and stages passwd/group entries, static
+  configuration, and declared links before selecting a retained generation.
+  Errors identify the failed preparation step; failed profile selection restores
+  the prior `/etc` tree and profile symlink. The current IR lacks explicit group
+  records, so activation derives one group per GID using the first account name
+  in sorted order. Added the documented one-line-per-connection Unix socket
+  protocol (`status`, `start <name>`, `stop <name>`), owner-only mode `0600`,
+  synchronous client, and `ruix ctl`. Focused activator and supervisor tests
+  passed. Workspace check, full workspace suite, and formatting are being
+  rerun separately for this continuation. Still incomplete: PID 1 wiring and
+  namespace demonstration, cgroups/process-group cleanup, reachability GC,
+  composition extensions, and the overall Phase 4 completion gate. See
+  `docs/phase4-runtime.md` for protocol and account-lowering behavior.
