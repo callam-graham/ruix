@@ -1518,6 +1518,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "ruix-common",
+ "serde_json",
  "tempfile",
  "thiserror",
 ]

@@ -21,9 +21,39 @@ use std::{
 use thiserror::Error;
 
 static SIGCHLD_PENDING: AtomicBool = AtomicBool::new(false);
+static SHUTDOWN_PENDING: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn sigchld_handler(_: libc::c_int) {
     SIGCHLD_PENDING.store(true, Ordering::Release);
+}
+
+extern "C" fn sigterm_handler(_: libc::c_int) {
+    SHUTDOWN_PENDING.store(true, Ordering::Release);
+}
+
+/// Configure init-style signals: SIGINT is ignored and SIGTERM requests orderly shutdown.
+pub fn install_pid1_signal_handlers() -> io::Result<()> {
+    unsafe {
+        if libc::signal(libc::SIGINT, libc::SIG_IGN) == libc::SIG_ERR {
+            return Err(io::Error::last_os_error());
+        }
+        if libc::signal(
+            libc::SIGTERM,
+            sigterm_handler as *const () as libc::sighandler_t,
+        ) == libc::SIG_ERR
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    install_sigchld_handler()
+}
+
+pub fn shutdown_requested() -> bool {
+    SHUTDOWN_PENDING.load(Ordering::Acquire)
+}
+
+pub fn children_changed() -> bool {
+    SIGCHLD_PENDING.load(Ordering::Acquire)
 }
 
 /// Install the minimal SIGCHLD notification used by a PID 1 event loop.
@@ -121,8 +151,15 @@ impl ManagedProcess for ChildProcess {
         self.child.try_wait()
     }
     fn terminate(&mut self) -> io::Result<()> {
-        // SIGKILL makes cleanup bounded even when a service ignores TERM.
-        // ESRCH means the group exited between polling and signaling.
+        // Give an init-style stop hook a short bounded window, then kill the
+        // whole group even when a service ignores SIGTERM.
+        if unsafe { libc::kill(-self.pgid, libc::SIGTERM) } == -1 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                return Err(error);
+            }
+        }
+        thread::sleep(Duration::from_millis(30));
         if unsafe { libc::kill(-self.pgid, libc::SIGKILL) } == -1 {
             let error = io::Error::last_os_error();
             if error.raw_os_error() != Some(libc::ESRCH) {
@@ -328,43 +365,68 @@ impl<S: ProcessSpawner> Supervisor<S> {
         Ok(())
     }
     pub fn start(&mut self, id: &str) -> Result<(), SupervisorError> {
-        let svc = self
-            .services
-            .get(id)
-            .ok_or_else(|| SupervisorError::Manifest(format!("unknown service {id}")))?;
-        if let Some(dep) = svc
-            .spec
-            .requires
-            .iter()
-            .find(|d| !matches!(self.services[*d].state, ServiceState::Running))
-        {
-            return Err(SupervisorError::Startup {
-                service: id.into(),
-                reason: format!("prerequisite {dep} is not running"),
-            });
+        if !self.services.contains_key(id) {
+            return Err(SupervisorError::Manifest(format!("unknown service {id}")));
         }
-        self.start_one(id)
+        let mut needed = BTreeSet::from([id.to_string()]);
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for (name, service) in &self.services {
+                if service.spec.requires.iter().any(|dep| needed.contains(dep)) {
+                    changed |= needed.insert(name.clone());
+                }
+            }
+        }
+        for name in self.order.clone() {
+            if needed.contains(&name)
+                && !matches!(self.services[&name].state, ServiceState::Running)
+            {
+                if let Some(dep) = self.services[&name]
+                    .spec
+                    .requires
+                    .iter()
+                    .find(|dep| !matches!(self.services[*dep].state, ServiceState::Running))
+                {
+                    return Err(SupervisorError::Startup {
+                        service: name,
+                        reason: format!("prerequisite {dep} is not running"),
+                    });
+                }
+                self.start_one(&name)?;
+            }
+        }
+        Ok(())
     }
     pub fn stop(&mut self, id: &str) -> Result<(), SupervisorError> {
         if !self.services.contains_key(id) {
             return Err(SupervisorError::Manifest(format!("unknown service {id}")));
         }
-        if let Some(dependent) = self.services.iter().find(|(name, svc)| {
-            *name != id
-                && svc.spec.requires.contains(id)
-                && matches!(svc.state, ServiceState::Running)
-        }) {
-            return Err(SupervisorError::Manifest(format!(
-                "cannot stop {id}: dependent {} is running",
-                dependent.0
-            )));
+        let mut affected = BTreeSet::from([id.to_string()]);
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for (name, service) in &self.services {
+                if service
+                    .spec
+                    .requires
+                    .iter()
+                    .any(|dep| affected.contains(dep))
+                {
+                    changed |= affected.insert(name.clone());
+                }
+            }
         }
-        let svc = self.services.get_mut(id).unwrap();
-        if let Some(mut process) = svc.process.take() {
-            process.terminate()?;
-            process.wait()?;
+        for name in self.order.clone().into_iter().rev() {
+            if affected.contains(&name) {
+                let svc = self.services.get_mut(&name).unwrap();
+                if let Some(mut process) = svc.process.take() {
+                    process.terminate()?;
+                    process.wait()?;
+                }
+                svc.state = ServiceState::Stopped;
+            }
         }
-        svc.state = ServiceState::Stopped;
         Ok(())
     }
     pub fn snapshot(&self) -> StateSnapshot {

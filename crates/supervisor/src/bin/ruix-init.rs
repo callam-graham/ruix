@@ -1,0 +1,88 @@
+use ruix_common::SystemManifest;
+use ruix_supervisor::{
+    Supervisor, children_changed, install_pid1_signal_handlers, serve_control, shutdown_requested,
+};
+use std::{
+    env, fs,
+    path::PathBuf,
+    process::ExitCode,
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
+
+fn run() -> Result<(), String> {
+    let mut args = env::args_os().skip(1);
+    let manifest_path = args
+        .next()
+        .ok_or("usage: ruix-init MANIFEST [--socket PATH] [--logs DIR]")?;
+    let mut socket = PathBuf::from("/run/ruix/ctl.sock");
+    let mut logs = PathBuf::from("/var/log/ruix");
+    while let Some(arg) = args.next() {
+        let value = args.next().ok_or("missing option value")?;
+        match arg.to_str() {
+            Some("--socket") => socket = value.into(),
+            Some("--logs") => logs = value.into(),
+            _ => return Err(format!("unknown option {:?}", arg)),
+        }
+    }
+    let bytes = fs::read(manifest_path).map_err(|e| format!("read manifest: {e}"))?;
+    let manifest: SystemManifest =
+        serde_json::from_slice(&bytes).map_err(|e| format!("decode manifest JSON: {e}"))?;
+    manifest
+        .validate()
+        .map_err(|e| format!("invalid manifest: {e}"))?;
+    install_pid1_signal_handlers().map_err(|e| format!("install PID 1 signals: {e}"))?;
+
+    let supervisor = Arc::new(Mutex::new(
+        Supervisor::from_manifest(&manifest, logs).map_err(|e| e.to_string())?,
+    ));
+    {
+        let mut guard = supervisor.lock().map_err(|_| "supervisor lock poisoned")?;
+        if let Err(error) = guard.start_all() {
+            let _ = guard.shutdown();
+            return Err(format!("start services: {error}"));
+        }
+    }
+    if let Some(parent) = std::path::Path::new(&socket).parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create socket directory: {e}"))?;
+    }
+    let socket_path = socket.clone();
+    let control_supervisor = supervisor.clone();
+    thread::Builder::new()
+        .name("ruix-control".into())
+        .spawn(move || {
+            if let Err(error) = serve_control(socket_path, control_supervisor) {
+                eprintln!("ruix-init: control socket stopped: {error}");
+            }
+        })
+        .map_err(|e| format!("start control socket: {e}"))?;
+
+    while !shutdown_requested() {
+        thread::sleep(Duration::from_millis(20));
+        if children_changed() {
+            supervisor
+                .lock()
+                .map_err(|_| "supervisor lock poisoned")?
+                .reap_children()
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    supervisor
+        .lock()
+        .map_err(|_| "supervisor lock poisoned")?
+        .shutdown()
+        .map_err(|e| format!("shutdown services: {e}"))?;
+    let _ = fs::remove_file(socket);
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("ruix-init: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
