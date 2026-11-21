@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cache_dir=${RUIX_BOOTSTRAP_DIR:-"${XDG_CACHE_HOME:-$HOME/.cache}/ruix-phase3"}
+store_dir="$cache_dir/source-store"
+helper_dir="$cache_dir/helper-target/x86_64-unknown-linux-gnu/release"
+bootstrap/prepare-elf-seed.sh
+bootstrap/prepare-perl-seed.sh
+bootstrap/prepare-linux-config.sh
+ruix=target/debug/ruix
+"$ruix" import-seed "$helper_dir/ruix-linux-build" 71fc711c6938e7f2d4fc1766111f822f291316f550083563b864807c6e8f7d39 kernel-builder --store "$store_dir"
+"$ruix" import-seed "$cache_dir/alpine-libelf.tar" 4b2fad8596a6f6f7350952be0fb468d11fd88826bcb76feef96429a93d141a1b elf-tools --store "$store_dir"
+"$ruix" import-seed "$cache_dir/perl-seed.tar" 0ef7991928359d22a404ec159ea383a1d4c11448a17f33a2c2e928c889d257e5 perl-source --store "$store_dir"
+"$ruix" build bootstrap/examples/linux-kernel.scm --store "$store_dir"
