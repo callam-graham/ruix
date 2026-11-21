@@ -20,6 +20,7 @@
    (list (ordinary-output "out"))
    (list (runtime-mount "/bin/sh" "busybox" "self")
          (runtime-mount "/lib/ld-musl-x86_64.so.1" "musl-loader" "self")
+         (runtime-mount "/lib/libc.so" "musl-loader" "self")
          (runtime-mount "/lib64/ld-linux-x86-64.so.2" "gnu-loader" "self")
          (runtime-mount "/lib/x86_64-linux-gnu" "libs" "self"))))
  (root "zlib" "out"))

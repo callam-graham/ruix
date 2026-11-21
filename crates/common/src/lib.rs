@@ -365,6 +365,7 @@ impl Derivation {
                 "/lib64/ld-linux-x86-64.so.2"
                     | "/lib/x86_64-linux-gnu"
                     | "/lib/ld-musl-x86_64.so.1"
+                    | "/lib/libc.so"
                     | "/bin/sh"
                     | "/etc/resolv.conf"
                     | "/etc/ssl/certs/ca-certificates.crt"
