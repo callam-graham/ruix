@@ -419,3 +419,16 @@ none of these):
   `/var/empty` succeeds.
 - Applets are invoked as `/bin/busybox <applet>` because the profile does not
   install applet symlinks.
+
+## Phase 4 gate status (2026-11-21)
+
+`CommandSpawner` now places each service in a dedicated process group and kills
+that group on stop, shutdown, and startup failure. Its focused descendant cleanup
+test passed. The requested PID 1 namespace demonstration is not present yet:
+the current `ruix-supervisor` crate has an engine and control socket but no
+production PID 1 executable/event loop. The store records a GC-root symlink for
+each generation, but has no garbage collector or closure traversal, so retained
+closure preservation has not been demonstrated. This host has Bubblewrap 0.12.0
+and unprivileged `unshare -Urpf --mount-proc` works; these environmental
+capabilities do not fill the missing runtime and GC implementation. The Phase 4
+gate therefore remains open. See `plan.md` for the command results and limits.
