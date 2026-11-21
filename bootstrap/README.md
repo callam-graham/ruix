@@ -362,3 +362,24 @@ RUIX_BOOTSTRAP_DIR=/tmp/ruix-phase3 CARGO_BUILD_JOBS=1 bootstrap/prepare-linux-k
 
 That command first builds the Linux configuration and then the kernel image;
 this run demonstrated neither derivation nor a kernel image.
+
+## Kernel image built (2026-11-21)
+
+With all pins refreshed and the runtime mounts corrected (musl loader also
+mounted as `/lib/libc.so`; destination whitelists updated in both the IR
+validator and the builder), the complete offline kernel chain ran on the host:
+`bootstrap/prepare-linux-kernel.sh` with
+`RUIX_BOOTSTRAP_DIR=/home/hermes/ruix-bootstrap` built the Linux
+configuration, userspace headers, and the kernel image itself in namespace
+sandboxes. The store output
+`cxy4hqoi6r2gm2moa6suav7wam64hot353e7mxbbwrkvl7itu73q-linux-kernel-out` is a
+bootable x86-64 bzImage for Linux 6.12.73, 13,607,936 bytes,
+SHA-256 `a801ef57b3e7ca44083d3706b389f8d264209636a27ef1fc8690f87af99c926e`.
+Buildroot 2025.02.12 was rebuilt from the pinned source on the moved staging
+path: the SDK archive hashes to
+`d5d85d17acbaa79ba685686866329734f3925d2ec5f07b4c80f43c7273f72406` and the
+target busybox to
+`b7b1e25a39e5795e35ab1ae023762173fc084b5fc3eaa62741d93c6f056f138d`
+(path-dependent local artifacts; pins refreshed in scripts, examples,
+recipes, and the seed manifest's explicitly local SDK hash);
+`output/target/lib/libc.so` reproduced `54e966cc…` exactly.

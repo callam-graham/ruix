@@ -733,3 +733,15 @@ Next phase:
   rebuilt and ran c-hello, cargo-version, and cargo-hello in namespaces;
   `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace` passed
   twice (39 groups, no failures).
+- **Phase 3 continuation — 2026-11-21 (kernel image demonstrated):** Direct
+  build session (Wheatley). After the SDK rebuild, staging move, audit-scope
+  corrections, and the musl `libc.so` mount fix, the recorded kernel chain ran
+  end to end: `RUIX_BOOTSTRAP_DIR=/home/hermes/ruix-bootstrap
+  CARGO_BUILD_JOBS=1 bootstrap/prepare-linux-kernel.sh` produced the Linux
+  configuration and a bootable x86-64 bzImage for Linux 6.12.73 in namespace
+  sandboxes (store object `cxy4hqoi…7itu73q-linux-kernel-out`, 13,607,936
+  bytes, SHA-256 `a801ef57b3e7ca44083d3706b389f8d264209636a27ef1fc8690f87af99c926e`).
+  The Buildroot SDK and busybox pins were refreshed after the path-changing
+  rebuild; `libc.so` reproduced its recorded hash exactly. Next: the full core
+  profile assembly, the isolated live-SSH demonstration, and the final Phase 3
+  profile gate.
