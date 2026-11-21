@@ -23,6 +23,7 @@ manifest = {
     "base":svc("echo base-start >> \"$RUIX_PID1_TMP/order\"; trap 'echo base-stop >> \"$RUIX_PID1_TMP/order\"' TERM; while :; do sleep 1; done"),
     "app":svc("echo app-start >> \"$RUIX_PID1_TMP/order\"; trap 'echo app-stop >> \"$RUIX_PID1_TMP/order\"' TERM; while :; do sleep 1; done", ["base"]),
     "crash":svc("sleep 0.1; exit 1", restart_limit=2)
+    ,"grandchild":svc("sleep 60 & child=$!; echo $child > \"$RUIX_PID1_TMP/grandchild.pid\"; wait $child")
   }
 }
 open(sys.argv[1], 'w').write(json.dumps(manifest))
@@ -47,6 +48,15 @@ for _ in $(seq 1 100); do
   sleep 0.05
 done
 grep -q 'crash GaveUp restarts=2' <<<"$(status)"
+
+for _ in $(seq 1 100); do [[ -s "$tmp/grandchild.pid" ]] && break; sleep 0.05; done
+grandchild=$(cat "$tmp/grandchild.pid")
+ctl stop grandchild >/dev/null
+for _ in $(seq 1 100); do
+  [[ ! -e "/proc/$grandchild" ]] && break
+  sleep 0.05
+done
+[[ ! -e "/proc/$grandchild" ]] || { echo "service grandchild $grandchild survived stop" >&2; exit 1; }
 
 ctl stop base >/dev/null
 s=$(status)

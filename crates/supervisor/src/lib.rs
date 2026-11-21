@@ -56,6 +56,28 @@ pub fn children_changed() -> bool {
     SIGCHLD_PENDING.load(Ordering::Acquire)
 }
 
+/// Drain children adopted by PID 1 after managed service leaders have been
+/// polled. Returns every PID reaped in this pass.
+pub fn reap_adopted_children() -> io::Result<Vec<libc::pid_t>> {
+    let mut reaped = Vec::new();
+    loop {
+        let mut status = 0;
+        let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
+        if pid > 0 {
+            reaped.push(pid);
+        } else if pid == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD) {
+            break;
+        } else {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(error);
+        }
+    }
+    Ok(reaped)
+}
+
 /// Install the minimal SIGCHLD notification used by a PID 1 event loop.
 /// The handler only sets an atomic flag; waitpid/reaping remains in Rust code.
 pub fn install_sigchld_handler() -> io::Result<()> {

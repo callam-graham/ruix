@@ -464,7 +464,7 @@ fn remove_tree(path: &Path) -> Result<()> {
 // Canonical tree stream: one tag, u64 big-endian length + bytes for names,
 // symlink targets and file contents, plus an executable flag for files. Directory
 // entries are bytewise sorted. All other metadata is intentionally ignored.
-fn content_hash(path: &Path) -> Result<String> {
+pub(super) fn content_hash(path: &Path) -> Result<String> {
     fn item(path: &Path, h: &mut Sha256) -> Result<()> {
         let m = fs::symlink_metadata(path)?;
         let ty = m.file_type();

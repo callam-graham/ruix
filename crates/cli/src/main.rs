@@ -56,6 +56,17 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
     let (cmd, rest) = args.split_first().ok_or_else(|| usage().to_owned())?;
     match cmd.as_str() {
+        "gc" => {
+            let (pos, opts) = options(rest, &["--store"])?;
+            if !pos.is_empty() {
+                return Err(usage().into());
+            }
+            let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+            let mut store = ruix_store::Store::open(path).map_err(|e| e.to_string())?;
+            for object in store.gc().map_err(|e| e.to_string())? {
+                println!("collected {object}");
+            }
+        }
         "ctl" => {
             let (pos, opts) = options(rest, &["--socket"])?;
             if pos.is_empty() {

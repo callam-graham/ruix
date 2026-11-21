@@ -1,6 +1,7 @@
 use ruix_common::SystemManifest;
 use ruix_supervisor::{
-    Supervisor, children_changed, install_pid1_signal_handlers, serve_control, shutdown_requested,
+    Supervisor, children_changed, install_pid1_signal_handlers, reap_adopted_children,
+    serve_control, shutdown_requested,
 };
 use std::{
     env, fs,
@@ -66,6 +67,11 @@ fn run() -> Result<(), String> {
                 .map_err(|_| "supervisor lock poisoned")?
                 .reap_children()
                 .map_err(|e| e.to_string())?;
+        }
+        // Managed service handles must consume their own statuses first;
+        // then PID 1 drains any adopted grandchildren and records each PID.
+        for pid in reap_adopted_children().map_err(|e| format!("reap adopted children: {e}"))? {
+            eprintln!("ruix-init: reaped adopted child {pid}");
         }
     }
     supervisor

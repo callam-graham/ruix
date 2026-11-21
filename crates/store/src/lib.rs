@@ -233,6 +233,54 @@ impl Store {
             .map_err(Error::Database)
     }
 
+    /// Collect published derivation outputs outside every retained generation
+    /// closure. Generation roots are the symlinks created by create_generation.
+    pub fn gc(&mut self) -> Result<Vec<String>> {
+        let mut live = std::collections::BTreeSet::new();
+        let roots = self.root.join("gc-roots");
+        if roots.exists() {
+            for entry in fs::read_dir(&roots)? {
+                let entry = entry?;
+                let generation_path = fs::canonicalize(entry.path())?;
+                let manifest_bytes = fs::read(generation_path.join("manifest.json"))?;
+                let manifest: SystemManifest =
+                    serde_json::from_slice(&manifest_bytes).map_err(|e| {
+                        Error::Build(format!("invalid rooted generation manifest: {e}"))
+                    })?;
+                manifest.validate()?;
+                for package in manifest.packages {
+                    live.insert(package);
+                }
+            }
+        }
+        let roots: Vec<_> = live.into_iter().collect();
+        let reachable: std::collections::BTreeSet<_> = self.closure(&roots)?.into_iter().collect();
+        let mut stmt = self.db.prepare("SELECT path FROM outputs ORDER BY path")?;
+        let paths = stmt
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(stmt);
+        let mut collected = Vec::new();
+        for logical in paths {
+            if reachable.contains(&logical) {
+                continue;
+            }
+            let path = self.backing_path(&logical)?;
+            if path.is_dir() {
+                fs::remove_dir_all(&path)?;
+            } else {
+                fs::remove_file(&path)?;
+            }
+            self.db
+                .execute("DELETE FROM outputs WHERE path=?1", params![logical])?;
+            collected.push(logical);
+        }
+        if !collected.is_empty() {
+            File::open(self.root.join("store"))?.sync_all()?;
+        }
+        Ok(collected)
+    }
+
     /// Atomically replace profile symlink; /run/current-system resolves through
     /// the stable profile link. A preparation error leaves the selected profile intact.
     pub fn select_generation(
@@ -417,5 +465,34 @@ mod tests {
             store.backing_path(&second.path).unwrap()
         );
         assert_eq!(store.generations().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn gc_keeps_both_generation_closures_and_collects_unrooted_objects() {
+        let t = tempfile::tempdir().unwrap();
+        let mut store = Store::open(t.path().join("backing")).unwrap();
+        let publish = |store: &mut Store, key: &str, bytes: &[u8], refs: &[String]| {
+            let logical = format!("/ruix/store/{key}");
+            let path = store.backing_path(&logical).unwrap();
+            fs::write(&path, bytes).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o555)).unwrap();
+            let digest = build::content_hash(&path).unwrap();
+            store.db.execute("INSERT INTO outputs(derivation,name,path,hash,refs) VALUES (?1,'out',?2,?3,?4)", params![key, logical, digest, serde_json::to_string(refs).unwrap()]).unwrap();
+            logical
+        };
+        let a = publish(&mut store, "a-object", b"generation a", &[]);
+        let b = publish(&mut store, "b-object", b"generation b", &[]);
+        let junk = publish(&mut store, "unreferenced", b"junk", &[]);
+        let first = store.create_generation(&manifest(&a)).unwrap();
+        let second = store.create_generation(&manifest(&b)).unwrap();
+        assert_eq!(store.generations().unwrap().len(), 2);
+        assert_eq!(store.gc().unwrap(), vec![junk.clone()]);
+        assert!(store.backing_path(&a).unwrap().exists());
+        assert!(store.backing_path(&b).unwrap().exists());
+        fs::remove_file(store.root.join("gc-roots").join(&second.id)).unwrap();
+        assert_eq!(store.gc().unwrap(), vec![b.clone()]);
+        assert!(store.backing_path(&a).unwrap().exists());
+        assert!(!store.backing_path(&b).unwrap().exists());
+        assert!(store.backing_path(&first.path).unwrap().exists());
     }
 }
