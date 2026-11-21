@@ -14,7 +14,7 @@ The current account IR has a name, UID, GID, home, and shell per account and no 
 - `start <name>` starts a service when its prerequisites are running.
 - `stop <name>` stops it when no running service depends on it.
 
-Malformed commands and engine errors return `error: <message>`. The socket is created with mode `0600`, owned by the server's effective user. `ruix-supervisor::control` is the synchronous client; `ruix ctl [--socket PATH] ...` exposes it in the CLI. The socket server is intended to run in a dedicated thread or the PID 1 event loop integration added later; this release does not yet wire it into PID 1.
+Malformed commands and engine errors return `error: <message>`. The socket is created with mode `0600`, owned by the server's effective user. `ruix-supervisor::control` is the synchronous client; `ruix ctl [--socket PATH] ...` exposes it in the CLI. `ruix-init` serves this socket on a dedicated thread while its main thread polls signals and reaps managed service children. SIGINT is ignored; SIGTERM initiates reverse-order shutdown. Arbitrary adopted grandchildren are not yet reaped by the PID 1 loop.
 
 ## Service process ownership
 

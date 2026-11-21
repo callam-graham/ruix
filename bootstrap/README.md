@@ -420,15 +420,39 @@ none of these):
 - Applets are invoked as `/bin/busybox <applet>` because the profile does not
   install applet symlinks.
 
-## Phase 4 gate status (2026-11-21)
+## Phase 4 PID 1 demonstration (2026-11-21)
 
-`CommandSpawner` now places each service in a dedicated process group and kills
-that group on stop, shutdown, and startup failure. Its focused descendant cleanup
-test passed. The requested PID 1 namespace demonstration is not present yet:
-the current `ruix-supervisor` crate has an engine and control socket but no
-production PID 1 executable/event loop. The store records a GC-root symlink for
-each generation, but has no garbage collector or closure traversal, so retained
-closure preservation has not been demonstrated. This host has Bubblewrap 0.12.0
-and unprivileged `unshare -Urpf --mount-proc` works; these environmental
-capabilities do not fill the missing runtime and GC implementation. The Phase 4
-gate therefore remains open. See `plan.md` for the command results and limits.
+`ruix-init` is a Rust executable in `ruix-supervisor`. It reads and validates a
+JSON `SystemManifest`, starts the service graph, serves the existing Unix
+control protocol, ignores SIGINT, and initiates reverse-order shutdown on
+SIGTERM. It polls and reaps managed service leaders. The runtime contains no
+Steel interpreter.
+
+Reproduce the namespace demonstration from the repository root:
+
+```sh
+CARGO_BUILD_JOBS=1 cargo build -p ruix-supervisor -p ruix-cli
+bootstrap/test-pid1-supervisor.sh
+```
+
+On this host, `unshare -Urpf --mount-proc` succeeded. The script used that
+unprivileged user, PID, and mount namespace directly (not Bubblewrap), and
+asserted service dependency startup order, log files, dependent shutdown and
+restart via `ruix ctl`, a crash service reaching `GaveUp` after two restarts,
+and reverse shutdown markers. This test did not need the setgroups shim or
+capability additions described in the live SSH demonstration above. The script
+signals the namespace's actual init PID, found through the `unshare` process's
+children, so it exercises the PID 1 SIGTERM path.
+
+Process-group cleanup kills ordinary service descendants. The stronger
+grandchild assertion that the adopted PID disappears is not implemented: the
+engine reaps tracked service leaders but does not yet call `waitpid` for
+arbitrary adopted children. This is a runtime reaping gap, not a limitation of
+the unprivileged namespace. Reachability GC also remains unimplemented and is
+explicitly deferred to the next continuation; the Phase 4 completion gate is
+still open for those items. See `plan.md` for the implementation and validation
+record.
+
+Separate validations passed: `cargo check --workspace`,
+`RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
+`cargo fmt --all -- --check`.

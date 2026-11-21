@@ -346,9 +346,11 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 - **Current state:** Phase 4 is in progress; Phases 0–3 are complete. Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
-  test-root atomic profile selection in the Rust store/activator. Composition,
-  PID 1, service control, cgroups, account/config activation, and reachability
-  GC remain. See the Phase 4 session entry below for evidence.
+  test-root atomic profile selection in the Rust store/activator. PID 1,
+  service control, account/config activation, and process-group cleanup now have
+  implementations and a namespace demonstration. Reachability GC remains out
+  of scope for this continuation; see the latest Phase 4 entry for the current
+  gate limits.
   The English Guix 1.5.0 HTML reference remains in `docs/reference/guix/`.
 - **Phase 3 continuation — 2026-11-21 (working tree):** No Phase 3 deliverable
   was completed in this run. `cargo check --workspace` passed with
@@ -866,3 +868,22 @@ Next phase:
   The two-generation retention and activation failure tests are unit-level
   coverage, not the requested combined GC closure demonstration. No claim of
   namespace PID 1 or GC gate success is made.
+- **Phase 4 continuation — 2026-11-21 (PID 1 runtime):** Added the Rust-only
+  `ruix-init` executable. It reads a JSON `SystemManifest`, validates it,
+  starts services in dependency order, ignores SIGINT, turns SIGTERM into
+  reverse-order shutdown, reaps managed service children, and runs the existing
+  owner-only control socket. `bootstrap/test-pid1-supervisor.sh` passed under
+  `unshare -Urpf --mount-proc`: it checked startup order and logs, dependent
+  stop/restart behavior through `ruix ctl`, bounded crash restarts to `GaveUp`,
+  and reverse shutdown markers. The namespace test needs no `bwrap`, setgroups
+  shim, or added capabilities; it runs as the current unprivileged user.
+  Orphan descendants are killed as part of their process group, but a PID-file
+  assertion that an adopted grandchild disappears is deferred: the runtime does
+  not yet reap arbitrary adopted descendants, only its managed service leaders.
+  The phase gate remains incomplete on that explicit reaping assertion and on
+  reachability GC (reserved for the next run). Separately passed
+  `cargo check --workspace`,
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
+  `cargo fmt --all -- --check`. The focused namespace command
+  `bootstrap/test-pid1-supervisor.sh` also passed after
+  `CARGO_BUILD_JOBS=1 cargo build -p ruix-supervisor -p ruix-cli`.

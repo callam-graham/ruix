@@ -46,6 +46,10 @@ ordered startup/shutdown, child reaping, bounded restarts, log capture, and
 state snapshots. Activation now stages accounts and static `/etc` configuration
 before profile selection, and the supervisor has a mode-0600 Unix control socket
 with a line client. `CommandSpawner` gives services separate process groups and
-kills those groups for bounded cleanup; there is not yet a PID 1 entry point,
-namespace demonstration, or reachability GC. See `docs/phase4-runtime.md` and
-the current Phase 4 progress entry in `plan.md`.
+kills those groups for bounded cleanup. `ruix-init` is a Rust PID 1 executable
+that reads a JSON manifest, serves the control socket, handles SIGTERM shutdown,
+and reaps managed service children. `bootstrap/test-pid1-supervisor.sh`
+demonstrates it in an unprivileged PID/mount namespace. It does not yet reap
+arbitrary adopted grandchildren; reachability GC also remains future work. See
+`docs/phase4-runtime.md`, the bootstrap demonstration, and the current Phase 4
+progress entry in `plan.md`.
