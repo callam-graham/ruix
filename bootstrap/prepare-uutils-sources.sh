@@ -8,7 +8,7 @@ ruix=target/debug/ruix
 CARGO_BUILD_JOBS=1 CARGO_TARGET_DIR="$cache_dir/helper-target" RUSTFLAGS='-C target-feature=+crt-static' \
   cargo build --release --target x86_64-unknown-linux-gnu -p ruix-source
 CARGO_BUILD_JOBS=1 cargo build -p ruix-cli --bin ruix
-"$ruix" import-seed "$helper_dir/ruix-source" 917aa065380a1e0893485fdeef4bbf7dbe7dce08a9a6a5cef901607a68a5bf97 unpacker --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-source" ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c unpacker --store "$store_dir"
 "$ruix" fetch-source https://static.crates.io/crates/coreutils/coreutils-0.12.0.crate a179dc3f3af0389cbd0a8d238ea047abbd72b47225bb49cbadb9a3824a44938e uutils-source --store "$store_dir"
 "$ruix" import-seed "$cache_dir/downloads/coreutils-0.12.0-vendor.tar.xz" d9221a204f5135748b0dcbd63ada4b76328c1283b826e675f73fd2724a97dac6 uutils-vendor --store "$store_dir"
 "$ruix" build bootstrap/examples/uutils-sources.scm --store "$store_dir"

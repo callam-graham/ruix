@@ -6,7 +6,7 @@ helper_dir="$cache_dir/helper-target/x86_64-unknown-linux-gnu/release"
 bootstrap/prepare-uutils-build.sh
 bootstrap/prepare-musl-build.sh
 ruix=target/debug/ruix
-"$ruix" import-seed "$helper_dir/ruix-musl-loader" 1c94477f51af9ecfc7cb28fbbace4d3c1cc604c5ad2d3b08c597c6e236ec6643 loader-selector --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-musl-loader" bb8a18021e9f1206c0450a786409ffbebe63f78411f9d33277a1d1606ddbee13 loader-selector --store "$store_dir"
 profile=$("$ruix" build bootstrap/examples/rebuilt-musl-profile.scm --store "$store_dir" | tail -n 1)
 printf '%s\n' "$profile"
 closure_output=$("$ruix" closure "$profile" --store "$store_dir")

@@ -664,3 +664,30 @@ Next phase:
   `steel_cli_builds_and_checks_the_graph` case was filtered. `/usr/bin/bwrap`
   remains unavailable; no derivations were run. Recipe repair and plan-shape
   fixtures remain outstanding.
+- **Phase 3 continuation — 2026-11-21 (recipe evaluation repair and pin refresh):**
+  Direct repair session (Wheatley, outside Codex runs). Fixed the uutils echo
+  recipe's `package` arity error (the `(root ...)` form was nested inside the
+  three-argument `package` call; moved to module level as in the musl and
+  BusyBox recipes). Replaced its truncated 63-character `gnu-link` origin hash
+  with the true archive hash `b41654c5e692275abd6f5b5e2b08f1ca182239a596256343ae99850b21919d27`
+  (regenerated twice identically from the recorded host file set). Refreshed
+  every stale helper pin: all 17 `ruix-source` helper binaries rebuilt twice
+  with the scripts' exact flags (deterministic), plus the regenerated
+  `gnu-runtime.tar` (`2280a789…e6a46c`) and the host's changed
+  `/lib64/ld-linux-x86-64.so.2` (`438c546d…b56e0`); pins updated across
+  `bootstrap/*.sh`, `bootstrap/examples/*.scm`, `bootstrap/README.md`, and the
+  `scheme/packages` recipe origins. After the pin refresh,
+  `prepare-uutils-sources.sh` imports every seed and fails only at the first
+  sandboxed derivation (`/usr/bin/bwrap` missing), as expected. Language fixes
+  (documented in `docs/phase3-language.md`): input references and working
+  directories may name roots; `RUIX_*` environment names are allowed except the
+  runner-reserved `RUIX_INPUT_*`, `RUIX_OUTPUT_*`, and `RUIX_BUILD_PLATFORM`;
+  the undocumented `copy-file`→`stage-file` rename was reverted and the
+  rejection fixtures restored. Validation: `cargo check --workspace`,
+  `cargo test -p ruix-evaluator -p ruix-common` (15 tests),
+  `cargo test -p ruix-builder -p ruix-store --lib` (7 tests),
+  `cargo test -p ruix-cli --test phase2 -- --skip
+  steel_cli_builds_and_checks_the_graph` (3 tests), and
+  `cargo fmt --all -- --check` all pass. Plan-shape comparison fixtures for the
+  three recipes remain outstanding; the bwrap-dependent CLI test and all
+  namespace demonstrations remain blocked on the pending system install.

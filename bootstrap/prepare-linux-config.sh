@@ -23,13 +23,13 @@ done
 tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C "$cache_dir/gnu-runtime" -cf "$cache_dir/gnu-runtime.tar" .
 ruix=target/debug/ruix
 "$ruix" import-seed "$helper_dir/ruix-source" ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c unpacker --store "$store_dir"
-"$ruix" import-seed "$cache_dir/gnu-runtime.tar" 67b72fbe9ae073231fa3769bf6bb9c163e55ebf7efc108438e1421e3dd21ec44 gnu-libs-source --store "$store_dir"
-"$ruix" import-seed /lib64/ld-linux-x86-64.so.2 c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307 gnu-loader --store "$store_dir"
+"$ruix" import-seed "$cache_dir/gnu-runtime.tar" 2280a78917c4f6e09ec4ce8e3b1bc9c368b3881376ba6baa515b0d2057e6a46c gnu-libs-source --store "$store_dir"
+"$ruix" import-seed /lib64/ld-linux-x86-64.so.2 438c546d8e8cc48496bf3a95f753051afd9db66a629a74e31a9ded71586b56e0 gnu-loader --store "$store_dir"
 "$ruix" import-seed "$cache_dir/output/images/x86_64-buildroot-linux-musl_sdk-buildroot.tar.gz" 75c2c1cc0b455546375f44c545885e6d8cbe5396219376da5f2ddf4d2312dd15 buildroot-sdk --store "$store_dir"
 "$ruix" import-seed "$cache_dir/output/target/bin/busybox" 7edb0ba7f576110fde3d61b3850718f9506dfb3d5951737167b96854f273b39a busybox --store "$store_dir"
 "$ruix" import-seed "$cache_dir/output/target/lib/libc.so" 54e966cc767c4ecd36ace6cfcfea3ffcb4c725bd078aed3f7995c14f20a0b440 musl-loader --store "$store_dir"
 "$ruix" fetch-source https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.73.tar.xz 4059d394cbf8e9548df36d37e0b8a80c4409ac4e14ecc5019a72a770ef7b41ba linux-source --store "$store_dir"
-"$ruix" import-seed "$helper_dir/ruix-linux-config" 7d77668cd1ea9a6dcc9e1c9ad871c9cbe5dc68a5352e51c07c1f220c2f98de4c linux-config-builder --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-linux-config" c9f4f9315fd97fc1ebd9c8ac88cab454d624b368e74323fc5792a964ffee6fed linux-config-builder --store "$store_dir"
 "$ruix" import-seed "$cache_dir/kernel-host-tools.tar" e57e699af69e8a4830f7a2437a8d23a539a6a0844e83381455d251cc82f40aea kernel-host-tools --store "$store_dir"
 "$ruix" import-seed /usr/bin/make 8a229baf64671988cfb5af43ba3070c6ce7214cf32bcf96155115559d1466fa7 host-make --store "$store_dir"
 "$ruix" build bootstrap/examples/linux-config.scm --store "$store_dir"

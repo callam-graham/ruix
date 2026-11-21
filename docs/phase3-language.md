@@ -95,3 +95,24 @@ ordered data contributes to canonical IR v4 and derivation identity.
 
 Staging also supports `(declared-file-copy "config" "busybox.config"
 "build/.config" "0644")` to copy one file from a declared input into the build tree, optionally setting a Unix mode. Generated files may use `generated-file-compose` with ordered `content-literal` and `input-reference` parts; paths are resolved only from declared input labels, without host lookups. `declared-file-copy` accepts an optional octal mode string such as `0644`; the mode is interpreted in base eight and retained in canonical IR. Empty optional fields are omitted from canonical IR v4.
+
+## Root references and reserved environment names (2026-11-21)
+
+Three determinism-preserving clarifications landed while aligning the core
+recipes with the bootstrap helpers:
+
+- An `input-reference` (in generated-file content parts and derived
+  environment values) and a `working-directory` may now name an input or build
+  root with no path components: `(input-reference "vendor")` and
+  `(working-directory "@build")` are valid and canonicalize deterministically.
+  Any provided components must still be safe relative paths. This matches the
+  existing `phase.input_paths` rule.
+- Phase environment variables and derived environment keys may use `RUIX_*`
+  names except the runner-reserved `RUIX_INPUT_*`, `RUIX_OUTPUT_*`, and exact
+  `RUIX_BUILD_PLATFORM`; builders may legitimately consume their own
+  `RUIX_*` configuration (for example `RUIX_RUST_SYSROOT`), and the derivation
+  contract is unchanged because values remain explicit, hashed IR fields.
+- The top-level Steel form `copy-file` is the recorded Phase 2 name
+  (`docs/phase2.md`); an undocumented rename to `stage-file` was reverted, and
+  the graph-level rejection fixtures (`missing package`, `cycle`) were
+  restored to their original intent.

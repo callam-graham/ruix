@@ -18,9 +18,9 @@ cp -pL /lib/x86_64-linux-gnu/libc.so.6 "$cache_dir/gnu-link-seed/libc.so"
 cp -pL /lib/x86_64-linux-gnu/libm.so.6 "$cache_dir/gnu-link-seed/libm.so"
 cp -pL /lib/x86_64-linux-gnu/libgcc_s.so.1 "$cache_dir/gnu-link-seed/libgcc_s.so"
 tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C "$cache_dir/gnu-link-seed" -cf "$cache_dir/gnu-link-seed.tar" .
-"$ruix" import-seed "$cache_dir/gnu-link-seed.tar" aad533e8f7d2be9f8e1abaf4583849d0e46ae4898601defa72338d942471fd5f gnu-link-source --store "$store_dir"
-"$ruix" import-seed "$helper_dir/ruix-rustc-wrapper" 2ae80db02c9b554b8d5b4f85e4a4badc97a28bc7af72b2c7e9ce6da0a150b9e2 rustc-wrapper --store "$store_dir"
-"$ruix" import-seed "$helper_dir/ruix-cargo-uutils" 6c6180052065b11080f72dec18ae524142f179cb07f6a32e33912cf9bbf70e13 cargo-helper --store "$store_dir"
+"$ruix" import-seed "$cache_dir/gnu-link-seed.tar" b41654c5e692275abd6f5b5e2b08f1ca182239a596256343ae99850b21919d27 gnu-link-source --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-rustc-wrapper" 46a9757e8a13a0f1f41ee579e636a19d6bf999bba35644213fa1b29820815b2f rustc-wrapper --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-cargo-uutils" c43688be6b3dc24b7676b83425d3d1248ad4caba70e31f21bb9c8dc9d1ef3308 cargo-helper --store "$store_dir"
 profile=$("$ruix" build bootstrap/examples/uutils-profile.scm --store "$store_dir" | tail -n 1)
 printf '%s\n' "$profile"
 closure_output=$("$ruix" closure "$profile" --store "$store_dir")

@@ -7,7 +7,7 @@ bootstrap/prepare-elf-seed.sh
 bootstrap/prepare-perl-seed.sh
 bootstrap/prepare-linux-config.sh
 ruix=target/debug/ruix
-"$ruix" import-seed "$helper_dir/ruix-linux-build" 71fc711c6938e7f2d4fc1766111f822f291316f550083563b864807c6e8f7d39 kernel-builder --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-linux-build" d167092e59a63588ac4ca427a2d37713071118ca97696a51d560cd16954f7df8 kernel-builder --store "$store_dir"
 "$ruix" import-seed "$cache_dir/alpine-libelf.tar" 4b2fad8596a6f6f7350952be0fb468d11fd88826bcb76feef96429a93d141a1b elf-tools --store "$store_dir"
 "$ruix" import-seed "$cache_dir/perl-seed.tar" 338d444324aba7ecf946cdc4cc46fd6b74afe0966284cadb4dbba63bab4eda79 perl-source --store "$store_dir"
 "$ruix" build bootstrap/examples/linux-kernel.scm --store "$store_dir"

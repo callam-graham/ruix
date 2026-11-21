@@ -8,7 +8,7 @@ ruix=target/debug/ruix
 bootstrap/prepare-rust-demo.sh
 "$ruix" import-seed "$cache_dir/output/images/x86_64-buildroot-linux-musl_sdk-buildroot.tar.gz" 75c2c1cc0b455546375f44c545885e6d8cbe5396219376da5f2ddf4d2312dd15 buildroot-sdk --store "$store_dir"
 "$ruix" import-seed bootstrap/examples/hello.c 2393ddb52d0a06a31cbc550ce870c4bd18780917878bcfad2ff609ca61b95cd7 hello-c-source --store "$store_dir"
-"$ruix" import-seed "$helper_dir/ruix-profile" 567ca741af9feea1e2052555dcfc5c9e3959818a4fdb163f608cba85be640019 profile-helper --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-profile" b06ceba28fea6cccffda1274aa68021b6f878f30efc65ea204b372bda62df85f profile-helper --store "$store_dir"
 "$ruix" import-seed "$cache_dir/output/target/bin/busybox" 7edb0ba7f576110fde3d61b3850718f9506dfb3d5951737167b96854f273b39a busybox --store "$store_dir"
 "$ruix" import-seed "$cache_dir/output/target/lib/libc.so" 54e966cc767c4ecd36ace6cfcfea3ffcb4c725bd078aed3f7995c14f20a0b440 musl-loader --store "$store_dir"
 "$ruix" build bootstrap/examples/c-hello.scm --store "$store_dir"
@@ -16,7 +16,7 @@ bootstrap/prepare-rust-demo.sh
 "$ruix" build bootstrap/examples/cargo-version.scm --store "$store_dir"
 tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C bootstrap/examples/cargo-hello -cf "$cache_dir/cargo-hello.tar" .
 "$ruix" import-seed "$cache_dir/cargo-hello.tar" 7ccdebc6201a38ca358ee9b6b56ed1f531f80c68dca4a0597de05688f5436a23 cargo-project --store "$store_dir"
-"$ruix" import-seed "$helper_dir/ruix-cargo-hello" e3044b5b9c863c8e2f681c4c9cca31593cd417f5beb43fdf12b93e53c03b994c cargo-helper --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-cargo-hello" 14ae49561629f14bdedc4ba44627a4c0841269e21fe6c0ef1931ea646afe2a80 cargo-helper --store "$store_dir"
 "$ruix" build bootstrap/examples/cargo-hello.scm --store "$store_dir"
 profile=$("$ruix" build bootstrap/examples/bootstrap-profile.scm --store "$store_dir" | tail -n 1)
 printf '%s\n' "$profile"

@@ -26,7 +26,7 @@
   (package name system
     (derivation "seed" "self" (list "write-out" (string-field "text" text)) (list)
       (list (seed-input "seed" builder)) (list (ordinary-output "out")))))
-(define (stage-file name system builder source)
+(define (copy-file name system builder source)
   (package name system
     (derivation "seed" "self" (list "copy-in") (list)
       (list (seed-input "seed" builder) (package-input "a" source "out"))

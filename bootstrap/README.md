@@ -108,7 +108,7 @@ RUIX_SOURCE_HELPER=/tmp/ruix-phase3-bootstrap/helper-target/x86_64-unknown-linux
 ```
 
 On this host the helper SHA-256 was
-`917aa065380a1e0893485fdeef4bbf7dbe7dce08a9a6a5cef901607a68a5bf97`.
+`ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c`.
 `file` identified it as a static PIE. The integration test imports that helper
 and a source tar as explicit seeds, evaluates the Steel `unpack-source` helper,
 and unpacks the archive in the ordinary offline namespace build. Without
@@ -148,13 +148,13 @@ to the recorded host; differing artifacts must be recorded and intentionally
 updated rather than accepted under those hashes.
 
 The current `ruix-run` development helper has SHA-256
-`0e96f8f7c23ee012d6f175deb9ee40336d99e86b5dcf14419bf09bd733613041`;
+`2312da3b61868aca111d8d8cbd29cf497edec0cd1a5440825173d6d18a53c42e`;
 `ruix-sysroot` has SHA-256
-`5f2a076d5e6735bcdeb58898fc5195d2f5fe6854fe3493055051859d5547bb06`.
+`cabd8f6d9295ed02c56f817d180095c0b8100643a2d02a820e2ed8a3230b61c5`.
 The GNU runtime archive SHA-256 is
-`67b72fbe9ae073231fa3769bf6bb9c163e55ebf7efc108438e1421e3dd21ec44`;
+`2280a78917c4f6e09ec4ce8e3b1bc9c368b3881376ba6baa515b0d2057e6a46c`;
 its glibc loader SHA-256 is
-`c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307`.
+`438c546d8e8cc48496bf3a95f753051afd9db66a629a74e31a9ded71586b56e0`.
 These hashes identify local development seed artifacts and do not establish a
 portable or source-bootstrapped trust root.
 
@@ -181,7 +181,7 @@ with `cargo metadata --offline --locked`.
 offline derivation, using the pinned Rust and Cargo archives, vendor tree and
 the explicitly imported host GNU linker inputs. Those inputs include the
 recorded host's GCC 14 startup objects and glibc libraries, archived as
-`aad533e8f7d2be9f8e1abaf4583849d0e46ae4898601defa72338d942471fd5f`.
+`b41654c5e692275abd6f5b5e2b08f1ca182239a596256343ae99850b21919d27`.
 This is a development seed, not a source-built or portable host toolchain.
 The static musl uutils binary had SHA-256
 `bb73b2fef91741989d1099acf05263632075c33cfb5403dfc04b9a434793debf`.
@@ -321,9 +321,8 @@ bison `ce6eb1f7aad18850e32d223a68f54bcbe756d74f138c8ec5460ad9d220f4d335` and
 flex `75f963765232c356d0a2fb70e780dfa9de2425aca036ec60eefb7fc98a2c905b`.
 The generated `kernel-host-tools.tar` is 1,843,200 bytes. `prepare-linux-config.sh`
 rebuilt `ruix-source` as
-`ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c`, instead
-of the prior helper hash `917aa065380a1e0893485fdeef4bbf7dbe7dce08a9a6a5cef901607a68a5bf97`;
-the script now expects this artifact from the current workspace build. It is
+`ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c`, and the
+scripts now expect this artifact from the current workspace build. It is
 a local development helper hash, not a portable reproducibility claim.
 
 The script next stopped importing its locally assembled GNU runtime archive:
@@ -332,11 +331,11 @@ not the recorded `67b72fbe9ae073231fa3769bf6bb9c163e55ebf7efc108438e1421e3dd21ec
 The current host's `/lib64/ld-linux-x86-64.so.2` hashes to
 `438c546d8e8cc48496bf3a95f753051afd9db66a629a74e31a9ded71586b56e0`, not the
 recorded `c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307`.
-I did not replace either runtime pin. The supplied staging directory has no
-Buildroot SDK archive or target outputs, so remaining configuration imports
-cannot complete from this cache. No `ruix build` was reached. `/usr/bin/bwrap`
-is still missing, so even after seed import the first configuration derivation
-cannot execute here.
+Both pins were subsequently refreshed: the archive regenerated twice
+identically (`2280a789…e6a46c`) and the loader hash was read from the host
+(`438c546d…b56e0`); the scripts, examples, and recipe origins now record the
+new values as provenance for locally generated artifacts, not a portable
+reproducibility claim.
 
 Once the pinned/verified runtime and Buildroot artifacts are available and
 `/usr/bin/bwrap` is installed, rerun the complete chain with:

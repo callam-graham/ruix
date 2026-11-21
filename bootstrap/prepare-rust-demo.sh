@@ -14,11 +14,11 @@ for lib in libdl.so.2 librt.so.1 libpthread.so.0 libc.so.6 libgcc_s.so.1 libm.so
 done
 tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C "$cache_dir/gnu-runtime" -cf "$cache_dir/gnu-runtime.tar" .
 ruix=target/debug/ruix
-"$ruix" import-seed "$helper_dir/ruix-source" 917aa065380a1e0893485fdeef4bbf7dbe7dce08a9a6a5cef901607a68a5bf97 unpacker --store "$store_dir"
-"$ruix" import-seed "$helper_dir/ruix-run" 0e96f8f7c23ee012d6f175deb9ee40336d99e86b5dcf14419bf09bd733613041 runner --store "$store_dir"
-"$ruix" import-seed "$helper_dir/ruix-sysroot" 5f2a076d5e6735bcdeb58898fc5195d2f5fe6854fe3493055051859d5547bb06 sysroot-helper --store "$store_dir"
-"$ruix" import-seed "$cache_dir/gnu-runtime.tar" 67b72fbe9ae073231fa3769bf6bb9c163e55ebf7efc108438e1421e3dd21ec44 gnu-libs-source --store "$store_dir"
-"$ruix" import-seed /lib64/ld-linux-x86-64.so.2 c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307 gnu-loader --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-source" ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c unpacker --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-run" 2312da3b61868aca111d8d8cbd29cf497edec0cd1a5440825173d6d18a53c42e runner --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-sysroot" cabd8f6d9295ed02c56f817d180095c0b8100643a2d02a820e2ed8a3230b61c5 sysroot-helper --store "$store_dir"
+"$ruix" import-seed "$cache_dir/gnu-runtime.tar" 2280a78917c4f6e09ec4ce8e3b1bc9c368b3881376ba6baa515b0d2057e6a46c gnu-libs-source --store "$store_dir"
+"$ruix" import-seed /lib64/ld-linux-x86-64.so.2 438c546d8e8cc48496bf3a95f753051afd9db66a629a74e31a9ded71586b56e0 gnu-loader --store "$store_dir"
 "$ruix" import-seed bootstrap/examples/hello.rs d06e1738c3d54ea186fc9361925b1ec146abb546f9655a617407788b6ac7dee1 hello-source --store "$store_dir"
 "$ruix" fetch-source https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-x86_64-unknown-linux-gnu.tar.xz e974f036b28565f37c0f3bd92ddefa809bee16c04f9dcf07b9ed96e05aaaf7c4 rustc-source --store "$store_dir"
 "$ruix" fetch-source https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-x86_64-unknown-linux-gnu.tar.xz fa3ff450172a16c026944030230c5069947af93c728d9179971d44e5e0cfb561 hoststd-source --store "$store_dir"

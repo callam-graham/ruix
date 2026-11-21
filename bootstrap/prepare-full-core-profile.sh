@@ -6,7 +6,7 @@ helper_dir="$cache_dir/helper-target/x86_64-unknown-linux-gnu/release"
 bootstrap/prepare-source-core-profile.sh
 bootstrap/prepare-openssh-ssl.sh
 ruix=target/debug/ruix
-"$ruix" import-seed "$helper_dir/ruix-profile-tree" 72512d59a207384715ff29abb34e71a5e7c2fd97cba4b1db5dbbb5b14abee0f4 profile-helper --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-profile-tree" a37aee44c5ec3ed64c855fe0255a5b0fa9eb7742f7163a74287a6858ac4b93fc profile-helper --store "$store_dir"
 profile=$("$ruix" build bootstrap/examples/full-core-profile.scm --store "$store_dir" | tail -n 1)
 printf '%s\n' "$profile"
 closure_output=$("$ruix" closure "$profile" --store "$store_dir")

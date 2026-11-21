@@ -424,7 +424,6 @@ impl Derivation {
                             }
                             GeneratedFilePart::InputPath { input, components }
                                 if !self.inputs.contains_key(input)
-                                    || components.is_empty()
                                     || components.iter().any(|p| !safe_path(p)) =>
                             {
                                 return Err(Error("invalid generated input path".into()));
@@ -491,7 +490,9 @@ impl Derivation {
                 }
                 for env in &phase.derived_env {
                     if !env_name(&env.key)
-                        || env.key.starts_with("RUIX_")
+                        || env.key.starts_with("RUIX_INPUT_")
+                        || env.key.starts_with("RUIX_OUTPUT_")
+                        || env.key == "RUIX_BUILD_PLATFORM"
                         || env.key == "SOURCE_DATE_EPOCH"
                         || env.format.contains('\0')
                     {
@@ -502,7 +503,6 @@ impl Derivation {
                     }
                     for path in &env.input_paths {
                         if !self.inputs.contains_key(&path.input)
-                            || path.components.is_empty()
                             || path.components.iter().any(|p| !safe_path(p))
                         {
                             return Err(Error(format!(
@@ -592,7 +592,9 @@ impl Derivation {
                 }
                 for (k, v) in &phase.env {
                     if !env_name(k)
-                        || k.starts_with("RUIX_")
+                        || k.starts_with("RUIX_INPUT_")
+                        || k.starts_with("RUIX_OUTPUT_")
+                        || k == "RUIX_BUILD_PLATFORM"
                         || k == "SOURCE_DATE_EPOCH"
                         || v.contains('\0')
                     {
@@ -642,6 +644,10 @@ fn valid_phase_path(path: &str, inputs: &BTreeMap<String, Input>) -> bool {
         if let Some((label, tail)) = rest.split_once('/') {
             return inputs.contains_key(label) && safe_path(tail);
         }
+        return inputs.contains_key(rest);
+    }
+    if path == "@build" {
+        return true;
     }
     path.strip_prefix("@build/").is_some_and(safe_path)
 }
