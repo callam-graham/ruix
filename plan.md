@@ -582,7 +582,10 @@ Next phase:
   These precise gaps are documented in `docs/phase3-package-recipes.md`; the
   successful helpers remain in use by bootstrap scripts until gates can be
   re-run. No derivations were executed; `/usr/bin/bwrap` is absent. Validation
-  is pending: `CARGO_BUILD_JOBS=1 cargo check --workspace`,
-  `cargo test -p ruix-evaluator -p ruix-common`,
-  `cargo test -p ruix-cli --test phase2` excluding build-dependent cases, and
-  `cargo fmt --all -- --check`.
+  passed: `CARGO_BUILD_JOBS=1 cargo check --workspace`,
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-evaluator -p ruix-common` (7 evaluator,
+  5 common tests), `CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test phase2 --
+  --skip steel_cli_builds_and_checks_the_graph` (3 passed; the skipped case
+  executes derivations), and `cargo fmt --all -- --check`. The recipe test
+  evaluates each module twice with changed host variables, validates parsed
+  plans, and rejects a malformed stateful expression for each recipe.
