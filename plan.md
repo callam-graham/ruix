@@ -653,3 +653,14 @@ Next phase:
   repair the uutils Steel arity mismatch, add the three recipe plan-shape
   fixtures, update this progress record with validation outcomes, and run all
   requested validation. `/usr/bin/bwrap` is unavailable; no derivations were run.
+- **Phase 3 continuation — 2026-11-21 (validation follow-up):**
+  `CARGO_BUILD_JOBS=1 cargo check --workspace` passed;
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-evaluator -p ruix-common` passed
+  (10 evaluator and 5 common tests); `cargo fmt --all -- --check` passed.
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test phase2 -- --skip
+  steel_cli_builds_and_checks_the_graph` did not pass: recipe validation still
+  hits the uutils Steel arity mismatch, and `invalid_graphs_and_host_access_fail_before_store_initialization`
+  reports unsupported expression `copy-file`. The bwrap-dependent
+  `steel_cli_builds_and_checks_the_graph` case was filtered. `/usr/bin/bwrap`
+  remains unavailable; no derivations were run. Recipe repair and plan-shape
+  fixtures remain outstanding.
