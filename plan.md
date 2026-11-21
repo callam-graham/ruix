@@ -413,6 +413,28 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   `phase3_unpack` test invokes a derivation, so those were excluded because
   `/usr/bin/bwrap` is absent. `cargo fmt --all -- --check` passed. No namespace
   tests or demonstrations ran. No final profile gate was started.
+- **Phase 3 continuation — 2026-11-21:** Downloaded pinned bison 3.8.2 and flex
+  2.6.4 Debian packages into `/tmp/ruix-phase3/tools/`; both SHA-256 checks
+  passed and the host-tools archive was created. The rebuilt `ruix-source`
+  helper differed from its old local artifact hash; recorded its current hash
+  in `bootstrap/prepare-linux-config.sh` and `bootstrap/README.md`. Staging
+  stopped at the locally assembled GNU runtime archive hash mismatch
+  (`2280a789…e6a46c` vs `67b72fbe…21ec44`); the host loader hash also changed
+  (`438c546d…b56e0` vs `c8438e4f…2f307`). Neither runtime pin was silently
+  replaced. `/tmp/ruix-phase3` has no Buildroot SDK/target outputs, so no config
+  or kernel derivation ran; `/usr/bin/bwrap` remains absent. Exact retry after
+  supplying verified seed artifacts and installing bwrap:
+  `RUIX_BOOTSTRAP_DIR=/tmp/ruix-phase3 CARGO_BUILD_JOBS=1 bootstrap/prepare-linux-kernel.sh`.
+  Validation passed: `CARGO_BUILD_JOBS=1 cargo check --workspace`,
+  `cargo test -p ruix-builder -p ruix-store --lib` (3 + 1 tests),
+  `cargo test -p ruix-cli --test phase2
+  invalid_graphs_and_host_access_fail_before_store_initialization` (1 test),
+  and `cargo fmt --all -- --check`. Namespace-dependent CLI tests were not run:
+  `phase2::steel_cli_builds_and_checks_the_graph` and all three tests in
+  `phase3_unpack` invoke derivations and require bwrap. The Phase 3 language/IR
+  extension and recipe migrations (musl, BusyBox, uutils echo) were not
+  implemented; no language extension behavior was demonstrated. The final
+  profile gate was not started.
 - **Next phase:** Complete Phase 3.
 - **Completed implementation phases:** Phases 0–2.
 

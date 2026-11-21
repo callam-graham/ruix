@@ -22,7 +22,7 @@ for lib in libdl.so.2 librt.so.1 libpthread.so.0 libc.so.6 libgcc_s.so.1 libm.so
 done
 tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C "$cache_dir/gnu-runtime" -cf "$cache_dir/gnu-runtime.tar" .
 ruix=target/debug/ruix
-"$ruix" import-seed "$helper_dir/ruix-source" 917aa065380a1e0893485fdeef4bbf7dbe7dce08a9a6a5cef901607a68a5bf97 unpacker --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-source" ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c unpacker --store "$store_dir"
 "$ruix" import-seed "$cache_dir/gnu-runtime.tar" 67b72fbe9ae073231fa3769bf6bb9c163e55ebf7efc108438e1421e3dd21ec44 gnu-libs-source --store "$store_dir"
 "$ruix" import-seed /lib64/ld-linux-x86-64.so.2 c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307 gnu-loader --store "$store_dir"
 "$ruix" import-seed "$cache_dir/output/images/x86_64-buildroot-linux-musl_sdk-buildroot.tar.gz" 75c2c1cc0b455546375f44c545885e6d8cbe5396219376da5f2ddf4d2312dd15 buildroot-sdk --store "$store_dir"

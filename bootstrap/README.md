@@ -314,3 +314,52 @@ only that output. In an isolated namespace `ssh -V` reported OpenSSH 9.9p2
 with OpenSSL 3.3.7; `ssh-keygen` generated an Ed25519 key and `sshd -t` passed.
 A live SSH connection is not yet verified: the unprivileged user namespace
 previously rejected the server's privilege-separation `setgroups` operation.
+Continuation on the same date: fetched the pinned Debian bison 3.8.2 and flex
+2.6.4 packages from `https://deb.debian.org/debian/pool/main/` into
+`/tmp/ruix-phase3/tools/`. Their SHA-256 values match the existing pins:
+bison `ce6eb1f7aad18850e32d223a68f54bcbe756d74f138c8ec5460ad9d220f4d335` and
+flex `75f963765232c356d0a2fb70e780dfa9de2425aca036ec60eefb7fc98a2c905b`.
+The generated `kernel-host-tools.tar` is 1,843,200 bytes. `prepare-linux-config.sh`
+rebuilt `ruix-source` as
+`ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c`, instead
+of the prior helper hash `917aa065380a1e0893485fdeef4bbf7dbe7dce08a9a6a5cef901607a68a5bf97`;
+the script now expects this artifact from the current workspace build. It is
+a local development helper hash, not a portable reproducibility claim.
+
+The script next stopped importing its locally assembled GNU runtime archive:
+it hashes to `2280a78917c4f6e09ec4ce8e3b1bc9c368b3881376ba6baa515b0d2057e6a46c`,
+not the recorded `67b72fbe9ae073231fa3769bf6bb9c163e55ebf7efc108438e1421e3dd21ec44`.
+The current host's `/lib64/ld-linux-x86-64.so.2` hashes to
+`438c546d8e8cc48496bf3a95f753051afd9db66a629a74e31a9ded71586b56e0`, not the
+recorded `c8438e4fde1934e61c88311633f00949ff645d5c04cdb8671fa3d78164d2f307`.
+I did not replace either runtime pin. The supplied staging directory has no
+Buildroot SDK archive or target outputs, so remaining configuration imports
+cannot complete from this cache. No `ruix build` was reached. `/usr/bin/bwrap`
+is still missing, so even after seed import the first configuration derivation
+cannot execute here.
+
+Once the pinned/verified runtime and Buildroot artifacts are available and
+`/usr/bin/bwrap` is installed, rerun the complete chain with:
+
+```sh
+RUIX_BOOTSTRAP_DIR=/tmp/ruix-phase3 CARGO_BUILD_JOBS=1 bootstrap/prepare-linux-kernel.sh
+```
+
+That command first builds the Linux configuration and then the kernel image;
+this run demonstrated neither derivation nor a kernel image.
+replace either runtime pin. The supplied staging directory also has no
+`output/images/x86_64-buildroot-linux-musl_sdk-buildroot.tar.gz` or Buildroot
+target outputs, so the remaining configuration imports cannot complete from
+this cache. No `ruix build` command was reached. `/usr/bin/bwrap` is still
+missing, so even after resolving/importing those seed artifacts the first
+configuration derivation cannot execute here.
+
+Once the pinned/verified runtime and Buildroot artifacts are available and
+`/usr/bin/bwrap` is installed, rerun the complete chain with:
+
+```sh
+RUIX_BOOTSTRAP_DIR=/tmp/ruix-phase3 CARGO_BUILD_JOBS=1 bootstrap/prepare-linux-kernel.sh
+```
+
+That command first builds the Linux configuration and then the kernel image;
+this run demonstrated neither derivation nor a kernel image.
