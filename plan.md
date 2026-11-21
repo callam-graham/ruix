@@ -343,14 +343,14 @@ The phases below are planned work, not evidence of implemented features. Update
 this record after each gate with the demonstration commands/results and remaining
 limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 
-- **Current state:** Phase 4 is in progress; Phases 0–3 are complete. Phase 4
+- **Current state:** Phase 4 is complete; Phases 0–3 are complete and Phase 5
+  has not started. Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,
   service control, account/config activation, and process-group cleanup now have
-  implementations and a namespace demonstration. Reachability GC remains out
-  of scope for this continuation; see the latest Phase 4 entry for the current
-  gate limits.
+  implementations, arbitrary adopted-child reaping, reachability GC, and a
+  passing namespace demonstration. See the final Phase 4 gate record below.
   The English Guix 1.5.0 HTML reference remains in `docs/reference/guix/`.
 - **Phase 3 continuation — 2026-11-21 (working tree):** No Phase 3 deliverable
   was completed in this run. `cargo check --workspace` passed with
@@ -887,3 +887,39 @@ Next phase:
   `cargo fmt --all -- --check`. The focused namespace command
   `bootstrap/test-pid1-supervisor.sh` also passed after
   `CARGO_BUILD_JOBS=1 cargo build -p ruix-supervisor -p ruix-cli`.
+- **Phase 4 completion — 2026-11-21:** Added a PID 1 `waitpid(-1, WNOHANG)`
+  drain after managed child polling; adopted children are reaped and logged.
+  Extended `bootstrap/test-pid1-supervisor.sh` with a service grandchild,
+  `ruix ctl stop`, and an in-namespace `/proc/<pid>` disappearance assertion.
+  `CARGO_BUILD_JOBS=1 cargo build -p ruix-supervisor -p ruix-cli` and the
+  namespace script passed with `unshare -Urpf --mount-proc`; the run logged
+  adopted PIDs 9, 15, and 16.
+
+  Implemented `Store::gc` and `ruix gc --store DIR`. It traverses generation
+  manifest package roots through recorded output references, validates their
+  integrity, and removes only unreachable published outputs. The store test
+  demonstrated two independently rooted generation closures surviving together,
+  an injected unreferenced object being collected, and the second closure being
+  collected after its root symlink was removed. Seeds and generation objects
+  remain retained.
+
+  Phase 4 checklist evidence: in-order start, startup failure blocking
+  dependents, bounded restarts, reverse shutdown, and log capture passed in the
+  namespace demo and `ruix-supervisor` tests; adopted grandchild termination and
+  reaping passed in the namespace demo; two retained generations and GC
+  preservation passed in `ruix-store`; failed activation reporting and previous
+  profile preservation passed in `ruix-activator`; failed build publication
+  protection passed in the Phase 1 `phase1_gate` integration test (failed
+  builders do not register outputs). There is no combined build-and-activate
+  transaction: activation requires an existing generation ID. This is the
+  implemented contract and the failure cases were tested independently.
+
+  `Store::unroot_generation` removes a retention root; GC then removes the
+  generation object and listing as well as its unique closure. The test verified
+  that the other rooted generation and closure remain intact.
+
+  Separately passed `cargo check --workspace`,
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
+  `cargo fmt --all -- --check`. No Phase 4 checklist assertion remains
+  undemonstrated. `bootstrap/README.md` and `docs/phase4-runtime.md` record
+  commands, results, and the build/activation boundary.

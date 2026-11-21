@@ -22,7 +22,7 @@ modules and CLI commands. [Bootstrap notes](bootstrap/README.md) record
 Phase 3 pins, provenance, and remaining work. Network-enabled fixed-output
 fetch derivations use IR version 3; ordinary builds remain offline.
 
-Current phase: Phase 4 is in progress; Phases 0–3 are complete. Follow the phase
+Current phase: Phase 4 is complete; Phase 5 has not started. Follow the phase
 gates and update the plan's progress record and this file as scope or commands change.
 Validate changes with separate invocations of `cargo check --workspace`,
 `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
@@ -40,16 +40,17 @@ Phase 4 currently has provisional version 1 `SystemManifest` and `ServiceSpec`
 contracts in `ruix-common`. The store records immutable generation manifests,
 provenance, retained listings, and per-generation GC-root symlinks; profile
 selection atomically switches a profile link, with a test-root
-`run/current-system` link resolving through it. This is not reachability GC or
-full activation. `ruix-supervisor` now has a testable runtime graph engine for
-ordered startup/shutdown, child reaping, bounded restarts, log capture, and
-state snapshots. Activation now stages accounts and static `/etc` configuration
+`run/current-system` link resolving through it. Reachability GC traverses
+recorded output references from every retained generation root; `ruix gc`
+accepts `--store DIR` and prints collected objects. `ruix-supervisor` has a testable runtime graph
+engine for ordered startup/shutdown, child reaping, bounded restarts, log capture,
+and state snapshots. Activation now stages accounts and static `/etc` configuration
 before profile selection, and the supervisor has a mode-0600 Unix control socket
 with a line client. `CommandSpawner` gives services separate process groups and
 kills those groups for bounded cleanup. `ruix-init` is a Rust PID 1 executable
 that reads a JSON manifest, serves the control socket, handles SIGTERM shutdown,
-and reaps managed service children. `bootstrap/test-pid1-supervisor.sh`
-demonstrates it in an unprivileged PID/mount namespace. It does not yet reap
-arbitrary adopted grandchildren; reachability GC also remains future work. See
+and drains managed and adopted children with `waitpid(-1, WNOHANG)`.
+`bootstrap/test-pid1-supervisor.sh` demonstrates grandchild cleanup in an
+unprivileged PID/mount namespace. See
 `docs/phase4-runtime.md`, the bootstrap demonstration, and the current Phase 4
 progress entry in `plan.md`.

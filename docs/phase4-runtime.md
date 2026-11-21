@@ -6,6 +6,17 @@
 
 The current account IR has a name, UID, GID, home, and shell per account and no separate group records. Activation writes one passwd entry per account and one group entry per distinct GID. A group's name is the first account name in sorted manifest order with that GID. Password fields are locked (`x`); no secrets are placed in the manifest.
 
+## Store collection
+
+`Store::gc` (`ruix gc --store DIR`) treats each symlink in `gc-roots/` as a
+retained generation root, reads that generation's manifest package references,
+and follows registered output reference metadata with the same integrity checks
+as `ruix closure`. It deletes only unreachable published outputs and unrooted
+generation objects, removing their metadata rows; it prints each collected
+logical path. `Store::unroot_generation` removes a generation root, and the next
+GC prunes that generation from the listing. Seeds are not collected. An
+invalid/missing referenced object aborts the pass before any output is removed.
+
 ## Control socket
 
 `ruix-supervisor::serve_control(path, supervisor)` serves one newline-terminated command per Unix stream connection:
@@ -14,7 +25,7 @@ The current account IR has a name, UID, GID, home, and shell per account and no 
 - `start <name>` starts a service when its prerequisites are running.
 - `stop <name>` stops it when no running service depends on it.
 
-Malformed commands and engine errors return `error: <message>`. The socket is created with mode `0600`, owned by the server's effective user. `ruix-supervisor::control` is the synchronous client; `ruix ctl [--socket PATH] ...` exposes it in the CLI. `ruix-init` serves this socket on a dedicated thread while its main thread polls signals and reaps managed service children. SIGINT is ignored; SIGTERM initiates reverse-order shutdown. Arbitrary adopted grandchildren are not yet reaped by the PID 1 loop.
+Malformed commands and engine errors return `error: <message>`. The socket is created with mode `0600`, owned by the server's effective user. `ruix-supervisor::control` is the synchronous client; `ruix ctl [--socket PATH] ...` exposes it in the CLI. `ruix-init` serves this socket on a dedicated thread while its main thread polls signals and reaps managed service children. After polling managed handles, it drains `waitpid(-1, WNOHANG)` and logs each adopted PID it reaps. SIGINT is ignored; SIGTERM initiates reverse-order shutdown.
 
 ## Service process ownership
 

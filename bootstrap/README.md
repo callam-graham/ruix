@@ -444,14 +444,45 @@ capability additions described in the live SSH demonstration above. The script
 signals the namespace's actual init PID, found through the `unshare` process's
 children, so it exercises the PID 1 SIGTERM path.
 
-Process-group cleanup kills ordinary service descendants. The stronger
-grandchild assertion that the adopted PID disappears is not implemented: the
-engine reaps tracked service leaders but does not yet call `waitpid` for
-arbitrary adopted children. This is a runtime reaping gap, not a limitation of
-the unprivileged namespace. Reachability GC also remains unimplemented and is
-explicitly deferred to the next continuation; the Phase 4 completion gate is
-still open for those items. See `plan.md` for the implementation and validation
-record.
+The script also starts a service that forks a grandchild, stops that service
+through `ruix ctl`, and asserts the grandchild PID no longer exists in the
+namespace's `/proc`. PID 1 drains exited children with `waitpid(-1, WNOHANG)`
+after reaping tracked service handles; the observed run logged adopted child
+PIDs 9, 15, and 16. The assertion is expressible and passed without extra
+privileges.
+
+Store GC is available as `ruix gc --store DIR`. The store unit test creates two
+generation manifests rooted at distinct output closures, verifies both survive
+collection alongside an injected unreferenced output being removed, then removes
+one generation root and verifies its unique output and generation object are
+collected while the other generation remains listed with its closure. The
+command reports each removed logical path.
+
+Phase 4 gate demonstration and focused evidence:
+
+- `bootstrap/test-pid1-supervisor.sh` under `unshare -Urpf --mount-proc`:
+  dependency start ordering, service logs, dependent stop/restart, bounded crash
+  restarts (`GaveUp`, count 2), grandchild termination/reaping, and reverse
+  shutdown markers all passed.
+- `cargo test -p ruix-supervisor`: failure of a prerequisite blocks dependent
+  startup; restart limits and reverse shutdown order passed.
+- `cargo test -p ruix-store`: two generation roots retain their reference
+  closures; unreachable output collection and collection after unrooting passed.
+- `cargo test -p ruix-activator`: injected activation failure is reported and
+  profile selection remains on the previous generation.
+- Failed derivation publication is covered by the Phase 1 workspace integration
+  test (`phase1_gate`): failed builders do not register outputs. System
+  activation requires an already-created generation ID, so there is no combined
+  build-and-activate command that could activate a failed build.
+- `cargo check --workspace`, `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo
+  test --workspace`, and `cargo fmt --all -- --check` all passed separately.
+
+All Phase 4 checklist behaviors have demonstrated results across the namespace
+script and focused tests. The failed-build protection is enforced at publication
+and activation is a separate explicit operation; this architecture has no
+single transactional build/activation command. This limitation does not leave
+a gate assertion untested: failed publication and failed activation are tested
+independently, and activation failure preserves the prior selection.
 
 Separate validations passed: `cargo check --workspace`,
 `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
