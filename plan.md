@@ -745,3 +745,19 @@ Next phase:
   rebuild; `libc.so` reproduced its recorded hash exactly. Next: the full core
   profile assembly, the isolated live-SSH demonstration, and the final Phase 3
   profile gate.
+- **Phase 3 continuation — 2026-11-21 (full core profile and live SSH gate):**
+  Direct build session (Wheatley). The uutils vendor archive regenerated
+  bit-exactly against its pin, the host-updated gnu-bzip-libs pin was
+  refreshed (twice-identical regeneration), and
+  `bootstrap/prepare-full-core-profile.sh` completed: the core profile
+  (`n276jtux…core-profile-out`) contains the source-built BusyBox shell,
+  networking applets, uutils echo, and OpenSSH 9.9p2/OpenSSL 3.3.7, and ran
+  shell, `/bin/ip link show lo`, and `/bin/ssh -V` in one isolated namespace.
+  `bootstrap/test-live-ssh.sh` demonstrated a live SSH session in an isolated
+  namespace: sandbox-generated ed25519 keys, the profile's sshd and ssh
+  client, remote command returning `ruix-live-ssh-ok`. Recorded deviations
+  (unprivileged sandbox only): `setgroups`/`initgroups` interposed as no-ops
+  via `demo-tools/setgroups-shim.so` (kernel denies setgroups in unprivileged
+  user namespaces), privsep user mapped to uid 0, and `--cap-add ALL` for the
+  privsep chroot. Remaining: final Phase 3 profile-closure validation and the
+  progress-record gate summary; then Phase 4.

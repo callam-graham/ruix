@@ -17,7 +17,7 @@
  (origin "busybox-source" "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4")
  (origin "busybox-config" "57c2b2c003f8457d977fb145f0d5867383e0bda11180670ff59ee0a9ab13c14a")
  (origin "bzip-tool-source" "73c91e1c22b53ac6923ed29bb7b8b0fcde315bb7c69634e51e6ec6efd3f53351")
- (origin "bzip-libs-source" "329df7510b9d2e9230bb79122753375ada17cf3e0bc130b37358be4c4f06fb26")
+ (origin "bzip-libs-source" "abe8e5b96cffbd4d941a05eba35c4f08eca2bba69b879618ffa4679ce2ae3acd")
  (origin "unpacker" "ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c")
  (origin "runner" "2312da3b61868aca111d8d8cbd29cf497edec0cd1a5440825173d6d18a53c42e")
  (origin "sysroot-helper" "cabd8f6d9295ed02c56f817d180095c0b8100643a2d02a820e2ed8a3230b61c5")

@@ -13,22 +13,24 @@ profile_backing="$store_dir${profile#/ruix}"
 [[ -d "$profile_backing" ]] || { echo "profile not found: $profile_backing" >&2; exit 2; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-printf 'root:x:0:0:root:/root:/bin/sh\n' > "$tmp/passwd"
+printf 'root:x:0:0:root:/root:/bin/sh\nsshd:x:0:0:sshd privsep:/tmp/sshd:/nonexistent\n' > "$tmp/passwd"
 closure=$(target/debug/ruix closure "$profile" --store "$store_dir")
-args=(--unshare-all --uid 0 --gid 0 --die-with-parent --dev /dev --proc /proc
+args=(--unshare-all --uid 0 --gid 0 --cap-add ALL --die-with-parent --dev /dev --proc /proc
   --dir /tmp --dir /ruix --dir /ruix/store --dir /etc
   --ro-bind "$tmp/passwd" /etc/passwd)
 while IFS= read -r logical; do
   [[ -n "$logical" ]] && args+=(--ro-bind "$store_dir${logical#/ruix}" "$logical")
 done <<< "$closure"
 args+=(--ro-bind "$profile_backing/bin" /bin --ro-bind "$profile_backing/lib" /lib
-  --ro-bind "$profile_backing/sbin" /sbin --ro-bind "$profile_backing/libexec" /libexec)
+  --ro-bind "$profile_backing/sbin" /sbin --ro-bind "$profile_backing/libexec" /libexec
+  --ro-bind /home/hermes/ruix-bootstrap/demo-tools/setgroups-shim.so /tmp/setgroups-shim.so)
 bwrap "${args[@]}" -- /bin/sh -eu -c '
-  mkdir -p /tmp/sshd
+  /bin/busybox mkdir -p /tmp/sshd /var/empty
+  /bin/busybox chmod 755 /var/empty
   /bin/ssh-keygen -q -t ed25519 -N "" -f /tmp/sshd/hostkey
   /bin/ssh-keygen -q -t ed25519 -N "" -f /tmp/sshd/clientkey
-  cp /tmp/sshd/clientkey.pub /tmp/sshd/authorized_keys
-  cat > /tmp/sshd/sshd_config <<EOF
+  /bin/busybox cp /tmp/sshd/clientkey.pub /tmp/sshd/authorized_keys
+  /bin/busybox cat > /tmp/sshd/sshd_config <<EOF
 Port 2222
 ListenAddress 127.0.0.1
 HostKey /tmp/sshd/hostkey
@@ -38,13 +40,12 @@ PermitRootLogin yes
 PasswordAuthentication no
 PubkeyAuthentication yes
 StrictModes no
-UsePAM no
 SshdSessionPath /libexec/sshd-session
 EOF
-  /sbin/sshd -D -e -f /tmp/sshd/sshd_config >/tmp/sshd/log 2>&1 &
+  LD_PRELOAD=/tmp/setgroups-shim.so /sbin/sshd -D -e -f /tmp/sshd/sshd_config >/tmp/sshd/log 2>&1 &
   server=$!
-  trap "kill $server 2>/dev/null || true" EXIT
-  sleep 0.5
+  trap "/bin/busybox kill $server 2>/dev/null || true" EXIT
+  /bin/busybox sleep 0.5
   result=$(/bin/ssh -p 2222 -i /tmp/sshd/clientkey \
     -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     root@127.0.0.1 /bin/echo ruix-live-ssh-ok)

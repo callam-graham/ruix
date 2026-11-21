@@ -5,7 +5,7 @@
  (origin "busybox-source" "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4")
  (origin "busybox-config" "57c2b2c003f8457d977fb145f0d5867383e0bda11180670ff59ee0a9ab13c14a")
  (origin "bzip-tool-source" "73c91e1c22b53ac6923ed29bb7b8b0fcde315bb7c69634e51e6ec6efd3f53351")
- (origin "bzip-libs-source" "329df7510b9d2e9230bb79122753375ada17cf3e0bc130b37358be4c4f06fb26")
+ (origin "bzip-libs-source" "abe8e5b96cffbd4d941a05eba35c4f08eca2bba69b879618ffa4679ce2ae3acd")
  (origin "buildroot-sdk" "d5d85d17acbaa79ba685686866329734f3925d2ec5f07b4c80f43c7273f72406")
  (origin "gnu-libs-source" "2280a78917c4f6e09ec4ce8e3b1bc9c368b3881376ba6baa515b0d2057e6a46c")
  (origin "gnu-loader" "438c546d8e8cc48496bf3a95f753051afd9db66a629a74e31a9ded71586b56e0")

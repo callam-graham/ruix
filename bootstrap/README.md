@@ -383,3 +383,39 @@ target busybox to
 (path-dependent local artifacts; pins refreshed in scripts, examples,
 recipes, and the seed manifest's explicitly local SDK hash);
 `output/target/lib/libc.so` reproduced `54e966cc…` exactly.
+
+## Full core profile and live SSH session (2026-11-21)
+
+`RUIX_BOOTSTRAP_DIR=/home/hermes/ruix-bootstrap` regeneration notes: the
+uutils vendor archive was regenerated bit-exactly
+(`d9221a204f5135748b0dcbd63ada4b76328c1283b826e675f73fd2724a97dac6`) from the
+pinned crate with the recorded `cargo vendor --locked` + sorted-tar +
+`xz -T1 -3` recipe, and the regenerated `gnu-bzip-libs.tar` pin
+(`abe8e5b96cffbd4d941a05eba35c4f08eca2bba69b879618ffa4679ce2ae3acd`, twice
+identical) replaced the stale pin after the host glibc update.
+
+`bootstrap/prepare-full-core-profile.sh` completed: the core profile
+(`n276jtuxghjukk2gqaivi7xvldvq3czzu2wkpgzfxlckevi35ncq-core-profile-out`)
+assembled the source-built BusyBox shell, networking applets, uutils echo, and
+OpenSSH 9.9p2 with OpenSSL 3.3.7, and ran `/bin/sh`, `/bin/ip link show lo`,
+and `/bin/ssh -V` inside one isolated namespace.
+
+`bootstrap/test-live-ssh.sh` then demonstrated a live SSH session in an
+isolated namespace: the profile's `sshd` listened on 127.0.0.1:2222, the
+profile's `ssh` client authenticated with an ed25519 key generated inside the
+sandbox, and the remote command returned `ruix-live-ssh-ok`. Recorded sandbox
+deviations required by the unprivileged environment (a real root system needs
+none of these):
+
+- The kernel denies `setgroups` in any unprivileged single-mapping user
+  namespace, which breaks sshd's mandatory privilege-separation `initgroups`;
+  the demonstration interposes `setgroups`/`initgroups` as no-ops via a small
+  `LD_PRELOAD` shim compiled on the host
+  (`demo-tools/setgroups-shim.c`), inside the sandbox only. The built ssh
+  binaries are unchanged.
+- The privilege-separation user is mapped to uid 0 in the sandbox passwd
+  (single uid mappings cannot include uid 74), and the sandbox grants the
+  payload's capabilities with `--cap-add ALL` so the privsep `chroot` into
+  `/var/empty` succeeds.
+- Applets are invoked as `/bin/busybox <applet>` because the profile does not
+  install applet symlinks.

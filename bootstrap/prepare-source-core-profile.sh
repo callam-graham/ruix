@@ -15,7 +15,7 @@ tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C "$cache_dir/gn
 "$ruix" fetch-source https://busybox.net/downloads/busybox-1.37.0.tar.bz2 3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4 busybox-source --store "$store_dir"
 "$ruix" import-seed bootstrap/busybox/ruix.config 57c2b2c003f8457d977fb145f0d5867383e0bda11180670ff59ee0a9ab13c14a busybox-config --store "$store_dir"
 "$ruix" import-seed "$cache_dir/bzip-tool.tar" 73c91e1c22b53ac6923ed29bb7b8b0fcde315bb7c69634e51e6ec6efd3f53351 bzip-tool-source --store "$store_dir"
-"$ruix" import-seed "$cache_dir/gnu-bzip-libs.tar" 329df7510b9d2e9230bb79122753375ada17cf3e0bc130b37358be4c4f06fb26 bzip-libs-source --store "$store_dir"
+"$ruix" import-seed "$cache_dir/gnu-bzip-libs.tar" abe8e5b96cffbd4d941a05eba35c4f08eca2bba69b879618ffa4679ce2ae3acd bzip-libs-source --store "$store_dir"
 "$ruix" import-seed "$helper_dir/ruix-busybox-build" 3cb37458215d67997208057ad42518aec8406fff4fa8e8d0f3c0e685f48c059c busybox-builder --store "$store_dir"
 profile=$("$ruix" build bootstrap/examples/source-core-profile.scm --store "$store_dir" | tail -n 1)
 printf '%s\n' "$profile"
