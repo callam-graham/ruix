@@ -1,28 +1,46 @@
 # Phase 3 package recipe migration status
 
-Phase 3 package-specific build helpers are still experimental Rust executables
-in `crates/source/src/bin/`. Their companion `.scm` files are currently under
-`bootstrap/examples/`; `scheme/packages/` does not yet contain the core package
-recipes. The helper executables remain usable by the bootstrap scripts.
+Steel recipes now exist in `scheme/packages/` for musl 1.2.5, BusyBox 1.37.0,
+and uutils/coreutils 0.12.0 echo. They evaluate as deterministic IR v4 plans and
+use ordered phases, declared inputs, structured musl configure options, and
+output file selections. Run `ruix check-recipes` to evaluate and validate every
+package recipe without executing derivations.
 
-The Phase 2 declaration language can produce only a fixed set of constructors
-containing literal strings and lists. The current IR describes one builder
-invocation, its literal arguments and environment, declared inputs, outputs,
-and runtime mounts. It has no representation for an ordered phase list,
-input-relative path interpolation, configure options as structured fields,
-or selecting/installing named files from a build tree. Those gaps are directly
-relevant to the Linux, musl, BusyBox, zlib, OpenSSH, and Cargo/uutils helpers.
-Embedding those policies in opaque argument strings or adding special
-constructors for each package would either make the IR ambiguous or repeat the
-package-specific Rust implementation in Steel.
+These are migration drafts, not yet replacements for the successful bootstrap
+helpers. The current phase IR cannot express all helper behavior, so the drafts
+do not claim matching executable derivations or output bytes. Helpers remain
+retained for bootstrap scripts until the relevant gates are re-run.
 
-Accordingly, the package-specific helpers are deprecated as the long-term
-package interface, but are retained for the existing bootstrap demonstrations.
-No package helper has been migrated by this status note. A follow-up migration
-must first define a generic, deterministic `run-phases` builder contract that
-can express command sequencing, declared tool lookup, working directories,
-and output installation using the existing IR fields. If this cannot be done
-without extending the IR or restricted Steel language, document the limitation
-and defer rather than adding package-specific escape hatches. Generic archive
-unpacking, Cargo invocation, and profile assembly remain valid reusable
-builder responsibilities.
+## Exact remaining expression gaps
+
+- **musl:** `ruix-musl-build` enumerates the declared BusyBox binary's applets,
+  creates `/tmp/tools` symlinks, copies the source tree to `/tmp/source`, makes
+  it writable, runs configure and make from `/tmp/build`, and sets a derived
+  PATH, compiler variables, and runtime library path. The recipe IR has no
+  directory creation, applet enumeration, symlink, copy/chmod, working-directory,
+  or output-tree-root operation. Its current phase declarations are descriptive
+  and do not reproduce those steps.
+- **BusyBox:** in addition to the source staging and tool setup above,
+  `ruix-busybox-build` links declared bzip2 as an applet, copies the config to
+  `/tmp/build/.config`, chmods it, rewrites exactly one `/bin/pwd` token in the
+  source Makefile (and fails unless there is exactly one), invokes `make -C`
+  with `O=/tmp/build`, `ARCH=x86_64`, `CROSS_COMPILE`, and `HOSTCC`, then copies
+  the built binary to the output. Steel currently cannot express the guarded
+  source rewrite, working directory, or output copy. `install-files` selects
+  paths from an existing build tree, but cannot perform this preparation.
+- **uutils echo:** `ruix-cargo-uutils` generates Cargo's source replacement
+  config using the vendor input path, sets `RUSTC`, `RUSTC_WRAPPER`,
+  `RUIX_RUST_SYSROOT`, `RUIX_GNU_LINK_DIR`, derived `LD_LIBRARY_PATH`, and the
+  encoded Rust flags, uses a fixed Cargo target directory and HOME/PATH, then
+  copies `coreutils` from the target release directory to the output. The IR
+  cannot generate config files, derive environment values from input roots,
+  set a phase working directory/target directory with isolation semantics, or
+  copy that artifact. The recipe's literal phase metadata therefore does not
+  reproduce the helper invocation.
+
+The current evaluator also treats seed origins as individual seed files, while
+the bootstrap helpers consume directories and package trees assembled by
+separate derivations. Recipes must not be built until those inputs and all listed
+operations are represented faithfully. Do not weaken determinism or introduce
+package-specific constructors to close these gaps; retain the helpers until a
+generic contract can express the operations and the builds can be revalidated.

@@ -25,8 +25,10 @@ fetch derivations use IR version 3; ordinary builds remain offline.
 Current phase: Phase 3 is in progress; Phases 0–2 are complete. Follow the phase
 gates and update the plan's progress record and this file as scope or commands change.
 Validate the scaffold with `cargo metadata --no-deps` and
-`cargo check --workspace` and `RUIX_TEST_AMBIENT=secret cargo test --workspace`;
-use focused behavior and failure tests for subsequent implementation. Namespace demonstrations require a Linux host that permits the
+`cargo check --workspace`, and `RUIX_TEST_AMBIENT=secret cargo test --workspace`.
+`ruix check-recipes` evaluates and validates package recipes without executing
+derivations. Use focused behavior and failure tests for subsequent implementation.
+Namespace demonstrations require a Linux host that permits the
 necessary unprivileged namespaces; report unavailable capabilities explicitly.
 The builder audits ELF interpreters and dynamic dependencies against declared
 inputs and runtime mounts; run `cargo test -p ruix-builder` for its pure ELF

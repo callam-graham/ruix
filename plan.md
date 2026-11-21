@@ -569,3 +569,20 @@ Next phase:
   `phase_list_recipe_evaluates_to_ir_v4`) passed; `cargo fmt --all -- --check`
   passed. `/usr/bin/bwrap` is unavailable, so
   `steel_cli_builds_and_checks_the_graph` was excluded.
+
+- **Phase 3 continuation — 2026-11-21 (recipe draft work):** Added Steel IR v4
+  recipe drafts for musl, BusyBox, and uutils echo and `ruix check-recipes` to
+  evaluate/validate package recipes without executing them. Added CLI tests for
+  deterministic canonical output under changed host environment and malformed
+  recipe rejection. The drafts use phase records, declared inputs/outputs,
+  structured musl configure values, and output file selections. They do not
+  reproduce the helper build behavior: current constructs cannot express applet
+  symlink setup, source/config copying and mutation, phase working directories,
+  generated Cargo configuration/derived environment, or final artifact copying.
+  These precise gaps are documented in `docs/phase3-package-recipes.md`; the
+  successful helpers remain in use by bootstrap scripts until gates can be
+  re-run. No derivations were executed; `/usr/bin/bwrap` is absent. Validation
+  is pending: `CARGO_BUILD_JOBS=1 cargo check --workspace`,
+  `cargo test -p ruix-evaluator -p ruix-common`,
+  `cargo test -p ruix-cli --test phase2` excluding build-dependent cases, and
+  `cargo fmt --all -- --check`.
