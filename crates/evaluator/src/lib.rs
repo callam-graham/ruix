@@ -1,7 +1,7 @@
 //! Evaluate a deliberately restricted Steel declaration language into BuildPlan v1.
 use ruix_common::{
-    BuildPhase, BuildPlan, BuilderRef, Derivation, FileInstall, Input, InputPath, Output,
-    OutputRef, RuntimeMount,
+    BuildPhase, BuildPlan, BuilderRef, ConfigureOptions, ConfigureValue, Derivation, FileInstall,
+    Input, InputPath, Output, OutputRef, RuntimeMount,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -43,6 +43,9 @@ const ALLOWED: &[&str] = &[
     "phase-derivation",
     "input-path",
     "install-files",
+    "configure-options",
+    "configure-flag",
+    "configure-value",
 ];
 
 // Steel's general sandbox includes time and other stateful primitives. Accept
@@ -252,7 +255,7 @@ impl Context<'_> {
         let mut phases = Vec::new();
         if kind == "derivation-v4" {
             for v in list(&r[8])? {
-                let x = record(v, "build-phase", 7)?;
+                let x = record(v, "build-phase", 8)?;
                 let mut phase_env = BTreeMap::new();
                 for v in list(&x[3])? {
                     let e = record(v, "environment", 3)?;
@@ -290,6 +293,18 @@ impl Context<'_> {
                         .map(|v| string(v).map(str::to_owned))
                         .collect::<Result<_>>()?,
                     input_paths,
+                    configure_options: {
+                        let mut options = ConfigureOptions::default();
+                        for opt in list(&x[7])? {
+                            let fields = list(opt)?;
+                            match fields.first().and_then(|v| string(v).ok()) {
+                                Some("configure-flag") => { let f = record(opt, "configure-flag", 2)?; options.flags.push(string(&f[1])?.into()); },
+                                Some("configure-value") => { let f = record(opt, "configure-value", 3)?; options.values.push(ConfigureValue { key: string(&f[1])?.into(), value: string(&f[2])?.into() }); },
+                                _ => return Err(Error("configure-options accepts only configure-flag and configure-value declarations".into())),
+                            }
+                        }
+                        options
+                    },
                     installs: list(&x[6])?
                         .iter()
                         .map(|v| {
@@ -573,5 +588,33 @@ mod phase_tests {
                 .to_string()
                 .contains("overlapping")
         );
+    }
+    #[test]
+    fn structured_configure_options_lower_stably_and_validate_inputs() {
+        let source = module(
+            r#"(list (build-phase "configure" (list "./configure") (list) (list "tool") (list "out") (list) (configure-options (configure-flag "--disable-nls") (configure-value "--prefix" (input-path "tool" "usr" "local")))) )"#,
+        );
+        let plan = evaluate(&source).unwrap();
+        let options = &plan.derivations[0].phases[0].configure_options;
+        assert_eq!(options.flags, vec!["--disable-nls"]);
+        assert_eq!(options.values[0].key, "--prefix");
+        assert_eq!(options.values[0].value, "@input:tool/usr/local");
+        let canonical = ruix_common::canonical_json(&plan).unwrap();
+        assert_eq!(
+            canonical,
+            ruix_common::canonical_json(&evaluate(&source).unwrap()).unwrap()
+        );
+    }
+    #[test]
+    fn configure_options_reject_stateful_and_undeclared_input_values() {
+        for option in [
+            r#"(configure-options (configure-value "--prefix" (current-time)))"#,
+            r#"(configure-options (configure-value "--prefix" (input-path "missing" "usr")))"#,
+        ] {
+            let src = module(&format!(
+                r#"(list (build-phase "configure" (list "./configure") (list) (list "tool") (list "out") (list) {option}))"#
+            ));
+            assert!(evaluate(&src).is_err());
+        }
     }
 }

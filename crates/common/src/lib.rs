@@ -53,6 +53,27 @@ pub struct BuildPhase {
     pub input_paths: Vec<InputPath>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub installs: Vec<FileInstall>,
+    #[serde(default, skip_serializing_if = "ConfigureOptions::is_empty")]
+    pub configure_options: ConfigureOptions,
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigureOptions {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<ConfigureValue>,
+}
+impl ConfigureOptions {
+    fn is_empty(&self) -> bool {
+        self.flags.is_empty() && self.values.is_empty()
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ConfigureValue {
+    pub key: String,
+    pub value: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -343,6 +364,27 @@ impl Derivation {
                             "invalid input-relative path for {}",
                             path.input
                         )));
+                    }
+                }
+                for option in &phase.configure_options.values {
+                    if option.key.is_empty()
+                        || option.key.starts_with('-') == false
+                        || option.key.contains('=')
+                        || option.key.contains('\0')
+                        || option.value.contains('\0')
+                    {
+                        return Err(Error(format!("invalid configure option {}", option.key)));
+                    }
+                    if let Some(rest) = option.value.strip_prefix("@input:") {
+                        let (input, path) = rest
+                            .split_once('/')
+                            .ok_or_else(|| Error("malformed configure input path".into()))?;
+                        if !self.inputs.contains_key(input) || !safe_path(path) {
+                            return Err(Error(format!(
+                                "unknown or invalid configure input path {}",
+                                option.value
+                            )));
+                        }
                     }
                 }
                 let mut destinations = BTreeSet::new();

@@ -553,3 +553,19 @@ Next phase:
   passed (5 evaluator, 5 common); `cargo test -p ruix-cli --test phase2` passed
   2 of 3 tests, with `steel_cli_builds_and_checks_the_graph` failing because
   `/usr/bin/bwrap` is unavailable; `cargo fmt --all -- --check` pending.
+
+
+- **Phase 3 continuation — 2026-11-21 (structured configure options):** Added
+  literal `configure-options`, `configure-flag`, and `configure-value`
+  constructors for ordered flags and key/value options on build phases. Values
+  accept pure input-relative paths and unknown input labels fail common IR
+  validation. IR v4's optional `configure_options` field is omitted when empty,
+  preserving old serialized identities; v1–v4 evaluation logic otherwise is
+  unchanged. Added deterministic lowering and failure tests, and documented the
+  syntax in `docs/phase3-language.md`. No recipes were migrated. Validation:
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-evaluator -p ruix-common` passed
+  (7 evaluator, 5 common tests). `CARGO_BUILD_JOBS=1 cargo check --workspace` passed; both non-bwrap CLI
+  tests (`invalid_graphs_and_host_access_fail_before_store_initialization` and
+  `phase_list_recipe_evaluates_to_ir_v4`) passed; `cargo fmt --all -- --check`
+  passed. `/usr/bin/bwrap` is unavailable, so
+  `steel_cli_builds_and_checks_the_graph` was excluded.

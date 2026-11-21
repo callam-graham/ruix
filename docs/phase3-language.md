@@ -36,4 +36,23 @@ detected when a future builder executes installation against the build tree.
 
 Follow-up constructs:
 
-- Structured configure options will represent flags and values as typed fields.
+- Structured configure options are represented as typed phase fields (see below).
+
+Phases may declare structured configure options after their install selection:
+
+```scheme
+(build-phase "configure" (list "./configure") (list) (list "source" "tool") (list "out")
+  (list)
+  (configure-options
+    (configure-flag "--disable-nls")
+    (configure-value "--prefix" (input-path "tool" "usr" "local"))))
+```
+
+`configure-options` contains ordered `configure-flag` and `configure-value`
+records. Values retain a key and value as separate fields; an input-relative
+path value uses the same pure `input-path` constructor as phase argv. The
+referenced input must be declared by the derivation. All fields remain literal
+and stateful or arbitrary expressions are rejected. IR v4 adds the optional
+`configure_options` phase field, omitted when empty, preserving existing v4
+canonical bytes and identities. The Rust builder does not yet execute phase
+lists or interpret these options.
