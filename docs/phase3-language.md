@@ -132,3 +132,9 @@ lowering into provisional `SystemManifest` IR; it does not execute packages or
 activate the generated generation. Definitions are literal constructor data;
 unknown shapes, host/stateful expressions, duplicate identities, missing
 references, and service dependency cycles fail evaluation.
+
+## Ordered system composition
+
+`ruix system build <module.scm>...` accepts one or more literal `(system ...)` expressions in the order listed on the command line. A single module retains the same behavior. The system name must match across modules.
+
+Composition uses one deterministic merge rule: entities are keyed by their declared name (static files by absolute path). A repeated entity is accepted only when the complete lowered entity is identical; identical duplicates are idempotent, while changed or partial duplicates are rejected with the entity kind and key. This rejects changed account, file, action, service, and package definitions rather than combining their fields. Distinct entities accumulate in module order; keyed collections serialize in stable name/path order, and activation actions retain first-seen order. Package declarations are compared as complete literal constructor records. Runtime service `requires` names are unchanged during composition; missing references and cycles are checked against the merged service set, independently of module composition order.

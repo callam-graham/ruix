@@ -528,6 +528,12 @@ pub fn evaluate_file(path: &Path) -> Result<BuildPlan> {
 
 /// Lower the restricted single-module system surface into the provisional manifest IR.
 pub fn evaluate_system(source: &str) -> Result<ruix_common::SystemManifest> {
+    evaluate_system_inner(source, false)
+}
+fn evaluate_system_inner(
+    source: &str,
+    defer_dependencies: bool,
+) -> Result<ruix_common::SystemManifest> {
     use ruix_common::{AccountSpec, ServiceSpec, SystemManifest};
     if source.len() > 1024 * 1024 {
         return Err(Error("module exceeds 1 MiB".into()));
@@ -573,12 +579,14 @@ pub fn evaluate_system(source: &str) -> Result<ruix_common::SystemManifest> {
         }
     }
     let mut package_outputs = BTreeMap::new();
+    let mut provenance = BTreeMap::new();
     for p in list(&top[2])? {
         let fields = record(p, "package", 4)?;
         let package_name = string(&fields[1])?.to_owned();
         let mut outputs = BTreeSet::new();
         collect_outputs(&fields[3], &mut outputs);
         insert(&mut package_outputs, &package_name, outputs, "package")?;
+        provenance.insert(format!("package:{package_name}"), format!("{p:?}"));
     }
     let package_defs: BTreeSet<String> = package_outputs.keys().cloned().collect();
     let mut accounts = BTreeMap::new();
@@ -710,9 +718,110 @@ pub fn evaluate_system(source: &str) -> Result<ruix_common::SystemManifest> {
             "service name",
         )?;
     }
+    let manifest = SystemManifest {
+        ir_version: 1,
+        name,
+        packages: package_defs,
+        accounts,
+        static_files,
+        activation,
+        services,
+        provenance,
+    };
+    if !defer_dependencies {
+        manifest.validate().map_err(|e| Error(e.to_string()))?;
+        let mut done = BTreeSet::new();
+        fn visit(
+            n: &str,
+            graph: &BTreeMap<String, BTreeSet<String>>,
+            done: &mut BTreeSet<String>,
+            active: &mut BTreeSet<String>,
+        ) -> Result<()> {
+            if done.contains(n) {
+                return Ok(());
+            }
+            if !active.insert(n.into()) {
+                return Err(Error(format!("service dependency cycle at {n}")));
+            }
+            for d in &graph[n] {
+                visit(d, graph, done, active)?;
+            }
+            active.remove(n);
+            done.insert(n.into());
+            Ok(())
+        }
+        for n in edges.keys() {
+            visit(n, &edges, &mut done, &mut BTreeSet::new())?;
+        }
+    }
+    Ok(manifest)
+}
+
+/// Compose modules in caller order. Same-name entities replace only when the
+/// complete lowered entity is identical; unequal duplicates are rejected.
+pub fn compose_systems(modules: &[&str]) -> Result<ruix_common::SystemManifest> {
+    if modules.is_empty() {
+        return Err(Error(
+            "system composition requires at least one module".into(),
+        ));
+    }
+    let mut merged = evaluate_system_inner(modules[0], true)?;
+    for source in &modules[1..] {
+        let next = evaluate_system_inner(source, true)?;
+        if next.name != merged.name {
+            return Err(Error(format!(
+                "system name conflict: {} vs {}",
+                merged.name, next.name
+            )));
+        }
+        for package in next.packages {
+            let k = format!("package:{package}");
+            if merged.packages.contains(&package)
+                && merged.provenance.get(&k) != next.provenance.get(&k)
+            {
+                return Err(Error(format!("conflicting package definition: {package}")));
+            }
+            merged.packages.insert(package.clone());
+            if let Some(v) = next.provenance.get(&k) {
+                merged.provenance.insert(k, v.clone());
+            }
+        }
+        merge_map(&mut merged.accounts, next.accounts, "account")?;
+        merge_map(&mut merged.static_files, next.static_files, "static file")?;
+        merge_map(&mut merged.services, next.services, "service")?;
+        for action in next.activation {
+            let name = match &action {
+                ruix_common::ActivationAction::Exec { name, .. } => name.clone(),
+                _ => format!("{:?}", action),
+            };
+            if let Some(old) = merged.activation.iter().find(|a| match a {
+                ruix_common::ActivationAction::Exec { name: n, .. } => n == &name,
+                _ => false,
+            }) {
+                if old != &action {
+                    return Err(Error(format!("conflicting activation action: {name}")));
+                }
+            } else {
+                merged.activation.push(action);
+            }
+        }
+    }
+    // UID and GID assignments are unique across names, then validate dependency
+    // references and cycles on the fully composed runtime graph.
+    let mut ids = BTreeMap::new();
+    for (name, account) in &merged.accounts {
+        if let Some(other) = ids.insert(account.uid, name) {
+            if other != name {
+                return Err(Error(format!(
+                    "conflicting account uid {}: {other} and {name}",
+                    account.uid
+                )));
+            }
+        }
+    }
     fn visit(
         n: &str,
-        e: &BTreeMap<String, BTreeSet<String>>,
+        graph: &BTreeMap<String, ruix_common::ServiceSpec>,
         done: &mut BTreeSet<String>,
         active: &mut BTreeSet<String>,
     ) -> Result<()> {
@@ -722,34 +831,38 @@ pub fn evaluate_system(source: &str) -> Result<ruix_common::SystemManifest> {
         if !active.insert(n.into()) {
             return Err(Error(format!("service dependency cycle at {n}")));
         }
-        if let Some(ds) = e.get(n) {
-            for d in ds {
-                if !e.contains_key(d) {
-                    return Err(Error(format!("service {n} has missing dependency {d}")));
-                }
-                visit(d, e, done, active)?;
+        for dep in &graph[n].requires {
+            if !graph.contains_key(dep) {
+                return Err(Error(format!("service {n} has missing dependency {dep}")));
             }
+            visit(dep, graph, done, active)?;
         }
         active.remove(n);
         done.insert(n.into());
         Ok(())
     }
     let mut done = BTreeSet::new();
-    for n in edges.keys() {
-        visit(n, &edges, &mut done, &mut BTreeSet::new())?;
+    for n in merged.services.keys() {
+        visit(n, &merged.services, &mut done, &mut BTreeSet::new())?;
     }
-    let manifest = SystemManifest {
-        ir_version: 1,
-        name,
-        packages: package_defs,
-        accounts,
-        static_files,
-        activation,
-        services,
-        provenance: BTreeMap::new(),
-    };
-    manifest.validate().map_err(|e| Error(e.to_string()))?;
-    Ok(manifest)
+    merged.validate().map_err(|e| Error(e.to_string()))?;
+    Ok(merged)
+}
+fn merge_map<T: PartialEq>(
+    dst: &mut BTreeMap<String, T>,
+    src: BTreeMap<String, T>,
+    kind: &str,
+) -> Result<()> {
+    for (name, value) in src {
+        if let Some(old) = dst.get(&name) {
+            if old != &value {
+                return Err(Error(format!("conflicting {kind} definition: {name}")));
+            }
+        } else {
+            dst.insert(name, value);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -825,6 +938,50 @@ mod system_module_tests {
         );
         assert!(evaluate_system(&unknown).is_err());
         assert!(evaluate_system("(system (current-time))").is_err());
+    }
+
+    #[test]
+    fn ordered_composition_merges_and_checks_cross_module_cycles() {
+        let a = fixture(
+            pkg(),
+            r#"(account "daemon" 10 10 "/var/empty" "/bin/false")"#,
+            r#"(service "a" "p:out" (list "a") (list) (list))"#,
+            "",
+        );
+        let b = fixture(
+            pkg(),
+            "",
+            r#"(service "b" "p:out" (list "b") (list) (list "a"))"#,
+            "",
+        );
+        let first = compose_systems(&[&a, &b]).unwrap();
+        let second = compose_systems(&[&a, &b]).unwrap();
+        assert_eq!(first, second);
+        assert!(first.services.contains_key("a") && first.services.contains_key("b"));
+        let cycle_a = fixture(
+            pkg(),
+            "",
+            r#"(service "a" "p:out" (list "a") (list) (list "b"))"#,
+            "",
+        );
+        assert!(
+            compose_systems(&[&cycle_a, &b])
+                .unwrap_err()
+                .to_string()
+                .contains("cycle")
+        );
+        let conflict = fixture(
+            pkg(),
+            r#"(account "daemon" 11 10 "/var/empty" "/bin/false")"#,
+            "",
+            "",
+        );
+        assert!(
+            compose_systems(&[&a, &conflict])
+                .unwrap_err()
+                .to_string()
+                .contains("conflicting account")
+        );
     }
 }
 

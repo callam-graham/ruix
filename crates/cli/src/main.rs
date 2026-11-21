@@ -5,7 +5,7 @@ use std::{
 };
 
 fn usage() -> &'static str {
-    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix system build <module.scm> [--store <directory>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>"
+    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix system build <module.scm>... [--store <directory>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>"
 }
 fn options(
     args: &[String],
@@ -62,11 +62,15 @@ fn run() -> Result<(), String> {
                 return Err(usage().into());
             }
             let (pos, opts) = options(tail, &["--store"])?;
-            if pos.len() != 1 {
+            if pos.is_empty() {
                 return Err(usage().into());
             }
-            let source = fs::read_to_string(&pos[0]).map_err(|e| format!("{}: {e}", pos[0]))?;
-            let manifest = ruix_evaluator::evaluate_system(&source).map_err(|e| e.to_string())?;
+            let sources = pos
+                .iter()
+                .map(|p| fs::read_to_string(p).map_err(|e| format!("{p}: {e}")))
+                .collect::<Result<Vec<_>, _>>()?;
+            let refs = sources.iter().map(String::as_str).collect::<Vec<_>>();
+            let manifest = ruix_evaluator::compose_systems(&refs).map_err(|e| e.to_string())?;
             let mut store =
                 ruix_store::Store::open(opts.get("--store").map(String::as_str).unwrap_or(".ruix"))
                     .map_err(|e| e.to_string())?;

@@ -808,3 +808,11 @@ Next phase:
   --workspace`, `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test
   --workspace`, and `cargo fmt --all -- --check`. Namespace behavior was not
   exercised because this deliverable has no namespace-dependent path.
+- **Phase 4 continuation — 2026-11-21 (ordered composition):** Added ordered
+  multi-module input to `ruix system build`. Complete duplicate entities are
+  idempotent; conflicting definitions are rejected, and service dependencies
+  are validated for missing names and cycles after the merged service set is
+  built. The merge rule and its deterministic ordering are documented in
+  `docs/phase3-language.md`. Validation evidence follows after the required
+  independent workspace check, test, and formatting commands. PID 1, cgroups,
+  activation, and reachability GC remain outside this continuation.
