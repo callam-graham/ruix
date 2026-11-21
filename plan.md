@@ -354,6 +354,19 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   execution closures, remaining recipes, and the final
   profile gate remain.
   The English Guix 1.5.0 HTML reference remains in `docs/reference/guix/`.
+- **Phase 3 continuation — 2026-11-21 (working tree):** No Phase 3 deliverable
+  was completed in this run. `cargo check --workspace` passed with
+  `CARGO_HOME=/tmp/ruix-cargo`; `cargo metadata --no-deps --format-version 1`
+  also passed with that cache setting. The default Cargo cache is under the
+  read-only `/home/hermes/.cargo`, so the first check attempt could not unpack a
+  missing dependency; redirecting the cache to `/tmp` resolved that environment
+  issue. `/usr/bin/bwrap` is absent. `bootstrap/prepare-linux-kernel.sh` was
+  attempted, but its default cache path under `/home/hermes/.cache` is read-only
+  and the script stopped at `mkdir`; the kernel build itself was not attempted.
+  The requested offline kernel image, ELF interpreter/`DT_NEEDED` closure audit,
+  declared execution mounts, live isolated SSH session, Steel package recipes,
+  and final profile gate remain unimplemented or undemonstrated. No namespace
+  tests or demonstrations were run, so this is not Phase 3 gate evidence.
 - **Next phase:** Complete Phase 3.
 - **Completed implementation phases:** Phases 0–2.
 
