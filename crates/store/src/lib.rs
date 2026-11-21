@@ -233,21 +233,47 @@ impl Store {
             .map_err(Error::Database)
     }
 
+    /// Stop retaining a generation. Its objects are removed by the next GC pass.
+    pub fn unroot_generation(&mut self, id: &str) -> Result<()> {
+        let root = self.root.join("gc-roots").join(id);
+        match fs::symlink_metadata(&root) {
+            Ok(meta) if meta.file_type().is_symlink() => fs::remove_file(root)?,
+            Ok(_) => return Err(Error::Build("generation root is not a symlink".into())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        File::open(self.root.join("gc-roots"))?.sync_all()?;
+        Ok(())
+    }
+
     /// Collect published derivation outputs outside every retained generation
     /// closure. Generation roots are the symlinks created by create_generation.
     pub fn gc(&mut self) -> Result<Vec<String>> {
         let mut live = std::collections::BTreeSet::new();
+        let mut rooted_generations = std::collections::BTreeSet::new();
         let roots = self.root.join("gc-roots");
         if roots.exists() {
             for entry in fs::read_dir(&roots)? {
                 let entry = entry?;
+                let id = entry.file_name().to_string_lossy().into_owned();
+                if !entry.file_type()?.is_symlink() {
+                    return Err(Error::Build(format!(
+                        "generation root {id} is not a symlink"
+                    )));
+                }
                 let generation_path = fs::canonicalize(entry.path())?;
+                if !generation_path.starts_with(self.root.join("store")) {
+                    return Err(Error::Build(format!(
+                        "generation root {id} escapes the store"
+                    )));
+                }
                 let manifest_bytes = fs::read(generation_path.join("manifest.json"))?;
                 let manifest: SystemManifest =
                     serde_json::from_slice(&manifest_bytes).map_err(|e| {
                         Error::Build(format!("invalid rooted generation manifest: {e}"))
                     })?;
                 manifest.validate()?;
+                rooted_generations.insert(id);
                 for package in manifest.packages {
                     live.insert(package);
                 }
@@ -274,6 +300,21 @@ impl Store {
             self.db
                 .execute("DELETE FROM outputs WHERE path=?1", params![logical])?;
             collected.push(logical);
+        }
+        let generations = self.generations()?;
+        for generation in generations {
+            if rooted_generations.contains(&generation.id) {
+                continue;
+            }
+            let path = self.backing_path(&generation.path)?;
+            if path.exists() {
+                fs::remove_dir_all(path)?;
+            }
+            self.db.execute(
+                "DELETE FROM generations WHERE id=?1",
+                params![generation.id],
+            )?;
+            collected.push(generation.path);
         }
         if !collected.is_empty() {
             File::open(self.root.join("store"))?.sync_all()?;
@@ -489,10 +530,12 @@ mod tests {
         assert_eq!(store.gc().unwrap(), vec![junk.clone()]);
         assert!(store.backing_path(&a).unwrap().exists());
         assert!(store.backing_path(&b).unwrap().exists());
-        fs::remove_file(store.root.join("gc-roots").join(&second.id)).unwrap();
-        assert_eq!(store.gc().unwrap(), vec![b.clone()]);
+        store.unroot_generation(&second.id).unwrap();
+        assert_eq!(store.gc().unwrap(), vec![b.clone(), second.path.clone()]);
         assert!(store.backing_path(&a).unwrap().exists());
         assert!(!store.backing_path(&b).unwrap().exists());
         assert!(store.backing_path(&first.path).unwrap().exists());
+        assert!(!store.backing_path(&second.path).unwrap().exists());
+        assert_eq!(store.generations().unwrap(), vec![first]);
     }
 }
