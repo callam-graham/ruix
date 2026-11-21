@@ -589,3 +589,22 @@ Next phase:
   executes derivations), and `cargo fmt --all -- --check`. The recipe test
   evaluates each module twice with changed host variables, validates parsed
   plans, and rejects a malformed stateful expression for each recipe.
+
+- **Phase 3 continuation — 2026-11-21 (generic IR v4 recipe gaps 1–4):**
+  Added validated phase working-directory references (`@input:` and `@build/`),
+  literal generated text files, derived environment formatting from ordered
+  declared input references, and `origin-tree` lowering to a distinct
+  hash-pinned seed-tree input. Optional phase fields are omitted when empty,
+  preserving prior v4 serialization. Failure coverage rejects path escapes,
+  nonliteral generated contents, undeclared derived-environment inputs, and
+  malformed/missing tree hashes; deterministic lowering is checked under repeat
+  evaluation. Updated `docs/phase3-language.md` and the exact-gap list in
+  `docs/phase3-package-recipes.md`; musl applet enumeration, guarded source
+  rewrite, and staging copy/chmod operations remain open. No recipe migrations
+  were made. Tree seed store import and execution of phase operations remain
+  unimplemented, so no derivation-execution tests were touched. `/usr/bin/bwrap`
+  is absent. Validation passed: `CARGO_BUILD_JOBS=1 cargo check --workspace`;
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-evaluator -p ruix-common` (13 unit tests passed: 8 evaluator and 5 common);
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test phase2 -- --skip
+  steel_cli_builds_and_checks_the_graph` (3 passed, bwrap execution case
+  filtered); `cargo fmt --all -- --check`.

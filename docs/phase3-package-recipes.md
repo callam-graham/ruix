@@ -13,12 +13,17 @@ retained for bootstrap scripts until the relevant gates are re-run.
 
 ## Exact remaining expression gaps
 
+Addressed generically in IR v4: (1) phase working directories, (2) literal
+generated-file emission, (3) derived environment values from declared input
+paths, and (4) hash-pinned directory-tree seed inputs. These contracts are
+represented and validated, but the builder/store does not yet execute phase
+operations or import tree seeds.
+
 - **musl:** `ruix-musl-build` enumerates the declared BusyBox binary's applets,
   creates `/tmp/tools` symlinks, copies the source tree to `/tmp/source`, makes
   it writable, runs configure and make from `/tmp/build`, and sets a derived
-  PATH, compiler variables, and runtime library path. The recipe IR has no
-  directory creation, applet enumeration, symlink, copy/chmod, working-directory,
-  or output-tree-root operation. Its current phase declarations are descriptive
+  PATH, compiler variables, and runtime library path. Remaining gaps include directory creation, applet enumeration, symlink,
+  copy/chmod, and output-tree-root operations. Its current phase declarations are descriptive
   and do not reproduce those steps.
 - **BusyBox:** in addition to the source staging and tool setup above,
   `ruix-busybox-build` links declared bzip2 as an applet, copies the config to
@@ -32,15 +37,13 @@ retained for bootstrap scripts until the relevant gates are re-run.
   config using the vendor input path, sets `RUSTC`, `RUSTC_WRAPPER`,
   `RUIX_RUST_SYSROOT`, `RUIX_GNU_LINK_DIR`, derived `LD_LIBRARY_PATH`, and the
   encoded Rust flags, uses a fixed Cargo target directory and HOME/PATH, then
-  copies `coreutils` from the target release directory to the output. The IR
-  cannot generate config files, derive environment values from input roots,
-  set a phase working directory/target directory with isolation semantics, or
-  copy that artifact. The recipe's literal phase metadata therefore does not
+  copies `coreutils` from the target release directory to the output. The IR can now generate literal config files, derive environment values from
+  input roots, and set a phase working directory with isolation semantics. It
+  still cannot perform staging copy/chmod operations or copy that artifact. The recipe's literal phase metadata therefore does not
   reproduce the helper invocation.
 
-The current evaluator also treats seed origins as individual seed files, while
-the bootstrap helpers consume directories and package trees assembled by
-separate derivations. Recipes must not be built until those inputs and all listed
-operations are represented faithfully. Do not weaken determinism or introduce
-package-specific constructors to close these gaps; retain the helpers until a
-generic contract can express the operations and the builds can be revalidated.
+Open work remains for musl applet enumeration, guarded source rewrite, staging
+copy/chmod operations, directory creation, symlinks, and output-tree copying.
+Do not weaken determinism or introduce package-specific constructors; retain
+the helpers until remaining operations are represented faithfully and builds
+can be revalidated.

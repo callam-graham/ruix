@@ -56,3 +56,22 @@ and stateful or arbitrary expressions are rejected. IR v4 adds the optional
 `configure_options` phase field, omitted when empty, preserving existing v4
 canonical bytes and identities. The Rust builder does not yet execute phase
 lists or interpret these options.
+
+Generic IR v4 phase extensions also support working directories, literal
+generated files, derived environment values, and hash-pinned directory inputs.
+Use `(working-directory "@input:source/subdir")` for a declared input tree or
+`(working-directory "@build/subdir")` for the build tree. These paths are
+relative to the isolated build environment; absolute paths, `.`/`..` components,
+and escapes are rejected.
+
+`(generated-file "relative/path" "literal contents")` writes fixed text into
+the build tree at that phase. `(derived-environment "KEY" "format {}"
+(list (input-reference "tool" "usr" "lib")))` formats declared input-relative
+paths into an environment value; each `{}` consumes one path in order. Neither
+construct reads host state. Input labels and paths are validated during
+evaluation.
+
+`(origin-tree "name" "sha256")` declares a directory-tree seed with a required
+lowercase 64-character SHA-256. `seed-input` may refer to a file or tree origin.
+The IR adds optional fields, omitted when empty, preserving existing v4
+canonical bytes. Store import and execution of tree seeds remain unimplemented.
