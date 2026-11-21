@@ -795,3 +795,16 @@ Next phase:
   retained and rooted, but deletion/pruning and full store-closure GC are
   deferred. The Guix system-generation model is followed at the concept level;
   the JSON IR and SQLite metadata/root layout are ruix-specific.
+- **Phase 4 continuation — 2026-11-21 (single-module systems):** Added a
+  restricted `(system ...)` language surface for package references, numeric
+  literal accounts, static files, activation argv actions, and runtime
+  services. `ruix system build <module>` lowers and validates the provisional
+  manifest before creating a rooted retained generation. Single-module checks
+  reject unknown declarations/shapes, undefined package references, duplicate
+  account names/uids, duplicate service names, missing service dependencies,
+  service cycles, and stateful expressions. Cross-module composition, package
+  building from the system command, actual activation, and PID 1 remain future
+  work. Validation passed separately: `CARGO_BUILD_JOBS=1 cargo check
+  --workspace`, `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test
+  --workspace`, and `cargo fmt --all -- --check`. Namespace behavior was not
+  exercised because this deliverable has no namespace-dependent path.

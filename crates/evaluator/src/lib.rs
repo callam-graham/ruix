@@ -22,6 +22,11 @@ type Result<T> = std::result::Result<T, Error>;
 const CORE: &str = include_str!("../../../scheme/core/records.scm");
 const ALLOWED: &[&str] = &[
     "module",
+    "system",
+    "account",
+    "static-file",
+    "activate",
+    "service",
     "origin",
     "origin-tree",
     "seed-input",
@@ -70,7 +75,11 @@ fn check_expression(expr: &ExprKind, depth: usize) -> Result<()> {
         return Err(Error("declaration nesting exceeds 128".into()));
     }
     match expr {
-        ExprKind::Atom(a) if matches!(a.syn.ty, TokenType::StringLiteral(_)) => Ok(()),
+        ExprKind::Atom(a)
+            if matches!(a.syn.ty, TokenType::StringLiteral(_) | TokenType::Number(_)) =>
+        {
+            Ok(())
+        }
         ExprKind::List(l) if !l.improper && !l.args.is_empty() => {
             let head = l.args[0]
                 .atom_identifier()
@@ -91,6 +100,7 @@ fn check_expression(expr: &ExprKind, depth: usize) -> Result<()> {
 #[derive(Debug)]
 enum Value {
     String(String),
+    Integer(isize),
     List(Vec<Value>),
 }
 fn lower_value(value: &SteelVal, depth: usize) -> Result<Value> {
@@ -99,6 +109,7 @@ fn lower_value(value: &SteelVal, depth: usize) -> Result<Value> {
     }
     match value {
         SteelVal::StringV(s) => Ok(Value::String(s.to_string())),
+        SteelVal::IntV(n) => Ok(Value::Integer(*n)),
         SteelVal::ListV(v) => Ok(Value::List(
             v.iter()
                 .map(|v| lower_value(v, depth + 1))
@@ -513,6 +524,308 @@ pub fn evaluate(source: &str) -> Result<BuildPlan> {
 pub fn evaluate_file(path: &Path) -> Result<BuildPlan> {
     let s = std::fs::read_to_string(path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
     evaluate(&s).map_err(|e| Error(format!("{}: {e}", path.display())))
+}
+
+/// Lower the restricted single-module system surface into the provisional manifest IR.
+pub fn evaluate_system(source: &str) -> Result<ruix_common::SystemManifest> {
+    use ruix_common::{AccountSpec, ServiceSpec, SystemManifest};
+    if source.len() > 1024 * 1024 {
+        return Err(Error("module exceeds 1 MiB".into()));
+    }
+    let exprs =
+        Parser::parse_without_lowering(source).map_err(|e| Error(format!("Steel syntax: {e}")))?;
+    if exprs.len() != 1 {
+        return Err(Error(
+            "expected exactly one system module expression".into(),
+        ));
+    }
+    check_expression(&exprs[0], 0)?;
+    if !matches!(&exprs[0],ExprKind::List(l) if l.args.first().and_then(|x|x.atom_identifier()).is_some_and(|s|s.to_string()=="system"))
+    {
+        return Err(Error("top-level expression must be system".into()));
+    }
+    let mut engine = Engine::new_sandboxed();
+    engine
+        .run(CORE)
+        .map_err(|e| Error(format!("core contracts: {e}")))?;
+    let vals = engine
+        .run(source.to_owned())
+        .map_err(|e| Error(format!("Steel evaluation: {e}")))?;
+    let value = lower_value(
+        vals.last()
+            .ok_or_else(|| Error("system returned no value".into()))?,
+        0,
+    )?;
+    let top = record(&value, "system", 7)?;
+    let name = string(&top[1])?.to_owned();
+    fn collect_outputs(v: &Value, outputs: &mut BTreeSet<String>) {
+        if let Value::List(values) = v {
+            if values.len() >= 2
+                && matches!(&values[0], Value::String(tag) if tag == "ordinary-output" || tag == "fixed-output")
+            {
+                if let Ok(output) = string(&values[1]) {
+                    outputs.insert(output.into());
+                }
+            }
+            for child in values {
+                collect_outputs(child, outputs);
+            }
+        }
+    }
+    let mut package_outputs = BTreeMap::new();
+    for p in list(&top[2])? {
+        let fields = record(p, "package", 4)?;
+        let package_name = string(&fields[1])?.to_owned();
+        let mut outputs = BTreeSet::new();
+        collect_outputs(&fields[3], &mut outputs);
+        insert(&mut package_outputs, &package_name, outputs, "package")?;
+    }
+    let package_defs: BTreeSet<String> = package_outputs.keys().cloned().collect();
+    let mut accounts = BTreeMap::new();
+    let mut uids = BTreeSet::new();
+    for v in list(&top[3])? {
+        let x = record(v, "account", 6)?;
+        let n = string(&x[1])?.to_owned();
+        let literal_u32 = |v: &Value, field: &str| match v {
+            Value::Integer(n) if *n >= 0 && *n <= u32::MAX as isize => Ok(*n as u32),
+            _ => Err(Error(format!("account {field} must be a literal u32"))),
+        };
+        let uid = literal_u32(&x[2], "uid")?;
+        let gid = literal_u32(&x[3], "gid")?;
+        if !uids.insert(uid) {
+            return Err(Error(format!("duplicate account uid: {uid}")));
+        }
+        insert(
+            &mut accounts,
+            &n,
+            AccountSpec {
+                uid,
+                gid,
+                home: string(&x[4])?.into(),
+                shell: string(&x[5])?.into(),
+            },
+            "account name",
+        )?;
+    }
+    let mut static_files = BTreeMap::new();
+    for v in list(&top[4])? {
+        let x = record(v, "static-file", 3)?;
+        insert(
+            &mut static_files,
+            string(&x[1])?,
+            string(&x[2])?.into(),
+            "static file",
+        )?;
+    }
+    let mut activation = Vec::new();
+    for v in list(&top[5])? {
+        let x = record(v, "activate", 5)?;
+        let an = string(&x[1])?.to_owned();
+        let argv = list(&x[2])?
+            .iter()
+            .map(|a| string(a).map(str::to_owned))
+            .collect::<Result<Vec<_>>>()?;
+        if argv.is_empty() {
+            return Err(Error(format!("activation action {an} has empty argv")));
+        }
+        let inputs = list(&x[3])?
+            .iter()
+            .map(|a| string(a).map(str::to_owned))
+            .collect::<Result<BTreeSet<_>>>()?;
+        let outputs = list(&x[4])?
+            .iter()
+            .map(|a| string(a).map(str::to_owned))
+            .collect::<Result<BTreeSet<_>>>()?;
+        for reference in inputs.iter().chain(outputs.iter()) {
+            let (pkg, output) = reference.split_once(':').ok_or_else(|| {
+                Error(format!("activation {an} reference must be package:output"))
+            })?;
+            if !package_outputs
+                .get(pkg)
+                .is_some_and(|outputs| outputs.contains(output))
+            {
+                return Err(Error(format!(
+                    "activation {an} references undeclared package output {reference}"
+                )));
+            }
+        }
+        activation.push(ruix_common::ActivationAction::Exec {
+            name: an,
+            argv,
+            inputs,
+            outputs,
+        });
+    }
+    let mut services = BTreeMap::new();
+    let mut edges = BTreeMap::<String, BTreeSet<String>>::new();
+    for v in list(&top[6])? {
+        let x = record(v, "service", 6)?;
+        let n = string(&x[1])?.to_owned();
+        let exe = string(&x[2])?;
+        let (pkg, out) = exe
+            .split_once(':')
+            .ok_or_else(|| Error("service executable must be package:output".into()))?;
+        if !package_outputs
+            .get(pkg)
+            .is_some_and(|outputs| outputs.contains(out))
+        {
+            return Err(Error(format!("undefined package output reference: {exe}")));
+        }
+        let mut command = vec![format!("@package:{pkg}:{out}")];
+        command.extend(
+            list(&x[3])?
+                .iter()
+                .map(|a| string(a).map(str::to_owned))
+                .collect::<Result<Vec<_>>>()?,
+        );
+        let mut environment = BTreeMap::new();
+        for pair in list(&x[4])? {
+            let p = list(pair)?;
+            if p.len() != 2 {
+                return Err(Error("environment pair must have two literals".into()));
+            }
+            insert(
+                &mut environment,
+                string(&p[0])?,
+                string(&p[1])?.into(),
+                "environment key",
+            )?;
+        }
+        let deps = list(&x[5])?
+            .iter()
+            .map(|d| string(d).map(str::to_owned))
+            .collect::<Result<BTreeSet<_>>>()?;
+        edges.insert(n.clone(), deps.clone());
+        insert(
+            &mut services,
+            &n,
+            ServiceSpec {
+                command,
+                environment,
+                requires: deps,
+                user: "root".into(),
+                group: "root".into(),
+                restart_limit: 0,
+            },
+            "service name",
+        )?;
+    }
+    fn visit(
+        n: &str,
+        e: &BTreeMap<String, BTreeSet<String>>,
+        done: &mut BTreeSet<String>,
+        active: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        if done.contains(n) {
+            return Ok(());
+        }
+        if !active.insert(n.into()) {
+            return Err(Error(format!("service dependency cycle at {n}")));
+        }
+        if let Some(ds) = e.get(n) {
+            for d in ds {
+                if !e.contains_key(d) {
+                    return Err(Error(format!("service {n} has missing dependency {d}")));
+                }
+                visit(d, e, done, active)?;
+            }
+        }
+        active.remove(n);
+        done.insert(n.into());
+        Ok(())
+    }
+    let mut done = BTreeSet::new();
+    for n in edges.keys() {
+        visit(n, &edges, &mut done, &mut BTreeSet::new())?;
+    }
+    let manifest = SystemManifest {
+        ir_version: 1,
+        name,
+        packages: package_defs,
+        accounts,
+        static_files,
+        activation,
+        services,
+        provenance: BTreeMap::new(),
+    };
+    manifest.validate().map_err(|e| Error(e.to_string()))?;
+    Ok(manifest)
+}
+
+#[cfg(test)]
+mod system_module_tests {
+    use super::*;
+    fn fixture(packages: &str, accounts: &str, services: &str, activation: &str) -> String {
+        format!(
+            r#"(system "host" (list {packages}) (list {accounts}) (list (static-file "/etc/issue" "hello")) (list {activation}) (list {services}))"#
+        )
+    }
+    fn pkg() -> &'static str {
+        r#"(package "p" "x86_64-linux" (derivation "seed" "self" (list) (list) (list) (list (ordinary-output "out"))))"#
+    }
+    #[test]
+    fn system_module_is_deterministic_and_rejects_invalid_definitions() {
+        let service =
+            r#"(service "web" "p:out" (list "--serve") (list (list "MODE" "safe")) (list))"#;
+        let good = fixture(
+            pkg(),
+            r#"(account "daemon" 10 10 "/var/empty" "/bin/false")"#,
+            service,
+            r#"(activate "prepare" (list "mkdir" "/var/lib/web") (list "p:out") (list "p:out"))"#,
+        );
+        let first = evaluate_system(&good).unwrap();
+        let second = evaluate_system(&good).unwrap();
+        assert_eq!(
+            ruix_common::canonical_json(&first).unwrap(),
+            ruix_common::canonical_json(&second).unwrap()
+        );
+        for bad in [
+            fixture(
+                pkg(),
+                r#"(account "a" 10 10 "/a" "/bin/sh") (account "a" 11 11 "/b" "/bin/sh")"#,
+                "",
+                "",
+            ),
+            fixture(
+                pkg(),
+                r#"(account "a" 10 10 "/a" "/bin/sh") (account "b" 10 11 "/b" "/bin/sh")"#,
+                "",
+                "",
+            ),
+            fixture(
+                pkg(),
+                "",
+                r#"(service "x" "absent:out" (list "x") (list) (list))"#,
+                "",
+            ),
+            fixture(
+                pkg(),
+                "",
+                r#"(service "x" "p:missing" (list "x") (list) (list))"#,
+                "",
+            ),
+            fixture(
+                pkg(),
+                "",
+                r#"(service "x" "p:out" (list "x") (list) (list "y")) (service "y" "p:out" (list "x") (list) (list "x"))"#,
+                "",
+            ),
+            fixture(
+                pkg(),
+                "",
+                r#"(service "x" "p:out" (list "x") (list) (list)) (service "x" "p:out" (list "x") (list) (list))"#,
+                "",
+            ),
+        ] {
+            assert!(evaluate_system(&bad).is_err(), "accepted {bad}");
+        }
+        let unknown = format!(
+            r#"(system "x" (list {}) (list) (list) (list) (list) "extra")"#,
+            pkg()
+        );
+        assert!(evaluate_system(&unknown).is_err());
+        assert!(evaluate_system("(system (current-time))").is_err());
+    }
 }
 
 #[cfg(test)]

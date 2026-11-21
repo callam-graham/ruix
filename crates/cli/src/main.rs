@@ -5,7 +5,7 @@ use std::{
 };
 
 fn usage() -> &'static str {
-    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>"
+    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix system build <module.scm> [--store <directory>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>"
 }
 fn options(
     args: &[String],
@@ -56,6 +56,25 @@ fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
     let (cmd, rest) = args.split_first().ok_or_else(|| usage().to_owned())?;
     match cmd.as_str() {
+        "system" => {
+            let (sub, tail) = rest.split_first().ok_or_else(|| usage().to_owned())?;
+            if sub != "build" {
+                return Err(usage().into());
+            }
+            let (pos, opts) = options(tail, &["--store"])?;
+            if pos.len() != 1 {
+                return Err(usage().into());
+            }
+            let source = fs::read_to_string(&pos[0]).map_err(|e| format!("{}: {e}", pos[0]))?;
+            let manifest = ruix_evaluator::evaluate_system(&source).map_err(|e| e.to_string())?;
+            let mut store =
+                ruix_store::Store::open(opts.get("--store").map(String::as_str).unwrap_or(".ruix"))
+                    .map_err(|e| e.to_string())?;
+            let generation = store
+                .create_generation(&manifest)
+                .map_err(|e| e.to_string())?;
+            println!("{}", generation.path);
+        }
         "check-repo" => {
             let (pos, opts) = options(rest, &["--scheme"])?;
             if !pos.is_empty() {

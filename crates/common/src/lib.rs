@@ -216,8 +216,20 @@ pub struct AccountSpec {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ActivationAction {
-    CreateDirectory { path: String, mode: u32 },
-    Link { source: String, target: String },
+    CreateDirectory {
+        path: String,
+        mode: u32,
+    },
+    Link {
+        source: String,
+        target: String,
+    },
+    Exec {
+        name: String,
+        argv: Vec<String>,
+        inputs: BTreeSet<String>,
+        outputs: BTreeSet<String>,
+    },
 }
 
 /// Lowered runtime service. Its `requires` graph is separate from service

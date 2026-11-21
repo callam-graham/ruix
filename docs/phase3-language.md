@@ -116,3 +116,19 @@ recipes with the bootstrap helpers:
   (`docs/phase2.md`); an undocumented rename to `stage-file` was reverted, and
   the graph-level rejection fixtures (`missing package`, `cycle`) were
   restored to their original intent.
+
+## Single-module system declarations (Phase 4)
+
+`ruix system build <module.scm>` accepts one literal `(system ...)` expression.
+The `system` constructor takes a name, package definition list, account list,
+static-file list, activation list, and service list. `account` takes name,
+numeric literal uid/gid, home, and shell; `static-file` takes an absolute path
+and literal content; `activate` takes a name, argv, and package output reference
+lists (`"package:output"`); `service` takes a name, executable reference,
+argv, environment key/value pairs, and dependency names. Executables use the
+same `package:output` reference syntax. Package references must identify
+package declarations in that system expression. This is a single-module
+lowering into provisional `SystemManifest` IR; it does not execute packages or
+activate the generated generation. Definitions are literal constructor data;
+unknown shapes, host/stateful expressions, duplicate identities, missing
+references, and service dependency cycles fail evaluation.
