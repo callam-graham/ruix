@@ -22,7 +22,7 @@ modules and CLI commands. [Bootstrap notes](bootstrap/README.md) record
 Phase 3 pins, provenance, and remaining work. Network-enabled fixed-output
 fetch derivations use IR version 3; ordinary builds remain offline.
 
-Current phase: Phase 3 is in progress; Phases 0–2 are complete. Follow the phase
+Current phase: Phase 4 is in progress; Phases 0–3 are complete. Follow the phase
 gates and update the plan's progress record and this file as scope or commands change.
 Validate the scaffold with `cargo metadata --no-deps` and
 `cargo check --workspace`, and `RUIX_TEST_AMBIENT=secret cargo test --workspace`.

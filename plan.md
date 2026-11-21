@@ -761,3 +761,22 @@ Next phase:
   user namespaces), privsep user mapped to uid 0, and `--cap-add ALL` for the
   privsep chroot. Remaining: final Phase 3 profile-closure validation and the
   progress-record gate summary; then Phase 4.
+- **Phase 3 — 2026-11-21 (GATE PASSED):** The completion gate was demonstrated
+  on the development host: with the documented Buildroot and Rust seed
+  artifacts and fetched sources, the CLI built the selected core packages
+  (musl, BusyBox, uutils echo, zlib, OpenSSL, OpenSSH, Linux configuration and
+  a bootable Linux 6.12.73 x86-64 bzImage) in namespace sandboxes without
+  undeclared host tools and with build-time network access only in declared
+  fixed-output fetch derivations. The input/output ELF execution-closure audit
+  ran during builds for phase derivations and the profile. In one isolated
+  closure-bounded namespace the core profile
+  (`n276jtux…core-profile-out`) ran the source-built target shell
+  (`/bin/sh`), the Rust utility (`/bin/echo`, uutils), the networking applet
+  (`/bin/ip link show lo`), and `/bin/ssh -V`
+  (`OpenSSH_9.9p2, OpenSSL 3.3.7`); a live SSH session with sandbox-generated
+  ed25519 keys returned `ruix-live-ssh-ok`. Known limitations (recorded in
+  `docs/contracts.md`, `bootstrap/README.md`, and the SSH demo notes): host-
+  and path-specific seed provenance, the unprivileged-sandbox setgroups/
+  privsep deviations, recipe plans not yet executable without the retained
+  helpers for kernel/OpenSSH staging, and no claim of arbitrary package
+  reproducibility. Next phase: Phase 4.
