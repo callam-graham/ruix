@@ -850,3 +850,19 @@ Next phase:
   namespace demonstration, cgroups/process-group cleanup, reachability GC,
   composition extensions, and the overall Phase 4 completion gate. See
   `docs/phase4-runtime.md` for protocol and account-lowering behavior.
+- **Phase 4 continuation — 2026-11-21:** Added process-group isolation in
+  `CommandSpawner`: every service starts in its own group, and stop, shutdown,
+  or startup failure kills the group before waiting for its leader. The focused
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-supervisor
+  stop_kills_descendants_in_the_service_process_group` passed. Documented this
+  policy in `docs/phase4-runtime.md`. `CARGO_BUILD_JOBS=1 cargo check --workspace`
+  passed; `cargo fmt --all -- --check` passed after formatting. The required
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace` was
+  started but had not completed at this record; the phase2 integration binary
+  remained active. This host has `/usr/bin/bwrap` 0.12.0 and
+  `unshare -Urpf --mount-proc true` succeeds. The Phase 4 completion gate is
+  still open: this repository has no PID 1 executable/event loop or namespace
+  demo, and store GC is not implemented (only generation root symlinks exist).
+  The two-generation retention and activation failure tests are unit-level
+  coverage, not the requested combined GC closure demonstration. No claim of
+  namespace PID 1 or GC gate success is made.

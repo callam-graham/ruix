@@ -8,12 +8,12 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, BufRead, BufReader, Read, Write},
+    os::unix::process::CommandExt,
     os::unix::{
         fs::PermissionsExt,
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
-    os::unix::process::CommandExt,
     process::{Child, Command, ExitStatus, Stdio},
     thread,
     time::{Duration, Instant},
@@ -731,7 +731,11 @@ mod tests {
         )
         .unwrap();
         sup.start_all().unwrap();
-        let pid: i32 = fs::read_to_string(pid_file).unwrap().trim().parse().unwrap();
+        let pid: i32 = fs::read_to_string(pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
         sup.stop("tree").unwrap();
         // A killed descendant can briefly remain a zombie while the host
         // namespace's init adopts/reaps it. It must no longer be executing.

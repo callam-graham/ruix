@@ -15,3 +15,14 @@ The current account IR has a name, UID, GID, home, and shell per account and no 
 - `stop <name>` stops it when no running service depends on it.
 
 Malformed commands and engine errors return `error: <message>`. The socket is created with mode `0600`, owned by the server's effective user. `ruix-supervisor::control` is the synchronous client; `ruix ctl [--socket PATH] ...` exposes it in the CLI. The socket server is intended to run in a dedicated thread or the PID 1 event loop integration added later; this release does not yet wire it into PID 1.
+
+## Service process ownership
+
+`CommandSpawner` starts each service in a new process group (the child PID is
+the process group ID). Children inherit that group, and stop, shutdown, or a
+startup failure sends `SIGKILL` to the group before waiting for the direct
+child. This provides bounded cleanup for ordinary descendant processes without
+requiring cgroup delegation. It does not constrain a service that can move
+itself into another process group/session; production privilege separation and
+cgroup enforcement remain future work. Injectable spawners own equivalent
+cleanup behavior.
