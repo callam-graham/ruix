@@ -49,6 +49,23 @@ pub struct BuildPhase {
     pub env: BTreeMap<String, String>,
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input_paths: Vec<InputPath>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub installs: Vec<FileInstall>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct InputPath {
+    pub input: String,
+    pub components: Vec<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FileInstall {
+    pub output: String,
+    pub sources: Vec<String>,
+    pub destinations: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -298,12 +315,58 @@ impl Derivation {
                         )));
                     }
                 }
+                for arg in &phase.argv {
+                    if let Some(rest) = arg.strip_prefix("@input:") {
+                        let (input, path) = rest
+                            .split_once('/')
+                            .ok_or_else(|| Error("malformed input-relative path".into()))?;
+                        if !self.inputs.contains_key(input) || !safe_path(path) {
+                            return Err(Error(format!(
+                                "unknown or invalid input-relative path {arg}"
+                            )));
+                        }
+                    }
+                }
                 for label in &phase.outputs {
                     if !self.outputs.contains_key(label) {
                         return Err(Error(format!(
                             "phase {} references unknown output {label}",
                             phase.name
                         )));
+                    }
+                }
+                for path in &phase.input_paths {
+                    if !self.inputs.contains_key(&path.input)
+                        || path.components.iter().any(|p| !safe_path(p))
+                    {
+                        return Err(Error(format!(
+                            "invalid input-relative path for {}",
+                            path.input
+                        )));
+                    }
+                }
+                let mut destinations = BTreeSet::new();
+                for install in &phase.installs {
+                    if !self.outputs.contains_key(&install.output)
+                        || install.sources.is_empty()
+                        || install.sources.len() != install.destinations.len()
+                    {
+                        return Err(Error(format!(
+                            "invalid file installation for output {}",
+                            install.output
+                        )));
+                    }
+                    for path in install.sources.iter().chain(&install.destinations) {
+                        if !safe_path(path) {
+                            return Err(Error(format!("invalid installation path {path}")));
+                        }
+                    }
+                    for dest in &install.destinations {
+                        if !destinations.insert((install.output.clone(), dest.clone())) {
+                            return Err(Error(format!(
+                                "overlapping or ambiguous installation destination {dest}"
+                            )));
+                        }
                     }
                 }
                 for (k, v) in &phase.env {

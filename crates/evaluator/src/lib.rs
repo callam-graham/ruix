@@ -1,6 +1,7 @@
 //! Evaluate a deliberately restricted Steel declaration language into BuildPlan v1.
 use ruix_common::{
-    BuildPhase, BuildPlan, BuilderRef, Derivation, Input, Output, OutputRef, RuntimeMount,
+    BuildPhase, BuildPlan, BuilderRef, Derivation, FileInstall, Input, InputPath, Output,
+    OutputRef, RuntimeMount,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -40,6 +41,8 @@ const ALLOWED: &[&str] = &[
     "list",
     "build-phase",
     "phase-derivation",
+    "input-path",
+    "install-files",
 ];
 
 // Steel's general sandbox includes time and other stateful primitives. Accept
@@ -249,7 +252,7 @@ impl Context<'_> {
         let mut phases = Vec::new();
         if kind == "derivation-v4" {
             for v in list(&r[8])? {
-                let x = record(v, "build-phase", 6)?;
+                let x = record(v, "build-phase", 7)?;
                 let mut phase_env = BTreeMap::new();
                 for v in list(&x[3])? {
                     let e = record(v, "environment", 3)?;
@@ -260,12 +263,23 @@ impl Context<'_> {
                         "phase environment variable",
                     )?;
                 }
+                let argv = list(&x[2])?
+                    .iter()
+                    .map(|v| string(v).map(str::to_owned))
+                    .collect::<Result<Vec<_>>>()?;
+                let input_paths = argv
+                    .iter()
+                    .filter_map(|arg| arg.strip_prefix("@input:"))
+                    .filter_map(|path| {
+                        path.split_once('/').map(|(input, tail)| InputPath {
+                            input: input.into(),
+                            components: tail.split('/').map(str::to_owned).collect(),
+                        })
+                    })
+                    .collect();
                 phases.push(BuildPhase {
                     name: string(&x[1])?.into(),
-                    argv: list(&x[2])?
-                        .iter()
-                        .map(|v| string(v).map(str::to_owned))
-                        .collect::<Result<_>>()?,
+                    argv,
                     env: phase_env,
                     inputs: list(&x[4])?
                         .iter()
@@ -274,6 +288,24 @@ impl Context<'_> {
                     outputs: list(&x[5])?
                         .iter()
                         .map(|v| string(v).map(str::to_owned))
+                        .collect::<Result<_>>()?,
+                    input_paths,
+                    installs: list(&x[6])?
+                        .iter()
+                        .map(|v| {
+                            let p = record(v, "install-files", 4)?;
+                            Ok(FileInstall {
+                                output: string(&p[1])?.into(),
+                                sources: list(&p[2])?
+                                    .iter()
+                                    .map(|x| string(x).map(str::to_owned))
+                                    .collect::<Result<_>>()?,
+                                destinations: list(&p[3])?
+                                    .iter()
+                                    .map(|x| string(x).map(str::to_owned))
+                                    .collect::<Result<_>>()?,
+                            })
+                        })
                         .collect::<Result<_>>()?,
                 });
             }
@@ -503,5 +535,43 @@ mod phase_tests {
             );
         }
         assert!(evaluate(&module(r#"(list (build-phase "x" (list (current-time)) (list) (list "tool") (list "out")))"#)).is_err());
+    }
+    #[test]
+    fn input_relative_interpolation_and_install_selection_are_literal_and_stable() {
+        let source = module(
+            r#"(list (build-phase "copy" (list (input-path "tool" "bin" "cc")) (list) (list "tool") (list "out") (install-files "out" (list "tree/bin/cc") (list "bin/cc"))))"#,
+        );
+        let plan = evaluate(&source).unwrap();
+        let p = &plan.derivations[0].phases[0];
+        assert_eq!(p.argv, vec!["@input:tool/bin/cc"]);
+        assert_eq!(p.installs[0].sources, vec!["tree/bin/cc"]);
+        let a = ruix_common::canonical_json(&plan).unwrap();
+        assert_eq!(
+            a,
+            ruix_common::canonical_json(&evaluate(&source).unwrap()).unwrap()
+        );
+    }
+    #[test]
+    fn rejects_unknown_interpolation_sources_bad_paths_and_ambiguous_destinations() {
+        for argv in [
+            r#"(list (input-path "missing" "bin" "cc"))"#,
+            r#"(list (input-path "tool" "../escape"))"#,
+        ] {
+            let src = module(&format!(
+                r#"(list (build-phase "x" {argv} (list) (list "tool") (list "out")))"#
+            ));
+            assert!(evaluate(&src).is_err());
+        }
+        let installs = r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (install-files "missing" (list "a") (list "z"))))"#;
+        assert!(evaluate(&module(installs)).is_err());
+        let bad_source = r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (install-files "out" (list "../missing") (list "z"))))"#;
+        assert!(evaluate(&module(bad_source)).is_err());
+        let overlap = r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (install-files "out" (list "a" "b") (list "same" "same"))))"#;
+        assert!(
+            evaluate(&module(overlap))
+                .unwrap_err()
+                .to_string()
+                .contains("overlapping")
+        );
     }
 }

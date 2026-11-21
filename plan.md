@@ -538,5 +538,18 @@ Next phase:
   phase_list_recipe_evaluates_to_ir_v4` passed; `cargo fmt --all -- --check`
   passed. The bwrap-dependent `steel_cli_builds_and_checks_the_graph` test
   was excluded because `/usr/bin/bwrap` is unavailable. Phase-list execution,
-  path interpolation, structured configure options, and file selection remain
-  follow-up work.
+  structured configure options, and package migration remain follow-up work.
+
+- **Phase 3 continuation — 2026-11-21 (literal paths and file selection):**
+  Added pure `(input-path label component ...)` interpolation in phase argv and
+  per-output `(install-files output sources destinations)` declarations. IR v4
+  now carries optional path-reference and install fields on phases; both are
+  omitted when empty, preserving existing v4 canonical serialization. Added
+  evaluator rejection coverage for undeclared input/output labels, unsafe source
+  paths, overlapping destinations, and stateful/nonliteral expressions, plus
+  stable canonical-output coverage. Missing literal source files cannot be
+  determined until a future builder executes the install operation. Validation:
+  `CARGO_BUILD_JOBS=1 cargo check --workspace` passed; evaluator/common tests
+  passed (5 evaluator, 5 common); `cargo test -p ruix-cli --test phase2` passed
+  2 of 3 tests, with `steel_cli_builds_and_checks_the_graph` failing because
+  `/usr/bin/bwrap` is unavailable; `cargo fmt --all -- --check` pending.

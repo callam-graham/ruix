@@ -22,8 +22,18 @@ ordering, so identical declarations produce identical bytes and hashes.
 Execution of phase lists is a later builder change; current execution remains
 the existing builder invocation.
 
+Phase argv may contain `(input-path "label" "component" ...)`. This pure
+constructor composes literal relative path components into a stable
+`@input:label/path` reference. The input label must be declared, and components
+must be safe relative paths. It performs no lookup on the host. A phase may
+also contain `(install-files "output" (list "tree/source")
+(list "destination"))`; source and destination lists are literal, nonempty,
+equal length, safe relative paths. Output labels must be declared, and
+destinations for one output may not overlap. IR v4 adds optional
+`input_paths` and `installs` phase fields, omitted when empty, so existing v4
+canonical serialization remains unchanged. Missing source files can only be
+detected when a future builder executes installation against the build tree.
+
 Follow-up constructs:
 
-- Path interpolation will refer to declared input paths without ambient lookup.
 - Structured configure options will represent flags and values as typed fields.
-- File selection will install explicitly named files from build trees.
