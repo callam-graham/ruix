@@ -255,6 +255,43 @@ experimental image build reached `objtool` but failed because its sandbox did
 not provide libelf headers or an unprefixed linker; those dependencies and a
 successful image build remain to be implemented and verified.
 
+## Linux kernel image continuation — 2026-11-21
+
+The Perl seed pin in `prepare-perl-seed.sh` was stale for the recorded Debian
+host artifact. Two consecutive generations on this host produced the same
+SHA-256, `338d444324aba7ecf946cdc4cc46fd6b74afe0966284cadb4dbba63bab4eda79`;
+the old pin was `0ef7991928359d22a404ec159ea383a1d4c11448a17f33a2c2e928c889d257e5`.
+The installed versions still match the earlier note (`perl-base 5.40.1-6`,
+`libcrypt1 1:4.4.38-1`). The new pin is recorded in the kernel recipe and import
+script. This is provenance for the locally generated archive, not a claim that
+the Debian package bytes were independently authenticated or that another host
+will generate the same archive.
+
+Commands run:
+
+```sh
+RUIX_BOOTSTRAP_DIR=/tmp/ruix-phase3 bootstrap/prepare-perl-seed.sh
+cp /tmp/ruix-phase3/perl-seed.tar /tmp/perl-seed-first.tar
+RUIX_BOOTSTRAP_DIR=/tmp/ruix-phase3 bootstrap/prepare-perl-seed.sh
+sha256sum /tmp/perl-seed-first.tar /tmp/ruix-phase3/perl-seed.tar
+RUIX_BOOTSTRAP_DIR=/tmp/ruix-phase3 CARGO_BUILD_JOBS=1 bootstrap/prepare-linux-kernel.sh
+```
+
+Both generated archives hashed to the new pin. The kernel staging script
+verified the Perl seed and existing Alpine ELF tool archives, then stopped
+because the pinned Debian bison and flex `.deb` inputs are absent from
+`/tmp/ruix-phase3/tools/`. Neither the Linux config derivation nor kernel image
+derivation ran. Once those host-tool archives are staged, `ruix build` still
+requires `/usr/bin/bwrap` to execute the offline derivations; it is missing on
+the current host. Thus no kernel compile result is demonstrated or staged.
+
+The package helper migration is also incomplete. The current restricted Steel
+language and IR cannot express the required generic phase and output-install
+policy; package helper binaries remain operational for bootstrap scripts and
+are deprecated as the long-term interface. See
+[`docs/phase3-package-recipes.md`](../docs/phase3-package-recipes.md). No final
+profile gate was started.
+
 `bootstrap/prepare-fixed-fetch.sh URL SHA256` builds and imports the recorded
 static `ruix-fetch` seed (SHA-256
 `28afc09e454bcb9028bc7a6c4d3a3401149664640756845dcab09ce6157ed526`)

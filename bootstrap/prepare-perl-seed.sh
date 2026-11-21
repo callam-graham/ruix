@@ -11,4 +11,4 @@ cp -L /lib/x86_64-linux-gnu/libcrypt.so.1 "$tmp_dir/lib/libcrypt.so.1"
 cp -a /usr/share/perl/5.40.1/. "$tmp_dir/share/"
 cp -a /usr/lib/x86_64-linux-gnu/perl/5.40.1/. "$tmp_dir/arch/"
 tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C "$tmp_dir" -cf "$cache_dir/perl-seed.tar" .
-printf '%s  %s\n' 0ef7991928359d22a404ec159ea383a1d4c11448a17f33a2c2e928c889d257e5 "$cache_dir/perl-seed.tar" | sha256sum -c -
+printf '%s  %s\n' 338d444324aba7ecf946cdc4cc46fd6b74afe0966284cadb4dbba63bab4eda79 "$cache_dir/perl-seed.tar" | sha256sum -c -

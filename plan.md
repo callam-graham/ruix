@@ -387,6 +387,32 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   sandboxed key-authenticated SSH command over loopback; it was syntax-checked
   only and not run. The kernel image and live SSH demonstration remain
   undemonstrated; no Steel recipe migration or final profile gate was started.
+- **Phase 3 continuation — 2026-11-21 (working tree):** Investigated the Perl
+  seed discrepancy. Two consecutive archive generations with
+  `RUIX_BOOTSTRAP_DIR=/tmp/ruix-phase3 bootstrap/prepare-perl-seed.sh` both
+  produced `338d444324aba7ecf946cdc4cc46fd6b74afe0966284cadb4dbba63bab4eda79`.
+  The installed versions (`perl-base 5.40.1-6`, `libcrypt1 1:4.4.38-1`) match
+  the earlier host record, so this is recorded as a stale local artifact pin;
+  the script and kernel recipe now use the repeatable hash. This does not
+  authenticate the Debian package bytes or establish cross-host reproducibility.
+  Retried `RUIX_BOOTSTRAP_DIR=/tmp/ruix-phase3 CARGO_BUILD_JOBS=1
+  bootstrap/prepare-linux-kernel.sh`: the Perl and Alpine ELF seed checks
+  passed, then staging stopped because pinned bison/flex `.deb` files are
+  missing from `/tmp/ruix-phase3/tools/`. The kernel derivation was not reached;
+  after host-tool staging, its `ruix build` still requires missing
+  `/usr/bin/bwrap` to run the derivations. No kernel image is demonstrated.
+  Documented that package-specific bootstrap builders are deprecated as a
+  long-term interface but remain working, and why current literal-only Steel
+  and single-invocation IR cannot yet express generic package phases/output
+  installation. No recipes have migrated; this deliverable remains open.
+  Validation: `CARGO_HOME=/home/hermes/.cargo CARGO_BUILD_JOBS=1 cargo check
+  --workspace` passed; `cargo test -p ruix-builder -p ruix-store --lib` passed
+  (3 builder tests, 1 store test); `cargo test -p ruix-cli --test phase2
+  invalid_graphs_and_host_access_fail_before_store_initialization` passed.
+  The other `phase2` test invokes derivation builds, and every
+  `phase3_unpack` test invokes a derivation, so those were excluded because
+  `/usr/bin/bwrap` is absent. `cargo fmt --all -- --check` passed. No namespace
+  tests or demonstrations ran. No final profile gate was started.
 - **Next phase:** Complete Phase 3.
 - **Completed implementation phases:** Phases 0–2.
 
