@@ -503,3 +503,21 @@ Validation commands and results:
 Known limitations / deviations from Guix:
 Next phase:
 ```
+
+- **Phase 3 continuation — 2026-11-21 (language/IR work session):** Read
+  sections 5, 6 (Phase 3), and 8 of this plan, `AGENTS.md`,
+  `docs/phase3-package-recipes.md`, `docs/phase2.md`, `bootstrap/README.md`,
+  and `crates/evaluator/src/lib.rs` before inspecting the common IR, CLI, and
+  source helpers. The requested versioned recipe extension and three Steel
+  recipe migrations were not completed in this session; no language behavior
+  or recipe build was demonstrated. The existing evaluator accepts only
+  restricted literal constructor expressions and lowers to IR v1–v3; IR v4 is
+  rejected. `/usr/bin/bwrap` remains absent, so the derivation-backed CLI tests
+  `phase2::steel_cli_builds_and_checks_the_graph` and all three
+  `phase3_unpack` tests were excluded; no test was changed to skip isolation.
+  Validation: `CARGO_BUILD_JOBS=1 cargo check --workspace` passed;
+  `cargo test -p ruix-builder -p ruix-store --lib` passed (3 builder tests,
+  1 store test); `cargo test -p ruix-cli --test phase2
+  invalid_graphs_and_host_access_fail_before_store_initialization` passed;
+  `cargo fmt --all -- --check` passed. No package migration or final profile
+  gate was started.
