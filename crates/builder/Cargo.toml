@@ -6,7 +6,6 @@ publish = false
 
 [dependencies]
 ruix-common = { path = "../common" }
-thiserror = "2"
-
-[dev-dependencies]
+goblin = "0.10"
 tempfile = "3"
+thiserror = "2"

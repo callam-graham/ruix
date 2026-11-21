@@ -7,6 +7,104 @@ use std::{
 };
 use thiserror::Error;
 
+/// ELF runtime requirements extracted without executing the inspected file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElfRequirements {
+    pub interpreter: Option<String>,
+    pub needed: Vec<String>,
+    pub search_paths: Vec<String>,
+}
+
+/// Read the ELF interpreter, DT_NEEDED entries, and RPATH/RUNPATH.
+/// Non-ELF inputs return `Ok(None)` so callers can handle scripts separately.
+pub fn elf_requirements(path: &Path) -> Result<Option<ElfRequirements>, Error> {
+    let bytes = std::fs::read(path)?;
+    if bytes.get(..4) != Some(b"\x7fELF") {
+        return Ok(None);
+    }
+    let elf = goblin::elf::Elf::parse(&bytes)
+        .map_err(|e| Error::Invalid(format!("invalid ELF {}: {e}", path.display())))?;
+    Ok(Some(ElfRequirements {
+        interpreter: elf.interpreter.map(str::to_owned),
+        needed: elf.libraries.iter().map(|s| (*s).to_owned()).collect(),
+        search_paths: elf
+            .rpaths
+            .iter()
+            .chain(elf.runpaths.iter())
+            .flat_map(|s| s.split(':'))
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    }))
+}
+
+/// Check that every declared dynamic dependency exists in the provided runtime
+/// roots. Search paths are interpreted relative to each root (or as absolute
+/// paths under it); no host library directories are consulted.
+pub fn audit_elf(path: &Path, runtime_roots: &[PathBuf]) -> Result<(), Error> {
+    let mut pending = vec![path.to_path_buf()];
+    let mut visited = std::collections::BTreeSet::new();
+    while let Some(current) = pending.pop() {
+        let current = std::fs::canonicalize(&current).unwrap_or(current);
+        if !visited.insert(current.clone()) {
+            continue;
+        }
+        let Some(req) = elf_requirements(&current)? else {
+            continue;
+        };
+        if let Some(interpreter) = &req.interpreter {
+            let rel = interpreter.trim_start_matches('/');
+            let found = runtime_roots
+                .iter()
+                .map(|root| root.join(rel))
+                .find(|p| p.is_file())
+                .ok_or_else(|| {
+                    Error::Invalid(format!(
+                        "{}: missing ELF interpreter {interpreter}",
+                        current.display()
+                    ))
+                })?;
+            pending.push(found);
+        }
+        for needed in &req.needed {
+            let mut candidates = Vec::new();
+            for search in &req.search_paths {
+                let search = search.replace(
+                    "$ORIGIN",
+                    current
+                        .parent()
+                        .unwrap_or(Path::new("."))
+                        .to_str()
+                        .unwrap_or("."),
+                );
+                candidates.push(PathBuf::from(search.trim_start_matches('/')).join(needed));
+            }
+            for search in [
+                "lib",
+                "lib64",
+                "usr/lib",
+                "usr/lib64",
+                "lib/x86_64-linux-gnu",
+            ] {
+                candidates.push(PathBuf::from(search).join(needed));
+            }
+            candidates.push(PathBuf::from(needed));
+            let found = runtime_roots
+                .iter()
+                .flat_map(|root| candidates.iter().map(move |p| root.join(p)))
+                .find(|p| p.is_file())
+                .ok_or_else(|| {
+                    Error::Invalid(format!(
+                        "{}: unresolved DT_NEEDED {needed}",
+                        current.display()
+                    ))
+                })?;
+            pending.push(found);
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("sandbox setup or execution failed: {0}")]
@@ -58,6 +156,49 @@ pub fn run(
         Some(Input::Derivation { .. }) => format!("{input}/{}", derivation.builder.path),
         None => return Err(Error::Invalid("missing builder declaration".into())),
     };
+    // Resolve the builder's ELF closure against a virtual view containing only
+    // declared inputs and runtime mounts. This fails before entering bwrap when
+    // an interpreter or DT_NEEDED library is absent from the declaration.
+    let runtime_view = tempfile::tempdir()?;
+    for (logical, host) in inputs {
+        let target = runtime_view.path().join(logical.trim_start_matches('/'));
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        if std::fs::metadata(host)?.is_dir() {
+            std::os::unix::fs::symlink(host, &target)?;
+        } else {
+            std::os::unix::fs::symlink(host, &target)?;
+        }
+    }
+    for (destination, mount) in &derivation.mounts {
+        let logical = labels
+            .get(&mount.input)
+            .ok_or_else(|| Error::Invalid(format!("missing runtime input {}", mount.input)))?;
+        let base = inputs
+            .get(logical)
+            .ok_or_else(|| Error::Invalid(format!("missing runtime object {logical}")))?;
+        let source = if mount.path == "self" {
+            base.clone()
+        } else {
+            base.join(&mount.path)
+        };
+        let target = runtime_view
+            .path()
+            .join(destination.trim_start_matches('/'));
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::os::unix::fs::symlink(source, target)?;
+    }
+    for host in inputs.values() {
+        if std::fs::metadata(host)?.is_file() && elf_requirements(host)?.is_some() {
+            audit_elf(host, &[runtime_view.path().to_path_buf()])?;
+        }
+    }
+    if Path::new(&builder).is_file() {
+        audit_elf(Path::new(&builder), &[runtime_view.path().to_path_buf()])?;
+    }
     let mut cmd = Command::new(bwrap);
     cmd.env_clear()
         .stdin(Stdio::null())
@@ -183,6 +324,26 @@ mod tests {
     use super::*;
     use ruix_common::{BuilderRef, Output};
     use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn elf_audit_reads_interpreter_and_rejects_missing_runtime() {
+        let executable = Path::new("/bin/ls");
+        let requirements = elf_requirements(executable).unwrap().unwrap();
+        assert!(requirements.interpreter.is_some());
+        assert!(!requirements.needed.is_empty());
+        let error = audit_elf(executable, &[]).unwrap_err();
+        assert!(error.to_string().contains("missing ELF interpreter"));
+    }
+
+    #[test]
+    fn elf_parser_rejects_truncated_elf_and_ignores_scripts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("bad");
+        fs::write(&file, b"\x7fELF\x02").unwrap();
+        assert!(elf_requirements(&file).is_err());
+        fs::write(&file, b"#!/bin/sh\n").unwrap();
+        assert_eq!(elf_requirements(&file).unwrap(), None);
+    }
 
     #[test]
     fn mount_source_cannot_escape_declared_tree() {

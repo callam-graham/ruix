@@ -28,3 +28,7 @@ Validate the scaffold with `cargo metadata --no-deps` and
 `cargo check --workspace` and `RUIX_TEST_AMBIENT=secret cargo test --workspace`;
 use focused behavior and failure tests for subsequent implementation. Namespace demonstrations require a Linux host that permits the
 necessary unprivileged namespaces; report unavailable capabilities explicitly.
+The builder audits ELF interpreters and dynamic dependencies against declared
+inputs and runtime mounts; run `cargo test -p ruix-builder` for its pure ELF
+parsing and failure tests. Phase 3 isolated execution demonstrations also need
+`/usr/bin/bwrap` and must report when it is unavailable.

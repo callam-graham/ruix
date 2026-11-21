@@ -214,6 +214,12 @@ impl Store {
         }
         ruix_builder::run(d, &mounts, &labels, &scratch, bwrap)
             .map_err(|e| Error::Build(format!("{} ({id}): {e}", d.name)))?;
+        // Audit every executable ELF in each produced output against the same
+        // declared input/runtime-mount view used by the builder.
+        for name in d.outputs.keys() {
+            let path = scratch.join(d.output_path(name)?.trim_start_matches("/ruix/store/"));
+            audit_output_elf(&path, &mounts, &labels, d)?;
+        }
         let mut candidates: BTreeSet<String> = mounts.keys().cloned().collect();
         // Record references to all already-registered objects, including paths
         // embedded in bytes without being a direct build input.
@@ -314,6 +320,119 @@ impl Store {
         done.insert(id.into());
         Ok(())
     }
+}
+
+fn audit_output_elf(
+    output: &Path,
+    inputs: &BTreeMap<String, PathBuf>,
+    labels: &BTreeMap<String, String>,
+    derivation: &Derivation,
+) -> Result<()> {
+    fn walk(
+        path: &Path,
+        files: &mut Vec<PathBuf>,
+        inputs: &BTreeMap<String, PathBuf>,
+    ) -> std::io::Result<()> {
+        let meta = fs::symlink_metadata(path)?;
+        if meta.file_type().is_symlink() {
+            if let Ok(target) = fs::canonicalize(path) {
+                files.push(target);
+            } else if let Ok(target) = fs::read_link(path) {
+                if let Some(target) = target.to_str() {
+                    if let Some((logical, host)) = inputs
+                        .iter()
+                        .filter(|(logical, _)| target.starts_with(logical.as_str()))
+                        .max_by_key(|(logical, _)| logical.len())
+                    {
+                        let relative = target
+                            .strip_prefix(logical)
+                            .unwrap_or("")
+                            .trim_start_matches('/');
+                        let resolved = host.join(relative);
+                        if resolved.is_file() {
+                            files.push(resolved);
+                        }
+                    }
+                }
+            }
+        } else if meta.is_dir() {
+            for entry in fs::read_dir(path)? {
+                walk(&entry?.path(), files, inputs)?;
+            }
+        }
+        Ok(())
+    }
+    let mut files = Vec::new();
+    walk(output, &mut files, inputs)?;
+    let view = tempfile::tempdir_in(
+        output
+            .parent()
+            .ok_or_else(|| Error::Build("output has no parent".into()))?,
+    )?;
+    for (logical, host) in inputs {
+        let dest = view.path().join(logical.trim_start_matches('/'));
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        std::os::unix::fs::symlink(host, dest)?;
+    }
+    for (dest, mount) in &derivation.mounts {
+        let logical = labels
+            .get(&mount.input)
+            .ok_or_else(|| Error::Build("missing runtime label".into()))?;
+        let base = inputs
+            .get(logical)
+            .ok_or_else(|| Error::Build("missing runtime input".into()))?;
+        let source = if mount.path == "self" {
+            base.clone()
+        } else {
+            base.join(&mount.path)
+        };
+        let target = view.path().join(dest.trim_start_matches('/'));
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        std::os::unix::fs::symlink(source, target)?;
+    }
+    // Profiles store executable and library links as logical store references.
+    // Recreate those declared links under their target paths in the audit view.
+    for directory in ["bin", "sbin", "lib", "libexec"] {
+        let source_dir = output.join(directory);
+        if !source_dir.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(source_dir)? {
+            let entry = entry?;
+            let Ok(target) = fs::read_link(entry.path()) else {
+                continue;
+            };
+            let Some(target) = target.to_str() else {
+                continue;
+            };
+            if let Some((logical, host)) = inputs
+                .iter()
+                .filter(|(logical, _)| target.starts_with(logical.as_str()))
+                .max_by_key(|(logical, _)| logical.len())
+            {
+                let relative = target
+                    .strip_prefix(logical)
+                    .unwrap_or("")
+                    .trim_start_matches('/');
+                let resolved = host.join(relative);
+                if !resolved.is_file() {
+                    continue;
+                }
+                let dest = view.path().join(directory).join(entry.file_name());
+                fs::create_dir_all(dest.parent().unwrap())?;
+                std::os::unix::fs::symlink(resolved, dest)?;
+            }
+        }
+    }
+    for file in files {
+        ruix_builder::audit_elf(&file, &[view.path().to_path_buf()])
+            .map_err(|e| Error::Build(format!("{}: {e}", file.display())))?;
+    }
+    Ok(())
 }
 
 fn remove_tree(path: &Path) -> Result<()> {

@@ -367,6 +367,26 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   declared execution mounts, live isolated SSH session, Steel package recipes,
   and final profile gate remain unimplemented or undemonstrated. No namespace
   tests or demonstrations were run, so this is not Phase 3 gate evidence.
+- **Phase 3 continuation — 2026-11-21 (working tree):** Committed the prior
+  progress note first as `a655281` (by Wheatley).
+  Retried the kernel workflow with `RUIX_BOOTSTRAP_DIR=/tmp/ruix-phase3` after
+  building `ruix` with `CARGO_HOME=/home/hermes/.cargo CARGO_BUILD_JOBS=1`.
+  The writable cache resolved the old `mkdir` failure; pinned Alpine build
+  dependencies downloaded and verified. The workflow stopped in
+  `prepare-perl-seed.sh`: the regenerated `perl-seed.tar` hash was
+  `338d444324aba7ecf946cdc4cc46fd6b74afe0966284cadb4dbba63bab4eda79`, not
+  the recorded `0ef7991928359d22a404ec159ea383a1d4c11448a17f33a2c2e928c889d257e5`.
+  This host reports Debian `perl-base 5.40.1-6` and `libcrypt1 1:4.4.38-1`, so
+  the exact artifact discrepancy remains unexplained; the kernel compile did
+  not start. Added ELF interpreter/`DT_NEEDED`/RPATH/RUNPATH parsing and a
+  declared-input runtime audit for builders and executable links in produced
+  profiles. `cargo test -p ruix-builder` passed (3 tests),
+  `cargo test -p ruix-store --lib` passed (1 test), and
+  `cargo check --workspace` passed; no namespace test was run because
+  `/usr/bin/bwrap` is absent. Added `bootstrap/test-live-ssh.sh` to stage a
+  sandboxed key-authenticated SSH command over loopback; it was syntax-checked
+  only and not run. The kernel image and live SSH demonstration remain
+  undemonstrated; no Steel recipe migration or final profile gate was started.
 - **Next phase:** Complete Phase 3.
 - **Completed implementation phases:** Phases 0–2.
 
