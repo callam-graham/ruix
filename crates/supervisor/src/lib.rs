@@ -13,6 +13,7 @@ use std::{
         net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
+    os::unix::process::CommandExt,
     process::{Child, Command, ExitStatus, Stdio},
     thread,
     time::{Duration, Instant},
@@ -103,23 +104,35 @@ impl ProcessSpawner for CommandSpawner {
             .envs(&spec.environment)
             .stdout(Stdio::from(stdout))
             .stderr(Stdio::from(stderr));
-        Ok(Box::new(ChildProcess(cmd.spawn()?)))
+        // Each service owns a process group. Descendants inherit the group, so
+        // stop/failure cleanup cannot leave daemonized workers behind.
+        cmd.process_group(0);
+        let child = cmd.spawn()?;
+        let pgid = child.id() as libc::pid_t;
+        Ok(Box::new(ChildProcess { child, pgid }))
     }
 }
-struct ChildProcess(Child);
+struct ChildProcess {
+    child: Child,
+    pgid: libc::pid_t,
+}
 impl ManagedProcess for ChildProcess {
     fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
-        self.0.try_wait()
+        self.child.try_wait()
     }
     fn terminate(&mut self) -> io::Result<()> {
-        match self.0.kill() {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::InvalidInput => Ok(()),
-            Err(e) => Err(e),
+        // SIGKILL makes cleanup bounded even when a service ignores TERM.
+        // ESRCH means the group exited between polling and signaling.
+        if unsafe { libc::kill(-self.pgid, libc::SIGKILL) } == -1 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                return Err(error);
+            }
         }
+        Ok(())
     }
     fn wait(&mut self) -> io::Result<ExitStatus> {
-        self.0.wait()
+        self.child.wait()
     }
 }
 
@@ -217,6 +230,10 @@ impl<S: ProcessSpawner> Supervisor<S> {
                     Ok(())
                 }
                 Ok(Some(status)) => {
+                    // The leader may have exited after forking workers. Clean
+                    // its process group even though startup itself failed.
+                    let _ = process.terminate();
+                    let _ = process.wait();
                     let reason = format!("exited during startup ({status})");
                     svc.state = ServiceState::StoppedFailed {
                         reason: reason.clone(),
@@ -228,6 +245,8 @@ impl<S: ProcessSpawner> Supervisor<S> {
                     })
                 }
                 Err(e) => {
+                    let _ = process.terminate();
+                    let _ = process.wait();
                     let reason = e.to_string();
                     svc.state = ServiceState::StoppedFailed {
                         reason: reason.clone(),
@@ -699,5 +718,30 @@ mod tests {
         }
         assert_eq!(sup.snapshot()["crash"].state, ServiceState::GaveUp);
         assert_eq!(sup.snapshot()["crash"].restart_count, 2);
+    }
+
+    #[test]
+    fn stop_kills_descendants_in_the_service_process_group() {
+        let root = tempfile::tempdir().unwrap();
+        let pid_file = root.path().join("worker.pid");
+        let command = format!("sleep 30 & echo $! > {}; wait", pid_file.display());
+        let mut sup = Supervisor::from_manifest(
+            &manifest(&[("tree", spec(&["/bin/sh", "-c", &command], &[], 0))]),
+            root.path(),
+        )
+        .unwrap();
+        sup.start_all().unwrap();
+        let pid: i32 = fs::read_to_string(pid_file).unwrap().trim().parse().unwrap();
+        sup.stop("tree").unwrap();
+        // A killed descendant can briefly remain a zombie while the host
+        // namespace's init adopts/reaps it. It must no longer be executing.
+        for _ in 0..100 {
+            let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+            if stat.is_empty() || stat.split_whitespace().nth(2) == Some("Z") {
+                return;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        panic!("service descendant {pid} survived process-group stop");
     }
 }
