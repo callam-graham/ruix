@@ -705,3 +705,14 @@ Next phase:
   steel_cli_builds_and_checks_the_graph` (3 passed, one filtered), and
   `cargo fmt --all -- --check`. No derivations were run; `/usr/bin/bwrap` is
   unavailable.
+- **Phase 3 continuation — 2026-11-21 (audit scope correction):** Direct repair
+  (Wheatley). The output ELF audit added in commit 420ab89 audited every ELF in
+  every derivation output, which rejected intermediate helper outputs (the
+  rust-sysroot assembly symlinks into the unpacked rustc tree whose libLLVM
+  needs librt.so.1) in a context that never executes them. The audit now runs
+  only for phase derivations, whose outputs are produced by commands linked
+  under the derivation's declared runtime view; helper outputs (unpack, sysroot
+  assembly, profile assembly, generic runners) are data consumed later by
+  derivations declaring their own runtime mounts. Validation:
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace` passed
+  twice (39 test groups, no failures).

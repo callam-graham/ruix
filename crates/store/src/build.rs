@@ -219,11 +219,19 @@ impl Store {
         }
         ruix_builder::run(d, &mounts, &labels, &scratch, bwrap)
             .map_err(|e| Error::Build(format!("{} ({id}): {e}", d.name)))?;
-        // Audit every executable ELF in each produced output against the same
-        // declared input/runtime-mount view used by the builder.
-        for name in d.outputs.keys() {
-            let path = scratch.join(d.output_path(name)?.trim_start_matches("/ruix/store/"));
-            audit_output_elf(&path, &mounts, &labels, d)?;
+        // Audit executable ELF files in each produced output against the same
+        // declared input/runtime-mount view used by the builder. This is only
+        // meaningful for phase derivations: their outputs were produced by
+        // commands linked under this derivation's declared runtime view.
+        // Helper derivations (unpack, sysroot assembly, profile assembly,
+        // generic runners) move or compile data that is executed later by
+        // consumers declaring their own runtime mounts, so auditing here
+        // would demand resolution in a context that never executes them.
+        if !d.phases.is_empty() {
+            for name in d.outputs.keys() {
+                let path = scratch.join(d.output_path(name)?.trim_start_matches("/ruix/store/"));
+                audit_output_elf(&path, &mounts, &labels, d)?;
+            }
         }
         let mut candidates: BTreeSet<String> = mounts.keys().cloned().collect();
         // Record references to all already-registered objects, including paths
