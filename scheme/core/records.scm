@@ -87,7 +87,7 @@
   (list "derived-environment" (string-field "environment key" key) (string-field "environment format" format) (list-field "environment paths" paths)))
 (define (mkdir path) (list "mkdir" (string-field "build path" path)))
 (define (copy-tree input source path mode) (list "copy-tree" (string-field "input label" input) (string-field "source path" source) (string-field "build path" path) (string-field "copy mode" mode)))
-(define (declared-file-copy input source path . mode) (list "declared-file-copy" (string-field "input label" input) (string-field "source path" source) (string-field "build path" path) (if (null? mode) (list) (list (car mode)))))
+(define (declared-file-copy input source path . mode) (list "declared-file-copy" (string-field "input label" input) (string-field "source path" source) (string-field "build path" path) (if (null? mode) (list) (list (string-field "copy mode" (car mode))))))
 (define (symlink target path) (list "symlink" (string-field "symlink target" target) (string-field "build path" path)))
 (define (applet-symlinks input path) (list "applet-symlinks" (string-field "input label" input) (string-field "tools path" path)))
 (define (replace-one input path token replacement) (list "replace-one" (string-field "input label" input) (string-field "source path" path) (string-field "rewrite token" token) (string-field "rewrite replacement" replacement)))

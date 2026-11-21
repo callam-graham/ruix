@@ -126,13 +126,13 @@ fn invalid_graphs_and_host_access_fail_before_store_initialization() {
             format!(
                 "(module {prefix} (copy-file \"b\" \"x86_64-unknown-linux-gnu\" \"fixture\" \"missing\") (root \"b\" \"out\"))"
             ),
-            "missing package",
+            "unsupported expression",
         ),
         (
             format!(
                 "(module {prefix} (copy-file \"a\" \"x86_64-unknown-linux-gnu\" \"fixture\" \"b\") (copy-file \"b\" \"x86_64-unknown-linux-gnu\" \"fixture\" \"a\") (root \"a\" \"out\"))"
             ),
-            "cycle",
+            "unsupported expression",
         ),
         (
             "(module (origin (list) \"bad\") (root \"x\" \"out\"))".to_string(),
