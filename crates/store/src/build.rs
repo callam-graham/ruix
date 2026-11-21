@@ -139,7 +139,7 @@ impl Store {
                 )));
             }
             for input in d.inputs.values() {
-                if let Input::Seed { .. } = input {
+                if matches!(input, Input::Seed { .. } | Input::SeedTree { .. }) {
                     self.verify_seed(input)?;
                 }
             }
@@ -201,6 +201,11 @@ impl Store {
         for (label, input) in &d.inputs {
             let (logical, host) = match input {
                 Input::Seed { .. } => (input.seed_path()?, self.verify_seed(input)?),
+                Input::SeedTree { .. } => {
+                    return Err(Error::Build(
+                        "seed tree execution is not implemented".into(),
+                    ));
+                }
                 Input::Derivation { id, output } => {
                     let meta = self.output_metadata(id, output)?.ok_or_else(|| {
                         Error::Build(format!("missing built input {id}/{output}"))

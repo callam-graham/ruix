@@ -1,7 +1,7 @@
 //! Evaluate a deliberately restricted Steel declaration language into BuildPlan v1.
 use ruix_common::{
-    BuildPhase, BuildPlan, BuilderRef, ConfigureOptions, ConfigureValue, Derivation, FileInstall,
-    Input, InputPath, Output, OutputRef, RuntimeMount,
+    BuildPhase, BuildPlan, BuilderRef, ConfigureOptions, ConfigureValue, Derivation, DerivedEnv,
+    FileInstall, GeneratedFile, Input, InputPath, Output, OutputRef, RuntimeMount,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -22,6 +22,7 @@ const CORE: &str = include_str!("../../../scheme/core/records.scm");
 const ALLOWED: &[&str] = &[
     "module",
     "origin",
+    "origin-tree",
     "seed-input",
     "package-input",
     "environment",
@@ -46,6 +47,10 @@ const ALLOWED: &[&str] = &[
     "configure-options",
     "configure-flag",
     "configure-value",
+    "working-directory",
+    "generated-file",
+    "derived-environment",
+    "input-reference",
 ];
 
 // Steel's general sandbox includes time and other stateful primitives. Accept
@@ -124,7 +129,7 @@ fn insert<T>(map: &mut BTreeMap<String, T>, key: &str, value: T, what: &str) -> 
     Ok(())
 }
 struct Context<'a> {
-    origins: BTreeMap<String, String>,
+    origins: BTreeMap<String, (String, bool)>,
     packages: BTreeMap<String, (&'a str, &'a Value)>,
     built: BTreeMap<String, Derivation>,
     active: BTreeSet<String>,
@@ -175,15 +180,22 @@ impl Context<'_> {
                 "seed-input" => {
                     let x = record(v, "seed-input", 3)?;
                     let origin = string(&x[2])?;
-                    let hash = self
+                    let (hash, tree) = self
                         .origins
                         .get(origin)
                         .ok_or_else(|| Error(format!("package {name}: missing origin {origin}")))?;
                     (
                         string(&x[1])?,
-                        Input::Seed {
-                            sha256: hash.clone(),
-                            name: origin.into(),
+                        if *tree {
+                            Input::SeedTree {
+                                sha256: hash.clone(),
+                                name: origin.into(),
+                            }
+                        } else {
+                            Input::Seed {
+                                sha256: hash.clone(),
+                                name: origin.into(),
+                            }
                         },
                     )
                 }
@@ -255,7 +267,7 @@ impl Context<'_> {
         let mut phases = Vec::new();
         if kind == "derivation-v4" {
             for v in list(&r[8])? {
-                let x = record(v, "build-phase", 8)?;
+                let x = record(v, "build-phase", 11)?;
                 let mut phase_env = BTreeMap::new();
                 for v in list(&x[3])? {
                     let e = record(v, "environment", 3)?;
@@ -305,6 +317,9 @@ impl Context<'_> {
                         }
                         options
                     },
+                    working_directory: if list(&x[8])?.is_empty() { None } else { let f=record(&x[8], "working-directory", 2)?; Some(string(&f[1])?.into()) },
+                    generated_files: list(&x[9])?.iter().map(|v| { let f=record(v,"generated-file",3)?; Ok(GeneratedFile { path:string(&f[1])?.into(), contents:string(&f[2])?.into() }) }).collect::<Result<_>>()?,
+                    derived_env: list(&x[10])?.iter().map(|v| { let f=record(v,"derived-environment",4)?; let paths=list(&f[3])?.iter().map(|v| { let p=list(v)?; if p.len()<3 || string(&p[0])? != "input-reference" { return Err(Error("expected input-reference".into())); } Ok(InputPath { input:string(&p[1])?.into(), components:p[2..].iter().map(|x|string(x).map(str::to_owned)).collect::<Result<_>>()? }) }).collect::<Result<_>>()?; Ok(DerivedEnv { key:string(&f[1])?.into(), format:string(&f[2])?.into(), input_paths:paths }) }).collect::<Result<_>>()?,
                     installs: list(&x[6])?
                         .iter()
                         .map(|v| {
@@ -396,7 +411,7 @@ pub fn evaluate(source: &str) -> Result<BuildPlan> {
             .ok_or_else(|| Error("empty declaration".into()))
             .and_then(string)?;
         match kind {
-            "origin" => {
+            "origin" | "origin-tree" => {
                 let x = record(v, kind, 3)?;
                 let origin = string(&x[1])?;
                 let hash = string(&x[2])?;
@@ -415,7 +430,12 @@ pub fn evaluate(source: &str) -> Result<BuildPlan> {
                         "invalid origin {origin}: expected a store name and lowercase SHA-256"
                     )));
                 }
-                insert(&mut ctx.origins, origin, hash.into(), "origin")?;
+                insert(
+                    &mut ctx.origins,
+                    origin,
+                    (hash.into(), kind == "origin-tree"),
+                    "origin",
+                )?;
             }
             "package" => {
                 let x = record(v, kind, 4)?;
@@ -616,5 +636,37 @@ mod phase_tests {
             ));
             assert!(evaluate(&src).is_err());
         }
+    }
+
+    #[test]
+    fn v4_extensions_lower_stably_and_reject_invalid_declarations() {
+        let phase = r#"(list (build-phase "compile" (list "make") (list) (list "tool") (list "out") (list) (list) (working-directory "@input:tool/usr/src") (list (generated-file "config/settings" "fixed text\n")) (list (derived-environment "ROOT_FLAGS" "--sysroot={} -L{}" (list (input-reference "tool" "usr") (input-reference "tool" "lib"))))))"#;
+        let plan = evaluate(&module(phase)).unwrap();
+        let p = &plan.derivations[0].phases[0];
+        assert_eq!(p.working_directory.as_deref(), Some("@input:tool/usr/src"));
+        assert_eq!(p.generated_files[0].contents, "fixed text\n");
+        assert_eq!(p.derived_env[0].input_paths.len(), 2);
+        let canonical = ruix_common::canonical_json(&plan).unwrap();
+        assert_eq!(
+            canonical,
+            ruix_common::canonical_json(&evaluate(&module(phase)).unwrap()).unwrap()
+        );
+        for bad in [
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (working-directory "@build/../../escape")))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list (generated-file "x" (current-time)))))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list (derived-environment "X" "{}" (list (input-reference "missing" "usr"))))))"#,
+        ] {
+            assert!(evaluate(&module(bad)).is_err(), "accepted {bad}");
+        }
+        let hashless = r#"(module (origin-tree "tree" "bad") (package "p" "x86_64-linux" (phase-derivation "tool" "self" (list (seed-input "tool" "tree")) (list (ordinary-output "out")) (list (build-phase "x" (list "x") (list) (list "tool") (list "out"))))) (root "p" "out"))"#;
+        assert!(evaluate(hashless).is_err());
+        let tree = format!(
+            r#"(module (origin-tree "tree" "{}") (package "p" "x86_64-linux" (phase-derivation "tool" "self" (list (seed-input "tool" "tree")) (list (ordinary-output "out")) (list (build-phase "x" (list "x") (list) (list "tool") (list "out"))))) (root "p" "out"))"#,
+            "b".repeat(64)
+        );
+        assert!(matches!(
+            evaluate(&tree).unwrap().derivations[0].inputs["tool"],
+            Input::SeedTree { .. }
+        ));
     }
 }

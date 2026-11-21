@@ -152,7 +152,7 @@ pub fn run(
         .get(&derivation.builder.input)
         .ok_or_else(|| Error::Invalid("missing builder input".into()))?;
     let builder = match derivation.inputs.get(&derivation.builder.input) {
-        Some(Input::Seed { .. }) => input.clone(),
+        Some(Input::Seed { .. } | Input::SeedTree { .. }) => input.clone(),
         Some(Input::Derivation { .. }) => format!("{input}/{}", derivation.builder.path),
         None => return Err(Error::Invalid("missing builder declaration".into())),
     };

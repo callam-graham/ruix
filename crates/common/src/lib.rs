@@ -55,6 +55,25 @@ pub struct BuildPhase {
     pub installs: Vec<FileInstall>,
     #[serde(default, skip_serializing_if = "ConfigureOptions::is_empty")]
     pub configure_options: ConfigureOptions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_directory: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub generated_files: Vec<GeneratedFile>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub derived_env: Vec<DerivedEnv>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GeneratedFile {
+    pub path: String,
+    pub contents: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DerivedEnv {
+    pub key: String,
+    pub format: String,
+    pub input_paths: Vec<InputPath>,
 }
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +123,7 @@ pub struct BuilderRef {
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Input {
     Seed { sha256: String, name: String },
+    SeedTree { sha256: String, name: String },
     Derivation { id: String, output: String },
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -284,7 +304,7 @@ impl Derivation {
         }
         if matches!(
             self.inputs.get(&self.builder.input),
-            Some(Input::Seed { .. })
+            Some(Input::Seed { .. } | Input::SeedTree { .. })
         ) && self.builder.path != "self"
         {
             return Err(Error("single-file seed builder path must be self".into()));
@@ -300,8 +320,10 @@ impl Derivation {
                     | "/etc/ssl/certs/ca-certificates.crt"
             ) || !self.inputs.contains_key(&mount.input)
                 || !safe_path(&mount.path)
-                || matches!(self.inputs.get(&mount.input), Some(Input::Seed { .. }))
-                    && mount.path != "self"
+                || matches!(
+                    self.inputs.get(&mount.input),
+                    Some(Input::Seed { .. } | Input::SeedTree { .. })
+                ) && mount.path != "self"
             {
                 return Err(Error(format!("invalid runtime mount {destination}")));
             }
@@ -334,6 +356,42 @@ impl Derivation {
                             "phase {} references unknown input {label}",
                             phase.name
                         )));
+                    }
+                }
+                if let Some(path) = &phase.working_directory {
+                    if !valid_phase_path(path, &self.inputs) {
+                        return Err(Error(format!("invalid phase working directory {path}")));
+                    }
+                }
+                for file in &phase.generated_files {
+                    if !safe_path(&file.path) || file.contents.contains('\0') {
+                        return Err(Error(format!("invalid generated file {}", file.path)));
+                    }
+                }
+                for env in &phase.derived_env {
+                    if !env_name(&env.key)
+                        || env.key.starts_with("RUIX_")
+                        || env.key == "SOURCE_DATE_EPOCH"
+                        || env.format.contains('\0')
+                    {
+                        return Err(Error(format!(
+                            "invalid derived environment variable {}",
+                            env.key
+                        )));
+                    }
+                    for path in &env.input_paths {
+                        if !self.inputs.contains_key(&path.input)
+                            || path.components.is_empty()
+                            || path.components.iter().any(|p| !safe_path(p))
+                        {
+                            return Err(Error(format!(
+                                "unknown or invalid derived environment input {}",
+                                path.input
+                            )));
+                        }
+                    }
+                    if env.input_paths.is_empty() {
+                        return Err(Error("derived environment requires input paths".into()));
                     }
                 }
                 for arg in &phase.argv {
@@ -441,7 +499,11 @@ impl Derivation {
                 return Err(Error(format!("invalid input label {k}")));
             }
             match v {
-                Input::Seed { sha256, name: n } if valid_hash(sha256) && name(n) => (),
+                Input::Seed { sha256, name: n } | Input::SeedTree { sha256, name: n }
+                    if valid_hash(sha256) && name(n) =>
+                {
+                    ()
+                }
                 Input::Derivation { id, output } if valid_hash(id) && name(output) => (),
                 _ => return Err(Error(format!("invalid input {k}"))),
             }
@@ -454,10 +516,18 @@ impl Derivation {
         Ok(())
     }
 }
+fn valid_phase_path(path: &str, inputs: &BTreeMap<String, Input>) -> bool {
+    if let Some(rest) = path.strip_prefix("@input:") {
+        if let Some((label, tail)) = rest.split_once('/') {
+            return inputs.contains_key(label) && safe_path(tail);
+        }
+    }
+    path.strip_prefix("@build/").is_some_and(safe_path)
+}
 impl Input {
     pub fn seed_path(&self) -> Result<String> {
         match self {
-            Self::Seed { name, .. } => Ok(format!(
+            Self::Seed { name, .. } | Self::SeedTree { name, .. } => Ok(format!(
                 "/ruix/store/{}-{name}",
                 base32(&digest("ruix-seed-v1\n", self)?)
             )),

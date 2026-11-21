@@ -149,6 +149,11 @@ impl Store {
     pub fn verify_seed(&self, seed: &Input) -> Result<PathBuf> {
         let (expected, name) = match seed {
             Input::Seed { sha256, name } => (sha256, name),
+            Input::SeedTree { .. } => {
+                return Err(Error::InvalidSeed(
+                    "tree seed registration is not implemented".into(),
+                ));
+            }
             _ => return Err(Error::InvalidSeed("expected seed reference".into())),
         };
         let logical = seed.seed_path()?;
