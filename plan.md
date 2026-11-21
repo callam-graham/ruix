@@ -691,3 +691,17 @@ Next phase:
   `cargo fmt --all -- --check` all pass. Plan-shape comparison fixtures for the
   three recipes remain outstanding; the bwrap-dependent CLI test and all
   namespace demonstrations remain blocked on the pending system install.
+- **Phase 3 continuation — 2026-11-21 (recipe plan-shape fixtures):** Added
+  evaluator fixtures comparing the musl, BusyBox, and uutils echo IR phase
+  structures with their deprecated helper invocation shapes, including phase
+  order, argv/configure metadata, environment keys, working directories,
+  staging operations, generated files, output installation, and outputs.
+  Existing CLI coverage checks canonical evaluation under changed host
+  environment values. Updated the recipe migration document to mark root
+  references, reserved `RUIX_*` policy, copy-file naming, and pin refreshes as
+  resolved and list only execution-model residuals. Validation passed:
+  `cargo check --workspace`, `cargo test -p ruix-evaluator -p ruix-common`
+  (16 tests), `cargo test -p ruix-cli --test phase2 -- --skip
+  steel_cli_builds_and_checks_the_graph` (3 passed, one filtered), and
+  `cargo fmt --all -- --check`. No derivations were run; `/usr/bin/bwrap` is
+  unavailable.

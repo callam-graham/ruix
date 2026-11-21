@@ -555,6 +555,178 @@ mod phase_tests {
         )
     }
     #[test]
+    fn bootstrap_recipe_plan_shapes_match_helper_invocations() {
+        let musl = evaluate(include_str!("../../../scheme/packages/musl.scm")).unwrap();
+        let m = &musl.derivations[0];
+        assert_eq!(
+            m.phases.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["configure", "compile", "install"]
+        );
+        assert_eq!(m.phases[0].argv, vec!["/bin/sh", "/tmp/source/configure"]);
+        assert_eq!(
+            m.phases[0].working_directory.as_deref(),
+            Some("@build/build")
+        );
+        assert_eq!(
+            m.phases[0]
+                .env
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec!["AR", "CC", "HOME", "LD_LIBRARY_PATH", "PATH", "RANLIB"]
+        );
+        assert_eq!(
+            m.phases[0]
+                .operations
+                .iter()
+                .map(|op| match op {
+                    BuildOperation::Mkdir { path }
+                    | BuildOperation::AppletSymlinks { path, .. }
+                    | BuildOperation::CopyTree { path, .. } => path.as_str(),
+                    _ => "unexpected",
+                })
+                .collect::<Vec<_>>(),
+            vec!["tools", "build", "tools", "source"]
+        );
+        assert_eq!(m.phases[1].argv, vec!["@input:make/self", "-j1"]);
+        assert_eq!(
+            m.phases[2].argv,
+            vec!["@input:make/self", "-j1", "install", "DESTDIR=@output:out"]
+        );
+        assert_eq!(m.phases[2].installs[0].destinations, vec!["lib", "usr/lib"]);
+
+        let busybox = evaluate(include_str!("../../../scheme/packages/busybox.scm")).unwrap();
+        let b = &busybox.derivations[0];
+        assert_eq!(
+            b.phases.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["configure", "compile", "install"]
+        );
+        assert!(
+            b.phases[0]
+                .argv
+                .windows(2)
+                .any(|w| w == ["-j1", "oldconfig"])
+        );
+        assert_eq!(
+            b.phases[0].working_directory.as_deref(),
+            Some("@build/build")
+        );
+        assert!(matches!(
+            b.phases[0].operations[5],
+            BuildOperation::CopyFile {
+                mode: Some(0o644),
+                ..
+            }
+        ));
+        assert!(matches!(
+            b.phases[0].operations[6],
+            BuildOperation::ReplaceOne { .. }
+        ));
+        assert_eq!(
+            b.phases[0]
+                .operations
+                .iter()
+                .map(|op| match op {
+                    BuildOperation::Mkdir { .. } => "mkdir",
+                    BuildOperation::AppletSymlinks { .. } => "applet-symlinks",
+                    BuildOperation::Symlink { .. } => "symlink",
+                    BuildOperation::CopyTree { .. } => "copy-tree",
+                    BuildOperation::CopyFile { .. } => "copy-file",
+                    BuildOperation::ReplaceOne { .. } => "replace-one",
+                })
+                .collect::<Vec<_>>(),
+            vec![
+                "mkdir",
+                "mkdir",
+                "applet-symlinks",
+                "symlink",
+                "copy-tree",
+                "copy-file",
+                "replace-one"
+            ]
+        );
+        assert_eq!(b.phases[1].argv.last().map(String::as_str), Some("busybox"));
+        assert_eq!(b.phases[2].installs[0].destinations, vec!["bin/busybox"]);
+
+        let uutils = evaluate(include_str!("../../../scheme/packages/uutils-echo.scm")).unwrap();
+        let u = &uutils.derivations[0];
+        assert_eq!(
+            u.phases.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            vec!["compile"]
+        );
+        assert_eq!(u.phases[0].working_directory.as_deref(), Some("@build"));
+        assert_eq!(
+            u.phases[0]
+                .argv
+                .iter()
+                .filter(|arg| arg.as_str() == "--offline"
+                    || arg.as_str() == "--locked"
+                    || arg.as_str() == "--release")
+                .count(),
+            3
+        );
+        assert_eq!(
+            u.phases[0]
+                .env
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec![
+                "CARGO_BUILD_JOBS",
+                "CARGO_ENCODED_RUSTFLAGS",
+                "CARGO_HOME",
+                "CARGO_TARGET_DIR",
+                "HOME",
+                "LD_LIBRARY_PATH",
+                "PATH",
+                "RUIX_GNU_LINK_DIR",
+                "RUIX_RUST_SYSROOT",
+                "RUSTC",
+                "RUSTC_WRAPPER"
+            ]
+        );
+        assert!(
+            u.phases[0]
+                .generated_files
+                .iter()
+                .any(|f| f.path == "cargo-home/config.toml")
+        );
+        assert_eq!(
+            u.phases[0]
+                .derived_env
+                .iter()
+                .map(|x| x.key.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "RUSTC",
+                "RUSTC_WRAPPER",
+                "RUIX_RUST_SYSROOT",
+                "RUIX_GNU_LINK_DIR",
+                "LD_LIBRARY_PATH",
+                "CARGO_ENCODED_RUSTFLAGS"
+            ]
+        );
+        assert_eq!(
+            u.phases[0].installs[0].sources,
+            vec!["cargo-target/x86_64-unknown-linux-musl/release/coreutils"]
+        );
+        assert_eq!(u.phases[0].installs[0].destinations, vec!["bin/echo"]);
+        for plan in [&musl, &busybox, &uutils] {
+            assert_eq!(
+                plan.derivations[0]
+                    .outputs
+                    .keys()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
+                vec!["out"]
+            );
+            assert_eq!(
+                ruix_common::canonical_json(plan).unwrap(),
+                ruix_common::canonical_json(plan).unwrap()
+            );
+        }
+    }
+    #[test]
     fn phase_order_and_environment_independent_canonical_output() {
         let source = module(
             r#"(list (build-phase "first" (list "one") (list) (list "tool") (list "out")) (build-phase "second" (list "two") (list) (list "tool") (list "out")))"#,

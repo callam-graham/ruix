@@ -1,34 +1,34 @@
 # Phase 3 package recipe migration status
 
-Steel declarations exist for musl 1.2.5, BusyBox 1.37.0, and uutils/coreutils
-0.12.0 echo. Musl and BusyBox evaluate as deterministic IR v4. The uutils echo
-recipe declares a generated Cargo source replacement file with a vendor input
-path, controlled environment, phase working directory, staging directories, and
-selection of the `coreutils` binary as `bin/echo`; recipe evaluation currently
-fails in Steel with an arity mismatch and remains under repair. `ruix check-recipes`
-validates recipes without executing derivations.
+Steel recipes for musl 1.2.5, BusyBox 1.37.0, and uutils/coreutils 0.12.0 echo
+evaluate as IR v4. `ruix check-recipes` validates them without executing
+derivations. Their canonical output is checked under changed host environment
+variables by the CLI fixture. Evaluator plan-shape fixtures compare phase order,
+argv, environment keys, working directories, staging operations, generated
+files, output selection, and declared outputs with the deprecated Rust helper
+invocations.
 
-The Rust helpers remain operational for bootstrap scripts. Generic phase
-execution and helper-equivalence builds have not been demonstrated.
+Resolved migration gaps include root references in generated files and working
+directories, the documented `copy-file` constructor name, the `RUIX_*` policy
+from [phase3-language.md](phase3-language.md), BusyBox config copy with mode,
+and the package/helper pin refresh recorded in [plan.md](../plan.md).
 
+## Remaining gaps
 
-## Remaining expression and verification gaps
+- Phase records and their staging operations are declarative metadata. The Rust
+  builder does not yet execute arbitrary phase argv/env invocations, so matching
+  plan shape does not demonstrate helper-equivalent builds.
+- The helper launchers invoke `/bin/sh`, `/tmp/tools/*`, and absolute `/tmp`
+  paths. These are retained in recipe argv and staging paths to describe current
+  helper behavior. A portable execution model that lowers these paths to the
+  builder's isolated build tree has not been established.
+- The musl helper passes configure options as individual argv values, while IR
+  retains them as `configure_options` metadata; the fixture checks both the
+  configure command and those ordered options. Configure options are not yet
+  expanded into executable argv by the builder.
+- BusyBox helper explicitly runs `chmod -R u+w` after copying the source tree.
+  The current `copy-tree ... writable` operation represents the resulting
+  writable tree but does not encode that exact recursive chmod command.
 
-IR v4 represents phase working directories, literal generated files, derived
-environment values, pinned tree origins, mkdir/copy-tree/symlink staging,
-declared-binary applet enumeration, guarded exactly-one source replacement, and
-output file selection. Tree seed import remains unimplemented.
-
-- **musl:** the plan records ordered applet/source staging, configure,
-  `make -j1`, install invocations, environment, working directory, and `lib`
-  plus `usr/lib` selection (including the loader under `lib`). Execution
-  equivalence cannot be checked without bwrap. Generic phases are metadata and
-  do not execute these invocations yet.
-- **BusyBox:** staging and the guarded Makefile rewrite are represented. There
-  is no generic operation to copy the pinned config file to `/tmp/build/.config`
-  and make it writable. The requested output selection is `bin/busybox`.
-- **uutils echo:** the Cargo config composes fixed text with the declared vendor
-  input path. Its recipe evaluation currently fails with a Steel arity mismatch.
-  Generic phase execution remains future work.
-
-Plan-shape fixtures for all three helper invocations and the uutils arity diagnosis remain. Isolated helper-equivalence builds remain unavailable without bwrap. No derivations were run.
+No derivations were run. The bwrap-dependent CLI test remains excluded because
+`/usr/bin/bwrap` is unavailable in this environment.
