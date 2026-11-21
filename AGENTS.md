@@ -41,4 +41,8 @@ contracts in `ruix-common`. The store records immutable generation manifests,
 provenance, retained listings, and per-generation GC-root symlinks; profile
 selection atomically switches a profile link, with a test-root
 `run/current-system` link resolving through it. This is not reachability GC or
-full activation; see the current Phase 4 progress entry in `plan.md`.
+full activation. `ruix-supervisor` now has a testable runtime graph engine for
+ordered startup/shutdown, child reaping, bounded restarts, log capture, and
+state snapshots. PID 1 namespace integration, cgroups, control socket,
+activation, and reachability GC remain; see the current Phase 4 progress entry
+in `plan.md`.

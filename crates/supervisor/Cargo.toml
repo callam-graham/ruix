@@ -3,3 +3,11 @@ name = "ruix-supervisor"
 version = "0.1.0"
 edition = "2024"
 publish = false
+
+[dependencies]
+ruix-common = { path = "../common" }
+thiserror = "2"
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

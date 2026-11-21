@@ -816,3 +816,23 @@ Next phase:
   `docs/phase3-language.md`. Validation evidence follows after the required
   independent workspace check, test, and formatting commands. PID 1, cgroups,
   activation, and reachability GC remain outside this continuation.
+- **Phase 4 continuation — 2026-11-21 (supervisor core engine):** Implemented a
+  deterministic runtime dependency graph from `SystemManifest.services`,
+  topological startup, startup exit/error recording, prerequisite blocking,
+  reverse-order shutdown, per-service stdout/stderr log files, inspectable
+  snapshots, SIGCHLD notification plus Rust `Child::try_wait` reaping, and
+  bounded restart attempts ending in `GaveUp`. Process spawning is injected for
+  tests and the concrete spawner executes ordinary host commands; no namespace
+  or PID 1 is required for the unit suite. Focused tests cover ordered startup,
+  blocked dependents, failure snapshots, reverse shutdown, crash/restart bounds,
+  logs, and clean stopped snapshots. Separately passed
+  `CARGO_BUILD_JOBS=1 cargo check --workspace`,
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace` (all
+  workspace tests; existing evaluator/CLI tests took several minutes), and
+  `cargo fmt --all -- --check`. This is not the Phase 4 gate: no PID 1 namespace
+  demonstration, control socket, cgroups/process-group cleanup, activation,
+  account or `/etc` application, reachability GC, or QEMU boot was implemented.
+  Startup success currently means remaining alive for a 20 ms observation
+  window; readiness protocols and restart backoff are deferred. The runtime
+  dependency DAG remains separate from Steel's composition graph. Next: finish
+  PID 1 integration and remaining Phase 4 deliverables.
