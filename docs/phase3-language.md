@@ -19,8 +19,8 @@ uses no host environment, filesystem, clock, network, or random state.
 Plans containing phases use IR v4. The ordered `phases` array is included in
 canonical JSON and derivation identity; maps use the existing canonical key
 ordering, so identical declarations produce identical bytes and hashes.
-Execution of phase lists is a later builder change; current execution remains
-the existing builder invocation.
+The Rust builder runs declared build-tree operations before the declared builder
+invocation. General command phase execution remains future work.
 
 Phase argv may contain `(input-path "label" "component" ...)`. This pure
 constructor composes literal relative path components into a stable
@@ -54,8 +54,7 @@ path value uses the same pure `input-path` constructor as phase argv. The
 referenced input must be declared by the derivation. All fields remain literal
 and stateful or arbitrary expressions are rejected. IR v4 adds the optional
 `configure_options` phase field, omitted when empty, preserving existing v4
-canonical bytes and identities. The Rust builder does not yet execute phase
-lists or interpret these options.
+canonical bytes and identities. Configure options remain declarative metadata.
 
 Generic IR v4 phase extensions also support working directories, literal
 generated files, derived environment values, and hash-pinned directory inputs.
@@ -75,3 +74,20 @@ evaluation.
 lowercase 64-character SHA-256. `seed-input` may refer to a file or tree origin.
 The IR adds optional fields, omitted when empty, preserving existing v4
 canonical bytes. Store import and execution of tree seeds remain unimplemented.
+
+The final optional `build-phase` field declares ordered build-tree operations:
+
+```scheme
+(mkdir "tools")
+(copy-tree "source" "musl-1.2.5" "source" "writable")
+(symlink "../source" "tools/src")
+(applet-symlinks "busybox" "tools")
+(replace-one "source" "source/Makefile" "/bin/pwd" "pwd")
+```
+
+Operation paths are safe relative paths and referenced input labels must be
+declared. Copy mode is `writable` or `preserve`. Applet enumeration runs the
+declared binary with `--list` and creates one symlink per returned applet.
+`replace-one` fails unless its literal token occurs exactly once. Operations
+are executed in order in the temporary build tree mounted as `/tmp`; their
+ordered data contributes to canonical IR v4 and derivation identity.

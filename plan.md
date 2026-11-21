@@ -608,3 +608,23 @@ Next phase:
   `CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test phase2 -- --skip
   steel_cli_builds_and_checks_the_graph` (3 passed, bwrap execution case
   filtered); `cargo fmt --all -- --check`.
+
+- **Phase 3 continuation — 2026-11-21 (generic IR v4 build-tree operations):**
+  Added ordered declarative `mkdir`, `copy-tree` (preserve or make writable),
+  literal `symlink`, declared-binary applet enumeration, and guarded exactly-one
+  replacement operations. Evaluation validates safe paths and declared input
+  labels; canonical IR preserves operation order. The builder applies them to
+  a temporary build tree exposed as `/tmp` to the declared builder. Added
+  evaluator determinism/host-environment/path/form rejection coverage and
+  builder temp-fixture execution/failure tests. Updated the language and recipe
+  gap docs; only helper-equivalence revalidation remains for these recipes.
+  No recipes were migrated and no derivation-execution tests were modified.
+  `/usr/bin/bwrap` is unavailable. Validation passed:
+  `CARGO_BUILD_JOBS=1 cargo check --workspace`;
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-evaluator -p ruix-common` (14 tests:
+  9 evaluator, 5 common);
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-builder -p ruix-store --lib` (7 tests:
+  6 builder, 1 store);
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test phase2 -- --skip
+  steel_cli_builds_and_checks_the_graph` (3 passed, bwrap-dependent case
+  filtered); and `cargo fmt --all -- --check`.
