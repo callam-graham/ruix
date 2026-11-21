@@ -61,6 +61,36 @@ pub struct BuildPhase {
     pub generated_files: Vec<GeneratedFile>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub derived_env: Vec<DerivedEnv>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub operations: Vec<BuildOperation>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "op", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum BuildOperation {
+    Mkdir {
+        path: String,
+    },
+    CopyTree {
+        input: String,
+        source: String,
+        path: String,
+        #[serde(default)]
+        make_writable: bool,
+    },
+    Symlink {
+        target: String,
+        path: String,
+    },
+    AppletSymlinks {
+        input: String,
+        path: String,
+    },
+    ReplaceOne {
+        input: String,
+        path: String,
+        token: String,
+        replacement: String,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -366,6 +396,49 @@ impl Derivation {
                 for file in &phase.generated_files {
                     if !safe_path(&file.path) || file.contents.contains('\0') {
                         return Err(Error(format!("invalid generated file {}", file.path)));
+                    }
+                }
+                for operation in &phase.operations {
+                    let (path, input) = match operation {
+                        BuildOperation::Mkdir { path } | BuildOperation::Symlink { path, .. } => {
+                            (path, None)
+                        }
+                        BuildOperation::CopyTree {
+                            input,
+                            path,
+                            source,
+                            ..
+                        } => {
+                            if !safe_path(source) {
+                                return Err(Error(format!("invalid copy-tree source {source}")));
+                            }
+                            (path, Some(input))
+                        }
+                        BuildOperation::AppletSymlinks { input, path }
+                        | BuildOperation::ReplaceOne { input, path, .. } => (path, Some(input)),
+                    };
+                    if !safe_path(path) {
+                        return Err(Error(format!("invalid build operation path {path}")));
+                    }
+                    if let Some(input) = input {
+                        if !self.inputs.contains_key(input) {
+                            return Err(Error(format!(
+                                "build operation references unknown input {input}"
+                            )));
+                        }
+                    }
+                    if let BuildOperation::ReplaceOne {
+                        token, replacement, ..
+                    } = operation
+                    {
+                        if token.is_empty() || token.contains('\0') || replacement.contains('\0') {
+                            return Err(Error("invalid guarded replacement literals".into()));
+                        }
+                    }
+                    if let BuildOperation::Symlink { target, .. } = operation {
+                        if target.is_empty() || target.contains('\0') {
+                            return Err(Error("invalid symlink target".into()));
+                        }
                     }
                 }
                 for env in &phase.derived_env {

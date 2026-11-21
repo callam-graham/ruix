@@ -1,7 +1,8 @@
 //! Evaluate a deliberately restricted Steel declaration language into BuildPlan v1.
 use ruix_common::{
-    BuildPhase, BuildPlan, BuilderRef, ConfigureOptions, ConfigureValue, Derivation, DerivedEnv,
-    FileInstall, GeneratedFile, Input, InputPath, Output, OutputRef, RuntimeMount,
+    BuildOperation, BuildPhase, BuildPlan, BuilderRef, ConfigureOptions, ConfigureValue,
+    Derivation, DerivedEnv, FileInstall, GeneratedFile, Input, InputPath, Output, OutputRef,
+    RuntimeMount,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -51,6 +52,11 @@ const ALLOWED: &[&str] = &[
     "generated-file",
     "derived-environment",
     "input-reference",
+    "mkdir",
+    "copy-tree",
+    "symlink",
+    "applet-symlinks",
+    "replace-one",
 ];
 
 // Steel's general sandbox includes time and other stateful primitives. Accept
@@ -267,7 +273,7 @@ impl Context<'_> {
         let mut phases = Vec::new();
         if kind == "derivation-v4" {
             for v in list(&r[8])? {
-                let x = record(v, "build-phase", 11)?;
+                let x = record(v, "build-phase", 12)?;
                 let mut phase_env = BTreeMap::new();
                 for v in list(&x[3])? {
                     let e = record(v, "environment", 3)?;
@@ -320,6 +326,7 @@ impl Context<'_> {
                     working_directory: if list(&x[8])?.is_empty() { None } else { let f=record(&x[8], "working-directory", 2)?; Some(string(&f[1])?.into()) },
                     generated_files: list(&x[9])?.iter().map(|v| { let f=record(v,"generated-file",3)?; Ok(GeneratedFile { path:string(&f[1])?.into(), contents:string(&f[2])?.into() }) }).collect::<Result<_>>()?,
                     derived_env: list(&x[10])?.iter().map(|v| { let f=record(v,"derived-environment",4)?; let paths=list(&f[3])?.iter().map(|v| { let p=list(v)?; if p.len()<3 || string(&p[0])? != "input-reference" { return Err(Error("expected input-reference".into())); } Ok(InputPath { input:string(&p[1])?.into(), components:p[2..].iter().map(|x|string(x).map(str::to_owned)).collect::<Result<_>>()? }) }).collect::<Result<_>>()?; Ok(DerivedEnv { key:string(&f[1])?.into(), format:string(&f[2])?.into(), input_paths:paths }) }).collect::<Result<_>>()?,
+                    operations: list(&x[11])?.iter().map(|v| { let p=list(v)?; match string(&p[0])? { "mkdir" => {let f=record(v,"mkdir",2)?; Ok(BuildOperation::Mkdir{path:string(&f[1])?.into()})}, "copy-tree" => {let f=record(v,"copy-tree",5)?; let mode=string(&f[4])?; if mode!="writable" && mode!="preserve" {return Err(Error("copy-tree mode must be writable or preserve".into()));} Ok(BuildOperation::CopyTree{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),make_writable:mode == "writable"})}, "symlink" => {let f=record(v,"symlink",3)?; Ok(BuildOperation::Symlink{target:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "applet-symlinks" => {let f=record(v,"applet-symlinks",3)?; Ok(BuildOperation::AppletSymlinks{input:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "replace-one" => {let f=record(v,"replace-one",5)?; Ok(BuildOperation::ReplaceOne{input:string(&f[1])?.into(),path:string(&f[2])?.into(),token:string(&f[3])?.into(),replacement:string(&f[4])?.into()})}, _ => Err(Error("unknown build operation".into())) } }).collect::<Result<_>>()?,
                     installs: list(&x[6])?
                         .iter()
                         .map(|v| {
@@ -668,5 +675,28 @@ mod phase_tests {
             evaluate(&tree).unwrap().derivations[0].inputs["tool"],
             Input::SeedTree { .. }
         ));
+    }
+
+    #[test]
+    fn generic_build_operations_are_ordered_and_host_independent() {
+        let phase = r#"(list (build-phase "ops" (list "true") (list) (list "tool") (list "out") (list) (list) (list) (list) (list) (list (mkdir "tmp/tools") (copy-tree "tool" "tree" "tmp/source" "writable") (symlink "../source" "tmp/tools/src") (applet-symlinks "tool" "tmp/tools") (replace-one "tool" "tmp/source/Makefile" "/bin/pwd" "pwd"))))"#;
+        let first = evaluate(&module(phase)).unwrap();
+        unsafe { std::env::set_var("RUIX_TEST_IR_HOST", "changed") };
+        let second = evaluate(&module(phase)).unwrap();
+        unsafe { std::env::remove_var("RUIX_TEST_IR_HOST") };
+        let canonical = ruix_common::canonical_json(&first).unwrap();
+        assert_eq!(canonical, ruix_common::canonical_json(&second).unwrap());
+        let canonical = String::from_utf8(canonical).unwrap();
+        assert!(
+            canonical.find("\"op\":\"mkdir\"").unwrap()
+                < canonical.find("\"op\":\"copy-tree\"").unwrap()
+        );
+        for bad in [
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list) (list) (list (mkdir "../escape"))))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list) (list) (list (applet-symlinks "missing" "tools"))))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list) (list) (list (copy-tree "tool" "tree" "src" (current-time)))))"#,
+        ] {
+            assert!(evaluate(&module(bad)).is_err());
+        }
     }
 }

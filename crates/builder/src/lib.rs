@@ -1,5 +1,5 @@
 //! Execute a derivation with only its declared inputs in Linux namespaces.
-use ruix_common::{Derivation, Input, Output};
+use ruix_common::{BuildOperation, Derivation, Input, Output};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -114,6 +114,122 @@ pub enum Error {
     #[error("invalid sandbox input: {0}")]
     Invalid(String),
 }
+
+/// Apply declarative IR v4 staging operations to an isolated build tree.
+pub fn execute_operations(
+    operations: &[BuildOperation],
+    inputs: &BTreeMap<String, PathBuf>,
+    input_paths: &BTreeMap<String, String>,
+    build_tree: &Path,
+) -> Result<(), Error> {
+    use std::os::unix::fs::symlink;
+    for op in operations {
+        let destination = match op {
+            BuildOperation::Mkdir { path }
+            | BuildOperation::CopyTree { path, .. }
+            | BuildOperation::Symlink { path, .. }
+            | BuildOperation::AppletSymlinks { path, .. }
+            | BuildOperation::ReplaceOne { path, .. } => build_tree.join(path),
+        };
+        match op {
+            BuildOperation::Mkdir { .. } => std::fs::create_dir_all(destination)?,
+            BuildOperation::Symlink { target, .. } => {
+                if let Some(p) = destination.parent() {
+                    std::fs::create_dir_all(p)?;
+                }
+                symlink(target, destination)?;
+            }
+            BuildOperation::CopyTree {
+                input,
+                source,
+                path: _,
+                make_writable,
+            } => {
+                let root = inputs
+                    .get(input)
+                    .ok_or_else(|| Error::Invalid(format!("missing input {input}")))?;
+                let src = root.join(source);
+                if let Some(p) = destination.parent() {
+                    std::fs::create_dir_all(p)?;
+                }
+                copy_tree(&src, &destination)?;
+                if *make_writable {
+                    make_tree_writable(&destination)?;
+                }
+            }
+            BuildOperation::AppletSymlinks { input, .. } => {
+                let binary = inputs
+                    .get(input)
+                    .ok_or_else(|| Error::Invalid(format!("missing input {input}")))?;
+                std::fs::create_dir_all(&destination)?;
+                let output = Command::new(binary).env_clear().arg("--list").output()?;
+                if !output.status.success() {
+                    return Err(Error::Invalid("cannot list applets".into()));
+                }
+                let list =
+                    String::from_utf8(output.stdout).map_err(|e| Error::Invalid(e.to_string()))?;
+                for applet in list.lines() {
+                    if applet.is_empty() || applet.contains('/') || applet == "." || applet == ".."
+                    {
+                        return Err(Error::Invalid("invalid applet name".into()));
+                    }
+                    let target = input_paths
+                        .get(input)
+                        .ok_or_else(|| Error::Invalid(format!("missing input path {input}")))?;
+                    symlink(target, destination.join(applet))?;
+                }
+            }
+            BuildOperation::ReplaceOne {
+                path: _,
+                input,
+                token,
+                replacement,
+            } => {
+                let _ = inputs
+                    .get(input)
+                    .ok_or_else(|| Error::Invalid(format!("missing input {input}")))?;
+                let contents = std::fs::read_to_string(&destination)?;
+                if contents.matches(token).count() != 1 {
+                    return Err(Error::Invalid(
+                        "guarded replacement expected exactly one match".into(),
+                    ));
+                }
+                std::fs::write(destination, contents.replacen(token, replacement, 1))?;
+            }
+        }
+    }
+    Ok(())
+}
+fn copy_tree(src: &Path, dst: &Path) -> Result<(), Error> {
+    let meta = std::fs::symlink_metadata(src)?;
+    if meta.file_type().is_symlink() {
+        std::os::unix::fs::symlink(std::fs::read_link(src)?, dst)?;
+    } else if meta.is_dir() {
+        std::fs::create_dir_all(dst)?;
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            copy_tree(&entry.path(), &dst.join(entry.file_name()))?;
+        }
+    } else {
+        std::fs::copy(src, dst)?;
+    }
+    Ok(())
+}
+fn make_tree_writable(path: &Path) -> Result<(), Error> {
+    use std::os::unix::fs::PermissionsExt;
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_symlink() {
+        let mut perms = meta.permissions();
+        perms.set_mode(perms.mode() | 0o200);
+        std::fs::set_permissions(path, perms)?;
+    }
+    if meta.is_dir() {
+        for entry in std::fs::read_dir(path)? {
+            make_tree_writable(&entry?.path())?;
+        }
+    }
+    Ok(())
+}
 /// Encode arbitrary valid IR labels injectively as environment variable suffixes.
 pub fn label_env(prefix: &str, label: &str) -> String {
     format!(
@@ -156,6 +272,23 @@ pub fn run(
         Some(Input::Derivation { .. }) => format!("{input}/{}", derivation.builder.path),
         None => return Err(Error::Invalid("missing builder declaration".into())),
     };
+    let build_tree = tempfile::tempdir()?;
+    let mut operation_inputs = BTreeMap::new();
+    let mut operation_paths = BTreeMap::new();
+    for (label, logical) in labels {
+        if let Some(host) = inputs.get(logical) {
+            operation_inputs.insert(label.clone(), host.clone());
+            operation_paths.insert(label.clone(), logical.clone());
+        }
+    }
+    for phase in &derivation.phases {
+        execute_operations(
+            &phase.operations,
+            &operation_inputs,
+            &operation_paths,
+            build_tree.path(),
+        )?;
+    }
     // Resolve the builder's ELF closure against a virtual view containing only
     // declared inputs and runtime mounts. This fails before entering bwrap when
     // an interpreter or DT_NEEDED library is absent from the declaration.
@@ -224,9 +357,10 @@ pub fn run(
         ])
         .arg(scratch_store)
         .arg("/ruix/store")
+        .args(["--bind"])
+        .arg(build_tree.path())
+        .arg("/tmp")
         .args([
-            "--dir",
-            "/tmp",
             "--dir",
             "/dev",
             "--dev-bind",
@@ -324,6 +458,113 @@ mod tests {
     use super::*;
     use ruix_common::{BuilderRef, Output};
     use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    fn staging_operations_copy_writable_symlink_and_guarded_rewrite() {
+        use ruix_common::BuildOperation as Op;
+        let tmp = tempfile::tempdir().unwrap();
+        let input = tmp.path().join("input");
+        let build = tmp.path().join("build");
+        fs::create_dir_all(&input).unwrap();
+        fs::write(input.join("Makefile"), "x /bin/pwd y").unwrap();
+        let mut inputs = BTreeMap::new();
+        inputs.insert("src".into(), input.clone());
+        execute_operations(
+            &[
+                Op::Mkdir {
+                    path: "tools".into(),
+                },
+                Op::CopyTree {
+                    input: "src".into(),
+                    source: "Makefile".into(),
+                    path: "source/Makefile".into(),
+                    make_writable: true,
+                },
+                Op::ReplaceOne {
+                    input: "src".into(),
+                    path: "source/Makefile".into(),
+                    token: "/bin/pwd".into(),
+                    replacement: "pwd".into(),
+                },
+                Op::Symlink {
+                    target: "../source".into(),
+                    path: "tools/source".into(),
+                },
+            ],
+            &inputs,
+            &BTreeMap::from([("src".to_string(), "/ruix/store/source".to_string())]),
+            &build,
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(build.join("source/Makefile")).unwrap(),
+            "x pwd y"
+        );
+        assert!(
+            fs::symlink_metadata(build.join("tools/source"))
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+    }
+
+    #[test]
+    fn guarded_rewrite_fails_without_exactly_one_match() {
+        use ruix_common::BuildOperation::ReplaceOne;
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("src");
+        let build = tmp.path().join("build");
+        fs::create_dir_all(&source).unwrap();
+        fs::create_dir_all(&build).unwrap();
+        fs::write(build.join("Makefile"), "/bin/pwd /bin/pwd").unwrap();
+        let mut inputs = BTreeMap::new();
+        inputs.insert("src".into(), source);
+        let err = execute_operations(
+            &[ReplaceOne {
+                input: "src".into(),
+                path: "Makefile".into(),
+                token: "/bin/pwd".into(),
+                replacement: "pwd".into(),
+            }],
+            &inputs,
+            &BTreeMap::from([("src".to_string(), "/ruix/store/source".to_string())]),
+            &build,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("exactly one"));
+    }
+
+    #[test]
+    fn applet_enumeration_uses_only_the_declared_binary() {
+        use ruix_common::BuildOperation::AppletSymlinks;
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let binary = tmp.path().join("busybox");
+        let build = tmp.path().join("build");
+        fs::write(&binary, "#!/bin/sh\nprintf 'cp\\nchmod\\n'\n").unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut inputs = BTreeMap::new();
+        inputs.insert("busybox".into(), binary.clone());
+        let paths = BTreeMap::from([("busybox".into(), "/ruix/store/busybox".into())]);
+        execute_operations(
+            &[AppletSymlinks {
+                input: "busybox".into(),
+                path: "tools".into(),
+            }],
+            &inputs,
+            &paths,
+            &build,
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_link(build.join("tools/cp")).unwrap(),
+            PathBuf::from("/ruix/store/busybox")
+        );
+        assert_eq!(
+            fs::read_link(build.join("tools/chmod")).unwrap(),
+            PathBuf::from("/ruix/store/busybox")
+        );
+    }
 
     #[test]
     fn elf_audit_reads_interpreter_and_rejects_missing_runtime() {
