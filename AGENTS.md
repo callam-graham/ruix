@@ -24,8 +24,9 @@ fetch derivations use IR version 3; ordinary builds remain offline.
 
 Current phase: Phase 4 is in progress; Phases 0–3 are complete. Follow the phase
 gates and update the plan's progress record and this file as scope or commands change.
-Validate the scaffold with `cargo metadata --no-deps` and
-`cargo check --workspace`, and `RUIX_TEST_AMBIENT=secret cargo test --workspace`.
+Validate changes with separate invocations of `cargo check --workspace`,
+`RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
+`cargo fmt --all -- --check`.
 `ruix check-recipes` evaluates and validates package recipes without executing
 derivations. Use focused behavior and failure tests for subsequent implementation.
 Namespace demonstrations require a Linux host that permits the
@@ -34,3 +35,10 @@ The builder audits ELF interpreters and dynamic dependencies against declared
 inputs and runtime mounts; run `cargo test -p ruix-builder` for its pure ELF
 parsing and failure tests. Phase 3 isolated execution demonstrations also need
 `/usr/bin/bwrap` and must report when it is unavailable.
+
+Phase 4 currently has provisional version 1 `SystemManifest` and `ServiceSpec`
+contracts in `ruix-common`. The store records immutable generation manifests,
+provenance, retained listings, and per-generation GC-root symlinks; profile
+selection atomically switches a profile link, with a test-root
+`run/current-system` link resolving through it. This is not reachability GC or
+full activation; see the current Phase 4 progress entry in `plan.md`.

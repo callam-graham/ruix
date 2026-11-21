@@ -343,16 +343,12 @@ The phases below are planned work, not evidence of implemented features. Update
 this record after each gate with the demonstration commands/results and remaining
 limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 
-- **Current state:** Phase 3 is in progress. Buildroot and Rust seed inputs are
-  pinned; verified source import, restricted archive extraction, and declared
-  host-runtime mounts support offline musl C and Rust hello-world demonstrations.
-  A provisional profile runs a source-built shell, networking applet and uutils
-  echo from its recorded closure with a source-built musl loader; Linux userspace
-  headers and an x86-64 kernel configuration build offline; fixed-output
-  derivations can fetch over the network; OpenSSH builds with a pinned musl
-  OpenSSL seed. A kernel image, a live SSH connection, complete
-  execution closures, remaining recipes, and the final
-  profile gate remain.
+- **Current state:** Phase 4 is in progress; Phases 0–3 are complete. Phase 4
+  has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
+  generation creation/listing, provenance recording, GC-root recording, and
+  test-root atomic profile selection in the Rust store/activator. Composition,
+  PID 1, service control, cgroups, account/config activation, and reachability
+  GC remain. See the Phase 4 session entry below for evidence.
   The English Guix 1.5.0 HTML reference remains in `docs/reference/guix/`.
 - **Phase 3 continuation — 2026-11-21 (working tree):** No Phase 3 deliverable
   was completed in this run. `cargo check --workspace` passed with
@@ -780,3 +776,22 @@ Next phase:
   privsep deviations, recipe plans not yet executable without the retained
   helpers for kernel/OpenSSH staging, and no claim of arbitrary package
   reproducibility. Next phase: Phase 4.
+- **Phase 4 continuation — 2026-11-21 (provisional IR and generations):** Added
+  strict serde version 1 `SystemManifest`/`ServiceSpec` data contracts with
+  canonical JSON identity, deterministic ordered collections, service runtime
+  dependency references, and unknown-field rejection. Store generation creation
+  persists the canonical manifest and provenance, retains/lists generations,
+  and writes GC-root symlinks. Profile selection atomically replaces a profile
+  symlink; a test-root `run/current-system` symlink resolves through it. An
+  injected preparation failure leaves the old selection in place. Validation
+  passed separately: `CARGO_BUILD_JOBS=1 cargo check --workspace`,
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
+  `cargo fmt --all -- --check`. The workspace suite passed, including existing
+  Phase 3 tests and the new manifest/generation tests. No namespace behaviors
+  were attempted. This is a partial Phase 4 demonstration, not its completion
+  gate: no Steel composition, PID 1, cgroups, `/etc` or account activation,
+  reachability GC, or VM boot behavior is implemented. Selection test roots are
+  temporary directories; no real `/run` was touched. Generation objects are
+  retained and rooted, but deletion/pruning and full store-closure GC are
+  deferred. The Guix system-generation model is followed at the concept level;
+  the JSON IR and SQLite metadata/root layout are ruix-specific.

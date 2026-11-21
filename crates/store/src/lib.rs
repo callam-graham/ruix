@@ -1,6 +1,7 @@
 //! Local backing store and verified single-file seed imports.
 use fs2::FileExt;
 use ruix_common::Input;
+use ruix_common::SystemManifest;
 use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
 use std::{
@@ -71,6 +72,7 @@ impl Store {
         let db = Connection::open(root.join("metadata.sqlite"))?;
         db.execute_batch("PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS seeds (path TEXT PRIMARY KEY, sha256 TEXT NOT NULL, name TEXT NOT NULL);")?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS outputs (derivation TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, hash TEXT NOT NULL, refs TEXT NOT NULL, PRIMARY KEY(derivation,name));")?;
+        db.execute_batch("CREATE TABLE IF NOT EXISTS generations (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, provenance TEXT NOT NULL);")?;
         let store = Self {
             root,
             db,
@@ -180,6 +182,121 @@ impl Store {
         }
         Ok(path)
     }
+
+    /// Store a content-addressed system generation and root it against future GC.
+    pub fn create_generation(&mut self, manifest: &SystemManifest) -> Result<Generation> {
+        manifest.validate().map_err(Error::Contract)?;
+        let bytes = manifest.canonical_bytes().map_err(Error::Contract)?;
+        let id = manifest.id().map_err(Error::Contract)?;
+        let name = format!("{}-generation", manifest.name);
+        let path = format!("/ruix/store/{}-{name}", &id[..20]);
+        let backing = self.backing_path(&path)?;
+        if !backing.exists() {
+            fs::create_dir(&backing)?;
+            fs::write(backing.join("manifest.json"), &bytes)?;
+            File::open(backing.join("manifest.json"))?.sync_all()?;
+            File::open(&backing)?.sync_all()?;
+            File::open(backing.parent().unwrap())?.sync_all()?;
+        } else if fs::read(backing.join("manifest.json"))? != bytes {
+            return Err(Error::Build("generation identity collision".into()));
+        }
+        let provenance =
+            serde_json::to_string(&manifest.provenance).map_err(|e| Error::Build(e.to_string()))?;
+        let created_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|e| Error::Build(e.to_string()))?
+            .as_secs()
+            .to_string();
+        self.db.execute("INSERT OR IGNORE INTO generations(id,name,path,created_at,provenance) VALUES (?1,?2,?3,?4,?5)", params![id, name, path, created_at, provenance])?;
+        let roots = self.root.join("gc-roots");
+        fs::create_dir_all(&roots)?;
+        let root = roots.join(&id);
+        if !root.exists() {
+            create_symlink(&backing, &root)?;
+            File::open(&roots)?.sync_all()?;
+        }
+        Ok(Generation { id, name, path })
+    }
+
+    pub fn generations(&self) -> Result<Vec<Generation>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT id,name,path FROM generations ORDER BY id")?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Generation {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                path: r.get(2)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Error::Database)
+    }
+
+    /// Atomically replace profile symlink; /run/current-system resolves through
+    /// the stable profile link. A preparation error leaves the selected profile intact.
+    pub fn select_generation(
+        &self,
+        generation_id: &str,
+        test_root: impl AsRef<Path>,
+    ) -> Result<()> {
+        self.select_generation_with(generation_id, test_root, || Ok(()))
+    }
+
+    pub fn select_generation_with<F>(
+        &self,
+        generation_id: &str,
+        test_root: impl AsRef<Path>,
+        prepare: F,
+    ) -> Result<()>
+    where
+        F: FnOnce() -> Result<()>,
+    {
+        let generation = self
+            .generations()?
+            .into_iter()
+            .find(|g| g.id == generation_id)
+            .ok_or_else(|| Error::Build("unknown generation".into()))?;
+        let object = self.backing_path(&generation.path)?;
+        if !object.is_dir() {
+            return Err(Error::Build("generation object is missing".into()));
+        }
+        prepare()?;
+        let root = test_root.as_ref();
+        fs::create_dir_all(root.join("run"))?;
+        let profile = root.join("profile");
+        let run_link = root.join("run/current-system");
+        replace_symlink(&object, &profile)?;
+        if !run_link.exists() {
+            create_symlink(Path::new("../profile"), &run_link)?;
+        }
+        File::open(root)?.sync_all()?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Generation {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+}
+
+fn create_symlink(target: &Path, link: &Path) -> Result<()> {
+    std::os::unix::fs::symlink(target, link)?;
+    Ok(())
+}
+fn replace_symlink(target: &Path, link: &Path) -> Result<()> {
+    let parent = link
+        .parent()
+        .ok_or_else(|| Error::Build("profile has no parent".into()))?;
+    fs::create_dir_all(parent)?;
+    let tmp = parent.join(format!(".profile-{}", std::process::id()));
+    let _ = fs::remove_file(&tmp);
+    create_symlink(target, &tmp)?;
+    fs::rename(&tmp, link)?;
+    File::open(parent)?.sync_all()?;
+    Ok(())
 }
 fn validate_seed_fields(expected: &str, name: &str) -> Result<()> {
     if expected.len() != 64
@@ -219,6 +336,20 @@ fn hash_file(path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ruix_common::{AccountSpec, ServiceSpec};
+    use std::collections::{BTreeMap, BTreeSet};
+    fn manifest(label: &str) -> SystemManifest {
+        SystemManifest {
+            ir_version: 1,
+            name: "test-system".into(),
+            packages: BTreeSet::from([label.into()]),
+            accounts: BTreeMap::<String, AccountSpec>::new(),
+            static_files: BTreeMap::new(),
+            activation: vec![],
+            services: BTreeMap::<String, ServiceSpec>::new(),
+            provenance: BTreeMap::from([("revision".into(), label.into())]),
+        }
+    }
     #[test]
     fn seed_import_verifies_and_reuses_bytes() {
         let t = tempfile::tempdir().unwrap();
@@ -250,5 +381,41 @@ mod tests {
             0o555
         );
         assert!(store.backing_path("/ruix/store/../escape").is_err());
+    }
+    #[test]
+    fn generations_are_retained_rooted_and_selected_atomically() {
+        let t = tempfile::tempdir().unwrap();
+        let mut store = Store::open(t.path().join("backing")).unwrap();
+        let first = store.create_generation(&manifest("pkg-a")).unwrap();
+        let second = store.create_generation(&manifest("pkg-b")).unwrap();
+        assert_eq!(store.generations().unwrap().len(), 2);
+        assert!(
+            t.path()
+                .join("backing/gc-roots")
+                .join(&first.id)
+                .is_symlink()
+        );
+        let test_root = t.path().join("system");
+        store.select_generation(&first.id, &test_root).unwrap();
+        assert!(fs::read_link(test_root.join("run/current-system")).is_ok());
+        let selected = fs::canonicalize(test_root.join("profile")).unwrap();
+        assert_eq!(selected, store.backing_path(&first.path).unwrap());
+        assert!(
+            store
+                .select_generation_with(&second.id, &test_root, || Err(Error::Build(
+                    "injected activation failure".into()
+                )))
+                .is_err()
+        );
+        assert_eq!(
+            fs::canonicalize(test_root.join("profile")).unwrap(),
+            selected
+        );
+        store.select_generation(&second.id, &test_root).unwrap();
+        assert_eq!(
+            fs::canonicalize(test_root.join("run/current-system")).unwrap(),
+            store.backing_path(&second.path).unwrap()
+        );
+        assert_eq!(store.generations().unwrap().len(), 2);
     }
 }

@@ -189,6 +189,126 @@ pub struct OutputRef {
     pub output: String,
 }
 
+/// Provisional Phase 4 system description. Collections whose order has no
+/// semantic meaning use BTreeMap/BTreeSet for canonical, reproducible encoding.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SystemManifest {
+    pub ir_version: u32,
+    pub name: String,
+    pub packages: BTreeSet<String>,
+    pub accounts: BTreeMap<String, AccountSpec>,
+    pub static_files: BTreeMap<String, String>,
+    pub activation: Vec<ActivationAction>,
+    pub services: BTreeMap<String, ServiceSpec>,
+    pub provenance: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AccountSpec {
+    pub uid: u32,
+    pub gid: u32,
+    pub home: String,
+    pub shell: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum ActivationAction {
+    CreateDirectory { path: String, mode: u32 },
+    Link { source: String, target: String },
+}
+
+/// Lowered runtime service. Its `requires` graph is separate from service
+/// composition, which produces the manifest containing this map.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ServiceSpec {
+    pub command: Vec<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "unique_map"
+    )]
+    pub environment: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub requires: BTreeSet<String>,
+    pub user: String,
+    pub group: String,
+    pub restart_limit: u32,
+}
+
+impl SystemManifest {
+    pub fn validate(&self) -> Result<()> {
+        if self.ir_version != 1 {
+            return Err(Error("unsupported system manifest IR version".into()));
+        }
+        if !name(&self.name) {
+            return Err(Error("invalid system name".into()));
+        }
+        for (id, service) in &self.services {
+            if !name(id)
+                || service.command.is_empty()
+                || service
+                    .command
+                    .iter()
+                    .any(|x| x.is_empty() || x.contains('\0'))
+                || !name(&service.user)
+                || !name(&service.group)
+            {
+                return Err(Error(format!("invalid service {id}")));
+            }
+            if service
+                .requires
+                .iter()
+                .any(|dep| !self.services.contains_key(dep))
+            {
+                return Err(Error(format!("service {id} has missing dependency")));
+            }
+            if service
+                .environment
+                .iter()
+                .any(|(k, v)| !env_name(k) || v.contains('\0'))
+            {
+                return Err(Error(format!("invalid environment in service {id}")));
+            }
+        }
+        for (path, _) in &self.static_files {
+            if !absolute_safe_path(path) {
+                return Err(Error(format!("invalid static file path {path}")));
+            }
+        }
+        for (path, account) in &self.accounts {
+            if !name(path)
+                || !absolute_safe_path(&account.home)
+                || !absolute_safe_path(&account.shell)
+            {
+                return Err(Error(format!("invalid account {path}")));
+            }
+        }
+        Ok(())
+    }
+    pub fn canonical_bytes(&self) -> Result<Vec<u8>> {
+        self.validate()?;
+        canonical_json(self)
+    }
+    pub fn id(&self) -> Result<String> {
+        Ok(sha256(
+            &[
+                b"ruix-system-manifest-v1\n".as_slice(),
+                &self.canonical_bytes()?,
+            ]
+            .concat(),
+        ))
+    }
+}
+fn absolute_safe_path(s: &str) -> bool {
+    s.starts_with('/')
+        && !s.contains('\0')
+        && s.split('/').skip(1).all(|p| !matches!(p, ".." | "."))
+}
+
 fn unique_map<'de, D, V>(deserializer: D) -> std::result::Result<BTreeMap<String, V>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -768,6 +888,40 @@ mod tests {
             mounts: BTreeMap::new(),
             phases: vec![],
         }
+    }
+    fn sample_manifest() -> SystemManifest {
+        SystemManifest {
+            ir_version: 1,
+            name: "test-system".into(),
+            packages: BTreeSet::from(["/ruix/store/pkg".into()]),
+            accounts: BTreeMap::new(),
+            static_files: BTreeMap::new(),
+            activation: vec![],
+            services: BTreeMap::from([(
+                "daemon".into(),
+                ServiceSpec {
+                    command: vec!["/bin/daemon".into()],
+                    environment: BTreeMap::new(),
+                    requires: BTreeSet::new(),
+                    user: "root".into(),
+                    group: "root".into(),
+                    restart_limit: 3,
+                },
+            )]),
+            provenance: BTreeMap::from([("source".into(), "rev-a".into())]),
+        }
+    }
+    #[test]
+    fn system_manifest_canonical_round_trip_and_unknown_fields() {
+        let m = sample_manifest();
+        let bytes = m.canonical_bytes().unwrap();
+        let parsed: SystemManifest = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(parsed, m);
+        assert_eq!(parsed.canonical_bytes().unwrap(), bytes);
+        assert_eq!(parsed.id().unwrap(), m.id().unwrap());
+        let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        value["services"]["daemon"]["mystery"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<SystemManifest>(value).is_err());
     }
     #[test]
     fn identity_and_paths_are_stable_and_input_addressed() {

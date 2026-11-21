@@ -1432,6 +1432,10 @@ dependencies = [
 [[package]]
 name = "ruix-activator"
 version = "0.1.0"
+dependencies = [
+ "ruix-common",
+ "ruix-store",
+]
 
 [[package]]
 name = "ruix-builder"
