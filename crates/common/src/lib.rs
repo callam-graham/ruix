@@ -37,6 +37,18 @@ pub struct Derivation {
         deserialize_with = "unique_map"
     )]
     pub mounts: BTreeMap<String, RuntimeMount>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phases: Vec<BuildPhase>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BuildPhase {
+    pub name: String,
+    pub argv: Vec<String>,
+    #[serde(deserialize_with = "unique_map")]
+    pub env: BTreeMap<String, String>,
+    pub inputs: Vec<String>,
+    pub outputs: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -196,7 +208,9 @@ fn safe_path(s: &str) -> bool {
 }
 impl Derivation {
     pub fn id(&self) -> Result<String> {
-        let domain = if self.network {
+        let domain = if !self.phases.is_empty() {
+            "ruix-derivation-v4\n"
+        } else if self.network {
             "ruix-derivation-v3\n"
         } else if self.mounts.is_empty() {
             "ruix-derivation-v1\n"
@@ -268,6 +282,41 @@ impl Derivation {
         if self.outputs.is_empty() {
             return Err(Error("derivation has no outputs".into()));
         }
+        if !self.phases.is_empty() {
+            for phase in &self.phases {
+                if !name(&phase.name)
+                    || phase.argv.is_empty()
+                    || phase.argv.iter().any(|s| s.contains('\0'))
+                {
+                    return Err(Error(format!("invalid build phase {}", phase.name)));
+                }
+                for label in &phase.inputs {
+                    if !self.inputs.contains_key(label) {
+                        return Err(Error(format!(
+                            "phase {} references unknown input {label}",
+                            phase.name
+                        )));
+                    }
+                }
+                for label in &phase.outputs {
+                    if !self.outputs.contains_key(label) {
+                        return Err(Error(format!(
+                            "phase {} references unknown output {label}",
+                            phase.name
+                        )));
+                    }
+                }
+                for (k, v) in &phase.env {
+                    if !env_name(k)
+                        || k.starts_with("RUIX_")
+                        || k == "SOURCE_DATE_EPOCH"
+                        || v.contains('\0')
+                    {
+                        return Err(Error(format!("invalid phase environment variable {k}")));
+                    }
+                }
+            }
+        }
         for (k, v) in &self.env {
             if !env_name(k)
                 || k.starts_with("RUIX_")
@@ -313,7 +362,11 @@ impl Input {
 }
 impl BuildPlan {
     pub fn validate(&self) -> Result<()> {
-        if self.ir_version != 1 && self.ir_version != 2 && self.ir_version != 3 {
+        if self.ir_version != 1
+            && self.ir_version != 2
+            && self.ir_version != 3
+            && self.ir_version != 4
+        {
             return Err(Error("unsupported IR version".into()));
         }
         let mut all = BTreeMap::new();
@@ -324,6 +377,9 @@ impl BuildPlan {
             }
             if self.ir_version == 1 && !d.mounts.is_empty() {
                 return Err(Error("runtime mounts require IR version 2".into()));
+            }
+            if self.ir_version < 4 && !d.phases.is_empty() {
+                return Err(Error("build phases require IR version 4".into()));
             }
             d.validate()
                 .map_err(|e| Error(format!("{}: {e}", d.name)))?;
@@ -407,6 +463,7 @@ mod tests {
             )]),
             outputs: BTreeMap::from([("out".into(), Output::Ordinary)]),
             mounts: BTreeMap::new(),
+            phases: vec![],
         }
     }
     #[test]
@@ -449,7 +506,7 @@ mod tests {
         assert!(p.validate().is_err());
         let mut p = plan;
         p.ir_version = 4;
-        assert!(p.validate().is_err());
+        assert!(p.validate().is_ok());
     }
     #[test]
     fn canonical_order_uses_utf16() {

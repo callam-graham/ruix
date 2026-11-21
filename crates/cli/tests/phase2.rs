@@ -155,3 +155,34 @@ fn invalid_graphs_and_host_access_fail_before_store_initialization() {
         assert!(!store.exists());
     }
 }
+
+#[test]
+fn phase_list_recipe_evaluates_to_ir_v4() {
+    let temp = tempfile::tempdir().unwrap();
+    let module = temp.path().join("phases.scm");
+    fs::write(&module, format!(r#"(module (origin "tool" "{}")
+      (package "p" "x86_64-unknown-linux-gnu"
+        (phase-derivation "tool" "self" (list (seed-input "tool" "tool"))
+          (list (ordinary-output "out"))
+          (list (build-phase "configure" (list "./configure") (list) (list "tool") (list "out"))
+                (build-phase "compile" (list "make") (list (environment "JOBS" "1")) (list "tool") (list "out")))))
+      (root "p" "out"))"#, "a".repeat(64))).unwrap();
+    let output = ok(run(&["eval", path(&module)]));
+    let altered = ok(Command::new(env!("CARGO_BIN_EXE_ruix"))
+        .args(["eval", path(&module)])
+        .env("HOME", temp.path().join("other-home"))
+        .env("RUIX_TEST_AMBIENT", "different")
+        .output()
+        .unwrap());
+    assert_eq!(output.stdout, altered.stdout);
+    let plan: ruix_common::BuildPlan = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(plan.ir_version, 4);
+    assert_eq!(
+        plan.derivations[0]
+            .phases
+            .iter()
+            .map(|p| p.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["configure", "compile"]
+    );
+}

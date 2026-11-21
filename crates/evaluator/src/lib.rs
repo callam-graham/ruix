@@ -1,5 +1,7 @@
 //! Evaluate a deliberately restricted Steel declaration language into BuildPlan v1.
-use ruix_common::{BuildPlan, BuilderRef, Derivation, Input, Output, OutputRef, RuntimeMount};
+use ruix_common::{
+    BuildPhase, BuildPlan, BuilderRef, Derivation, Input, Output, OutputRef, RuntimeMount,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -36,6 +38,8 @@ const ALLOWED: &[&str] = &[
     "unpack-source",
     "assemble-rust-sysroot",
     "list",
+    "build-phase",
+    "phase-derivation",
 ];
 
 // Steel's general sandbox includes time and other stateful primitives. Accept
@@ -139,6 +143,7 @@ impl Context<'_> {
         let r = match kind {
             "derivation" => record(recipe, kind, 7),
             "derivation-v2" | "derivation-v3" => record(recipe, kind, 8),
+            "derivation-v4" => record(recipe, kind, 9),
             _ => Err(Error(format!("unknown derivation kind {kind}"))),
         }
         .map_err(|e| Error(format!("package {name}: {e}")))?;
@@ -227,7 +232,7 @@ impl Context<'_> {
             .map(|v| string(v).map(str::to_owned))
             .collect::<Result<Vec<_>>>()?;
         let mut mounts = BTreeMap::new();
-        if kind == "derivation-v2" || kind == "derivation-v3" {
+        if kind == "derivation-v2" || kind == "derivation-v3" || kind == "derivation-v4" {
             for mount in list(&r[7])? {
                 let x = record(mount, "runtime-mount", 4)?;
                 insert(
@@ -239,6 +244,43 @@ impl Context<'_> {
                     },
                     "runtime mount",
                 )?;
+            }
+        }
+        let mut phases = Vec::new();
+        if kind == "derivation-v4" {
+            for v in list(&r[8])? {
+                let x = record(v, "build-phase", 6)?;
+                let mut phase_env = BTreeMap::new();
+                for v in list(&x[3])? {
+                    let e = record(v, "environment", 3)?;
+                    insert(
+                        &mut phase_env,
+                        string(&e[1])?,
+                        string(&e[2])?.to_owned(),
+                        "phase environment variable",
+                    )?;
+                }
+                phases.push(BuildPhase {
+                    name: string(&x[1])?.into(),
+                    argv: list(&x[2])?
+                        .iter()
+                        .map(|v| string(v).map(str::to_owned))
+                        .collect::<Result<_>>()?,
+                    env: phase_env,
+                    inputs: list(&x[4])?
+                        .iter()
+                        .map(|v| string(v).map(str::to_owned))
+                        .collect::<Result<_>>()?,
+                    outputs: list(&x[5])?
+                        .iter()
+                        .map(|v| string(v).map(str::to_owned))
+                        .collect::<Result<_>>()?,
+                });
+            }
+            if phases.is_empty() {
+                return Err(Error(format!(
+                    "package {name}: phase list must not be empty"
+                )));
             }
         }
         let d = Derivation {
@@ -254,6 +296,7 @@ impl Context<'_> {
             inputs,
             outputs,
             mounts,
+            phases,
         };
         self.active.remove(name);
         self.built.insert(name.into(), d.clone());
@@ -365,7 +408,9 @@ pub fn evaluate(source: &str) -> Result<BuildPlan> {
     let mut derivations: Vec<_> = ctx.built.into_values().collect();
     derivations.sort_by_key(|d| d.id().expect("serializable derivation"));
     references.sort();
-    let version = if derivations.iter().any(|d| d.network) {
+    let version = if derivations.iter().any(|d| !d.phases.is_empty()) {
+        4
+    } else if derivations.iter().any(|d| d.network) {
         3
     } else if derivations.iter().any(|d| !d.mounts.is_empty()) {
         2
@@ -413,5 +458,50 @@ mod network_tests {
                 (list (ordinary-output "out")) (list))) (root "download" "out"))"#
         );
         assert!(evaluate(&invalid).is_err());
+    }
+}
+
+#[cfg(test)]
+mod phase_tests {
+    use super::*;
+    fn module(phases: &str) -> String {
+        format!(
+            r#"(module (origin "tool" "{}") (package "p" "x86_64-linux" (phase-derivation "tool" "self" (list (seed-input "tool" "tool")) (list (ordinary-output "out")) {phases})) (root "p" "out"))"#,
+            "a".repeat(64)
+        )
+    }
+    #[test]
+    fn phase_order_and_environment_independent_canonical_output() {
+        let source = module(
+            r#"(list (build-phase "first" (list "one") (list) (list "tool") (list "out")) (build-phase "second" (list "two") (list) (list "tool") (list "out")))"#,
+        );
+        let a = ruix_common::canonical_json(&evaluate(&source).unwrap()).unwrap();
+        let b = ruix_common::canonical_json(&evaluate(&source).unwrap()).unwrap();
+        assert_eq!(a, b);
+        let s = String::from_utf8(a).unwrap();
+        assert!(s.find("first").unwrap() < s.find("second").unwrap());
+        assert!(s.contains("\"ir_version\":4"));
+    }
+    #[test]
+    fn rejects_empty_unknown_labels_and_stateful_phase_forms() {
+        for (phases, expected) in [
+            ("(list)", "phase list must not be empty"),
+            (
+                r#"(list (build-phase "x" (list "x") (list) (list "missing") (list "out")))"#,
+                "unknown input",
+            ),
+            (
+                r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "missing")))"#,
+                "unknown output",
+            ),
+        ] {
+            assert!(
+                evaluate(&module(phases))
+                    .unwrap_err()
+                    .to_string()
+                    .contains(expected)
+            );
+        }
+        assert!(evaluate(&module(r#"(list (build-phase "x" (list (current-time)) (list) (list "tool") (list "out")))"#)).is_err());
     }
 }

@@ -521,3 +521,22 @@ Next phase:
   invalid_graphs_and_host_access_fail_before_store_initialization` passed;
   `cargo fmt --all -- --check` passed. No package migration or final profile
   gate was started.
+
+- **Phase 3 continuation — 2026-11-21 (ordered build phases):** Implemented
+  `phase-derivation` and literal `build-phase` records, lowering declared
+  command sequences, environment, input labels, and output labels to IR v4.
+  Ordered phases are part of canonical serialization and derivation identity;
+  v1–v3 derivations omit the empty phases field. Added phase-list CLI `eval`
+  coverage and `docs/phase3-language.md`. No package recipes were migrated and
+  execution remains the existing builder invocation. Validation:
+  `CARGO_BUILD_JOBS=1 cargo check --workspace` passed;
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-evaluator -p ruix-common` passed
+  (3 evaluator, 5 common tests);
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test phase2
+  invalid_graphs_and_host_access_fail_before_store_initialization` passed;
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test phase2
+  phase_list_recipe_evaluates_to_ir_v4` passed; `cargo fmt --all -- --check`
+  passed. The bwrap-dependent `steel_cli_builds_and_checks_the_graph` test
+  was excluded because `/usr/bin/bwrap` is unavailable. Phase-list execution,
+  path interpolation, structured configure options, and file selection remain
+  follow-up work.

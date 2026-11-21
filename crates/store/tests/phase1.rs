@@ -56,6 +56,7 @@ fn drv(seed: &Input, name: &str, args: &[&str], dep: Option<&Derivation>) -> Der
         inputs,
         outputs: BTreeMap::from([("out".into(), Output::Ordinary)]),
         mounts: BTreeMap::new(),
+        phases: vec![],
     }
 }
 fn plan(ds: &[Derivation], root: &Derivation) -> BuildPlan {

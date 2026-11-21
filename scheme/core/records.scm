@@ -62,6 +62,13 @@
   (list "derivation-v3" (string-field "builder" builder) (string-field "builder path" path)
         (list-field "arguments" args) (list-field "environment" env)
         (list-field "inputs" inputs) (list-field "outputs" outputs) (list-field "mounts" mounts)))
+(define (build-phase name argv env inputs outputs)
+  (list "build-phase" (string-field "phase name" name) (list-field "phase argv" argv)
+        (list-field "phase environment" env) (list-field "phase inputs" inputs) (list-field "phase outputs" outputs)))
+(define (phase-derivation builder path inputs outputs phases)
+  (list "derivation-v4" (string-field "builder" builder) (string-field "builder path" path)
+        (list) (list) (list-field "inputs" inputs) (list-field "outputs" outputs) (list)
+        (list-field "phases" phases)))
 ;; Fetch one verified file with explicitly declared DNS configuration.
 (define (fetch-source name system fetcher resolver url hash)
   (package name system

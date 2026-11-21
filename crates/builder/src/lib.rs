@@ -377,6 +377,7 @@ mod tests {
                     path: "escape".into(),
                 },
             )]),
+            phases: vec![],
         };
         let inputs = BTreeMap::from([(logical.clone(), tree)]);
         let labels = BTreeMap::from([("tree".into(), logical)]);

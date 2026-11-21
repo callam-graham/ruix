@@ -11,7 +11,8 @@ The supported module language consists solely of string literals and calls to
 `module`, `origin`, `package`, `derivation`, `seed-input`, `package-input`,
 `environment`, `ordinary-output`, `fixed-output`, `root`, `text-file`,
 `copy-file`, `unpack-source`, `assemble-rust-sysroot`,
-`derivation-with-mounts`, `runtime-mount`, `network-derivation`, `fetch-source`, and `list`. Bare identifiers, imports, macros, mutation, arbitrary
+`derivation-with-mounts`, `runtime-mount`, `network-derivation`, `fetch-source`,
+`phase-derivation`, `build-phase`, and `list`. Bare identifiers, imports, macros, mutation, arbitrary
 functions, and other Scheme forms are rejected before Steel evaluates the file.
 This deliberately narrow language prevents definitions from observing the
 clock, environment, filesystem, network, or random state; Steel's own sandbox

@@ -281,6 +281,7 @@ fn network_derivations_require_and_verify_a_single_fixed_output() {
             },
         )]),
         mounts: BTreeMap::new(),
+        phases: vec![],
     };
     let make_plan = |d: &Derivation| BuildPlan {
         ir_version: 3,
