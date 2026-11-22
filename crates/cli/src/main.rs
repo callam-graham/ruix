@@ -34,32 +34,48 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
 
 fn assemble_image(
     store: &ruix_store::Store,
-    generation: &str,
+    generation_ids: &[String],
     kernel: &Path,
     busybox: &Path,
     init: &Path,
+    ssh_shim: Option<&Path>,
     output: &Path,
     size_mib: u64,
 ) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
-    let generation = store
+    if generation_ids.is_empty() {
+        return Err("at least one generation is required".into());
+    }
+    let retained = store
         .generations()
-        .map_err(|e| format!("assemble[1] {e}"))?
-        .into_iter()
-        .find(|g| g.id == generation || g.path == generation)
-        .ok_or("generation not retained")?;
-    let backing = store
-        .backing_path(&generation.path)
-        .map_err(|e| format!("assemble[2] {e}"))?;
-    let manifest =
-        fs::read(backing.join("manifest.json")).map_err(|e| format!("assemble[3] {e}"))?;
-    let refs: Vec<String> = serde_json::from_slice(
-        &fs::read(backing.join("references.json")).map_err(|e| format!("assemble[4] {e}"))?,
-    )
-    .map_err(|e| format!("assemble[5] {e}"))?;
+        .map_err(|e| format!("assemble[1] {e}"))?;
+    let mut selected = Vec::new();
+    for id in generation_ids {
+        let generation = retained
+            .iter()
+            .find(|g| g.id == *id || g.path == *id)
+            .ok_or_else(|| format!("generation not retained: {id}"))?;
+        let backing = store
+            .backing_path(&generation.path)
+            .map_err(|e| format!("assemble[2] {e}"))?;
+        let manifest =
+            fs::read(backing.join("manifest.json")).map_err(|e| format!("assemble[3] {e}"))?;
+        let refs: Vec<String> = serde_json::from_slice(
+            &fs::read(backing.join("references.json")).map_err(|e| format!("assemble[4] {e}"))?,
+        )
+        .map_err(|e| format!("assemble[5] {e}"))?;
+        selected.push((generation.id.clone(), manifest, refs));
+    }
+    let mut closure_refs = Vec::new();
+    for (_, _, refs) in &selected {
+        closure_refs.extend(refs.iter().cloned());
+    }
+    closure_refs.sort();
+    closure_refs.dedup();
     let closure = store
-        .closure(&refs)
+        .closure(&closure_refs)
         .map_err(|e| format!("assemble[6] {e}"))?;
+    let manifest = &selected[0].1;
     let scratch = tempfile::tempdir().map_err(|e| format!("assemble[7] {e}"))?;
     let root = scratch.path().join("root");
     fs::create_dir_all(&root).map_err(|e| format!("assemble[8] {e}"))?;
@@ -85,11 +101,21 @@ fn assemble_image(
             })?;
         }
     }
-    fs::create_dir_all(root.join("etc/ruix")).map_err(|e| format!("assemble[11] {e}"))?;
+    for dir in ["etc/ruix", "dev", "proc", "sys", "run", "var/empty"] {
+        fs::create_dir_all(root.join(dir))
+            .map_err(|e| format!("assemble[11] create {dir}: {e}"))?;
+    }
     let system: ruix_common::SystemManifest =
         serde_json::from_slice(&manifest).map_err(|e| format!("assemble[12] {e}"))?;
     fs::write(root.join("etc/ruix/system.json"), &manifest)
         .map_err(|e| format!("assemble[13] {e}"))?;
+    for (id, data, _) in &selected {
+        fs::write(
+            root.join("etc/ruix").join(format!("generation-{id}.json")),
+            data,
+        )
+        .map_err(|e| format!("write generation manifest: {e}"))?;
+    }
     let passwd = system
         .accounts
         .iter()
@@ -156,10 +182,27 @@ fn assemble_image(
             }
         }
     }
+    if let Some(shim) = ssh_shim {
+        let profile = system
+            .packages
+            .iter()
+            .next()
+            .ok_or("SSH shim requires a profile package in the generation")?;
+        let profile = profile.strip_prefix("/ruix/store/").unwrap_or(profile);
+        let shim_target = root
+            .join("ruix/store")
+            .join(profile)
+            .join("lib/setgroups-shim.so");
+        fs::copy(shim, &shim_target)
+            .map_err(|e| format!("copy ssh shim {}: {e}", shim.display()))?;
+    }
     fs::create_dir_all(root.join("boot")).map_err(|e| format!("assemble[21] {e}"))?;
     fs::copy(kernel, root.join("boot/vmlinuz"))
         .map_err(|e| format!("copy kernel {}: {e}", kernel.display()))?;
-    let conf = "DEFAULT ruix\nPROMPT 0\nTIMEOUT 10\nLABEL ruix\n  LINUX /vmlinuz\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL=RUIXROOT rw\n";
+    let mut conf = format!("DEFAULT {}\nPROMPT 0\nTIMEOUT 10\n", selected[0].0);
+    for (id, _, _) in &selected {
+        conf.push_str(&format!("LABEL {id}\n  LINUX /vmlinuz\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL=RUIXROOT rw ruix_generation={id}\n"));
+    }
 
     let initrd = scratch.path().join("initrd");
     fs::create_dir_all(initrd.join("bin")).map_err(|e| format!("assemble[22] {e}"))?;
@@ -211,7 +254,7 @@ fn assemble_image(
         fs::copy(&loader_target, initrd.join("lib").join(loader_name))
             .map_err(|e| format!("copy initramfs loader {}: {e}", loader_target.display()))?;
     }
-    let script = b"#!/bin/busybox sh\n/bin/busybox --install -s /bin\nmount -t proc proc /proc\nmount -t sysfs sysfs /sys\nmount -t devtmpfs devtmpfs /dev || true\n/bin/busybox mdev -s || true\n/bin/busybox ip link set lo up 2>/dev/null || true\nwhile :; do\n  for disk in /dev/sd* /dev/vd* /dev/hd*; do\n    [ -b \"$disk\" ] || continue\n    mount -t ext4 -o rw \"$disk\" /newroot 2>/dev/null || continue\n    if [ -f /newroot/etc/ruix/system.json ]; then\n      echo 'initramfs: manifest discovered' >/dev/console\n      exec /bin/busybox switch_root /newroot /sbin/ruix-init /etc/ruix/system.json\n    fi\n    umount /newroot\n  done\n  /bin/busybox sleep 1\ndone\n";
+    let script = b"#!/bin/busybox sh\n/bin/busybox --install -s /bin\nmount -t proc proc /proc\nmount -t sysfs sysfs /sys\nmount -t devtmpfs devtmpfs /dev || true\n/bin/busybox mdev -s || true\n/bin/busybox ip link set lo up 2>/dev/null || true\nwhile :; do\n  for disk in /dev/sd* /dev/vd* /dev/hd*; do\n    [ -b \"$disk\" ] || continue\n    mount -t ext4 -o rw \"$disk\" /newroot 2>/dev/null || continue\n    if [ -f /newroot/etc/ruix/system.json ]; then\n      echo 'initramfs: manifest discovered' >/dev/console\n      /bin/busybox mount -t proc proc /newroot/proc || true\n      /bin/busybox mount -t sysfs sysfs /newroot/sys || true\n      /bin/busybox mount -t devtmpfs devtmpfs /newroot/dev || true\n      /bin/busybox ip link set eth0 up || true\n      /bin/busybox ip addr add 10.0.2.15/24 dev eth0 || true\n      /bin/busybox ip route add default via 10.0.2.2 || true\n      generation=$(/bin/busybox sed -n 's/.*ruix_generation=\\([^ ]*\\).*/\\1/p' /proc/cmdline)\n      manifest=/etc/ruix/system.json\n      [ -z \"$generation\" ] || manifest=/etc/ruix/generation-$generation.json\n      exec /bin/busybox switch_root /newroot /sbin/ruix-init $manifest\n    fi\n    umount /newroot\n  done\n  /bin/busybox sleep 1\ndone\n";
     fs::write(initrd.join("init"), script).map_err(|e| format!("assemble[33] {e}"))?;
     fs::set_permissions(initrd.join("init"), fs::Permissions::from_mode(0o755))
         .map_err(|e| format!("assemble[34] {e}"))?;
@@ -405,6 +448,66 @@ fn run() -> Result<(), String> {
     let (cmd, rest) = args.split_first().ok_or_else(|| usage().to_owned())?;
     match cmd.as_str() {
         "image" => {
+            if rest.first().is_some_and(|arg| arg == "select") {
+                if rest.len() != 3 {
+                    return Err("usage: ruix image select <disk.img> <generation-label>".into());
+                }
+                let image = Path::new(&rest[1]);
+                let label = &rest[2];
+                if !label
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                {
+                    return Err("invalid Syslinux generation label".into());
+                }
+                let tmp = tempfile::tempdir().map_err(|e| format!("image select: {e}"))?;
+                let cfg = tmp.path().join("syslinux.cfg");
+                let status = std::process::Command::new("mcopy")
+                    .args(["-i"])
+                    .arg(image)
+                    .arg("::syslinux.cfg")
+                    .arg(&cfg)
+                    .status()
+                    .map_err(|e| format!("mcopy: {e}"))?;
+                if !status.success() {
+                    return Err("cannot read syslinux.cfg from image".into());
+                }
+                let contents =
+                    fs::read_to_string(&cfg).map_err(|e| format!("read syslinux.cfg: {e}"))?;
+                if !contents
+                    .lines()
+                    .any(|line| line == format!("LABEL {label}"))
+                {
+                    return Err(format!("generation label not present: {label}"));
+                }
+                let updated = contents
+                    .lines()
+                    .map(|line| {
+                        if line.starts_with("DEFAULT ") {
+                            format!("DEFAULT {label}")
+                        } else {
+                            line.to_owned()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    + "\n";
+                fs::write(&cfg, updated).map_err(|e| format!("write syslinux.cfg: {e}"))?;
+                let status = std::process::Command::new("mcopy")
+                    .args(["-o", "-i"])
+                    .arg(image)
+                    .arg(&cfg)
+                    .arg("::syslinux.cfg")
+                    .status()
+                    .map_err(|e| format!("mcopy: {e}"))?;
+                if !status.success() {
+                    return Err("cannot update syslinux.cfg in image".into());
+                }
+                fs::write(image.with_extension("next_boot"), format!("{label}\n"))
+                    .map_err(|e| format!("persist next-boot pointer: {e}"))?;
+                println!("next boot generation: {label}");
+                return Ok(());
+            }
             let (pos, opts) = options(
                 rest,
                 &[
@@ -412,11 +515,12 @@ fn run() -> Result<(), String> {
                     "--kernel",
                     "--busybox",
                     "--init",
+                    "--ssh-shim",
                     "--output",
                     "--size-mib",
                 ],
             )?;
-            if pos.len() != 1 {
+            if pos.is_empty() {
                 return Err(usage().into());
             }
             let required = |key: &str| {
@@ -435,10 +539,11 @@ fn run() -> Result<(), String> {
                 .unwrap_or(2048);
             assemble_image(
                 &store,
-                &pos[0],
+                &pos,
                 &required("--kernel")?,
                 &required("--busybox")?,
                 &required("--init")?,
+                opts.get("--ssh-shim").map(Path::new),
                 &required("--output")?,
                 size,
             )?;
@@ -724,7 +829,17 @@ mod image_tests {
         fs::write(&busybox, b"busybox-fixture").unwrap();
         fs::write(&init, b"init-fixture").unwrap();
         let image = tmp.path().join("disk.img");
-        assemble_image(&store, &generation.id, &kernel, &busybox, &init, &image, 64).unwrap();
+        assemble_image(
+            &store,
+            &[generation.id.clone()],
+            &kernel,
+            &busybox,
+            &init,
+            None,
+            &image,
+            64,
+        )
+        .unwrap();
         let root_part = tmp.path().join("root.ext4");
         let mut disk = fs::File::open(&image).unwrap();
         use std::io::{Seek, SeekFrom};
@@ -768,7 +883,8 @@ mod image_tests {
             .unwrap();
         let config = String::from_utf8_lossy(&output.stdout);
         assert!(
-            config.contains("DEFAULT ruix")
+            config.contains(&format!("DEFAULT {}", generation.id))
+                && config.contains(&format!("LABEL {}", generation.id))
                 && config.contains("INITRD /initramfs.cpio.gz")
                 && config.contains("root=LABEL=RUIXROOT")
         );

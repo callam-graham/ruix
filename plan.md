@@ -987,3 +987,26 @@ Next phase:
   entries for retained generations, next-boot selection of a previous
   generation, and the two-generation reboot/rollback demonstration.
   Validation: workspace suite passed twice (40 groups, no failures).
+- **Phase 5 continuation — 2026-11-21 (host-to-VM SSH demonstrated):** Direct
+  repair session (Wheatley) on the in-flight SSH run (terminated by an OOM
+  kill; its uncommitted image-command changes were completed and verified).
+  The VM now runs an sshd service in addition to the shell: host keys are
+  generated at boot inside the VM, the authorized_keys public key is a static
+  manifest file, and the recorded unprivileged-sandbox deviations apply inside
+  the VM (LD_PRELOAD setgroups no-op shim copied into the image at
+  `/ruix/store/<profile>/lib/setgroups-shim.so`). QEMU user networking with
+  `hostfwd tcp::2222-:22` plus initramfs network setup (eth0 up,
+  10.0.2.15/24, default via 10.0.2.2). Layered fixes verified by
+  `debugfs`-read service diagnostics from the image: the initramfs now mounts
+  proc/sys/devtmpfs on the new root before switch_root (sshd/ssh-keygen
+  cannot run without /dev/null); the sshd_config escaping was corrected to
+  real newlines; and `/var/empty` is chowned to root inside the VM because
+  `mke2fs -d` preserves the building user's ownership. The image command also
+  emits Syslinux boot entries for multiple retained generations with a
+  generation marker on the kernel command line for next-boot selection
+  (`ruix_generation=<id>`; the actual reboot-rollback demonstration follows).
+  `bootstrap/test-qemu-boot.sh` now passes every assertion including the
+  host-to-VM SSH check: the host ssh client authenticates with the generated
+  key over the forwarded port and receives `RUIX_HOST_SSH_OK`
+  (script exit 0). Validation: workspace suite passed (40 groups, no
+  failures).
