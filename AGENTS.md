@@ -40,8 +40,9 @@ Phase 4 currently has provisional version 1 `SystemManifest` and `ServiceSpec`
 contracts in `ruix-common`. The store records immutable generation manifests,
 provenance, retained listings, and per-generation GC-root symlinks; profile
 selection atomically switches a profile link, with a test-root
-`run/current-system` link resolving through it. Reachability GC traverses
-recorded output references from every retained generation root; `ruix gc`
+`run/current-system` link resolving through it. Generation package identifiers
+are associated with resolved store paths in `references.json` at creation.
+Reachability GC traverses recorded output references from every retained generation root; `ruix gc`
 accepts `--store DIR` and prints collected objects. `ruix-supervisor` has a testable runtime graph
 engine for ordered startup/shutdown, child reaping, bounded restarts, log capture,
 and state snapshots. Activation now stages accounts and static `/etc` configuration

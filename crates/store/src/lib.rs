@@ -185,7 +185,34 @@ impl Store {
 
     /// Store a content-addressed system generation and root it against future GC.
     pub fn create_generation(&mut self, manifest: &SystemManifest) -> Result<Generation> {
+        let roots = manifest
+            .packages
+            .iter()
+            .map(|package| (package.clone(), package.clone()))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        self.create_generation_with_roots(manifest, &roots)
+    }
+
+    /// Store a generation with the resolved runtime store paths for its package
+    /// identifiers. These references are kept beside the immutable manifest.
+    pub fn create_generation_with_roots(
+        &mut self,
+        manifest: &SystemManifest,
+        package_roots: &std::collections::BTreeMap<String, String>,
+    ) -> Result<Generation> {
         manifest.validate().map_err(Error::Contract)?;
+        if package_roots
+            .keys()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+            != manifest.packages
+        {
+            return Err(Error::Build(
+                "generation store roots must resolve every manifest package exactly once".into(),
+            ));
+        }
+        let references: Vec<_> = package_roots.values().cloned().collect();
+        self.closure(&references)?;
         let bytes = manifest.canonical_bytes().map_err(Error::Contract)?;
         let id = manifest.id().map_err(Error::Contract)?;
         let name = format!("{}-generation", manifest.name);
@@ -194,11 +221,20 @@ impl Store {
         if !backing.exists() {
             fs::create_dir(&backing)?;
             fs::write(backing.join("manifest.json"), &bytes)?;
+            let roots = serde_json::to_vec(&references)
+                .map_err(|e| Error::Build(format!("encode generation roots: {e}")))?;
+            fs::write(backing.join("references.json"), roots)?;
             File::open(backing.join("manifest.json"))?.sync_all()?;
+            File::open(backing.join("references.json"))?.sync_all()?;
             File::open(&backing)?.sync_all()?;
             File::open(backing.parent().unwrap())?.sync_all()?;
-        } else if fs::read(backing.join("manifest.json"))? != bytes {
-            return Err(Error::Build("generation identity collision".into()));
+        } else {
+            let existing_refs: Vec<String> =
+                serde_json::from_slice(&fs::read(backing.join("references.json"))?)
+                    .map_err(|e| Error::Build(format!("invalid generation references: {e}")))?;
+            if fs::read(backing.join("manifest.json"))? != bytes || existing_refs != references {
+                return Err(Error::Build("generation identity collision".into()));
+            }
         }
         let provenance =
             serde_json::to_string(&manifest.provenance).map_err(|e| Error::Build(e.to_string()))?;
@@ -235,6 +271,17 @@ impl Store {
 
     /// Stop retaining a generation. Its objects are removed by the next GC pass.
     pub fn unroot_generation(&mut self, id: &str) -> Result<()> {
+        if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(Error::Build("invalid generation id".into()));
+        }
+        let known: bool = self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM generations WHERE id=?1)",
+            params![id],
+            |row| row.get(0),
+        )?;
+        if !known {
+            return Err(Error::Build("unknown generation".into()));
+        }
         let root = self.root.join("gc-roots").join(id);
         match fs::symlink_metadata(&root) {
             Ok(meta) if meta.file_type().is_symlink() => fs::remove_file(root)?,
@@ -274,9 +321,12 @@ impl Store {
                     })?;
                 manifest.validate()?;
                 rooted_generations.insert(id);
-                for package in manifest.packages {
-                    live.insert(package);
-                }
+                let references_path = generation_path.join("references.json");
+                let references: Vec<String> = serde_json::from_slice(&fs::read(references_path)?)
+                    .map_err(|e| {
+                    Error::Build(format!("invalid rooted generation references: {e}"))
+                })?;
+                live.extend(references);
             }
         }
         let roots: Vec<_> = live.into_iter().collect();
@@ -431,7 +481,7 @@ mod tests {
         SystemManifest {
             ir_version: 1,
             name: "test-system".into(),
-            packages: BTreeSet::from([label.into()]),
+            packages: BTreeSet::new(),
             accounts: BTreeMap::<String, AccountSpec>::new(),
             static_files: BTreeMap::new(),
             activation: vec![],
@@ -524,8 +574,23 @@ mod tests {
         let a = publish(&mut store, "a-object", b"generation a", &[]);
         let b = publish(&mut store, "b-object", b"generation b", &[]);
         let junk = publish(&mut store, "unreferenced", b"junk", &[]);
-        let first = store.create_generation(&manifest(&a)).unwrap();
-        let second = store.create_generation(&manifest(&b)).unwrap();
+        let mut first_manifest = manifest(&a);
+        first_manifest.packages = BTreeSet::from(["pkg-a".into()]);
+        let mut second_manifest = manifest(&b);
+        second_manifest.packages = BTreeSet::from(["pkg-b".into()]);
+        assert!(store.create_generation(&first_manifest).is_err());
+        let first = store
+            .create_generation_with_roots(
+                &first_manifest,
+                &std::collections::BTreeMap::from([("pkg-a".into(), a.clone())]),
+            )
+            .unwrap();
+        let second = store
+            .create_generation_with_roots(
+                &second_manifest,
+                &std::collections::BTreeMap::from([("pkg-b".into(), b.clone())]),
+            )
+            .unwrap();
         assert_eq!(store.generations().unwrap().len(), 2);
         assert_eq!(store.gc().unwrap(), vec![junk.clone()]);
         assert!(store.backing_path(&a).unwrap().exists());

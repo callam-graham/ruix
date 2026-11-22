@@ -895,8 +895,9 @@ Next phase:
   namespace script passed with `unshare -Urpf --mount-proc`; the run logged
   adopted PIDs 9, 15, and 16.
 
-  Implemented `Store::gc` and `ruix gc --store DIR`. It traverses generation
-  manifest package roots through recorded output references, validates their
+  Implemented `Store::gc` and `ruix gc --store DIR`. Resolved package store
+  paths are recorded as `references.json` beside each immutable generation
+  manifest; GC traverses these roots through recorded output references and validates their
   integrity, and removes only unreachable published outputs. The store test
   demonstrated two independently rooted generation closures surviving together,
   an injected unreferenced object being collected, and the second closure being
@@ -910,11 +911,14 @@ Next phase:
   preservation passed in `ruix-store`; failed activation reporting and previous
   profile preservation passed in `ruix-activator`; failed build publication
   protection passed in the Phase 1 `phase1_gate` integration test (failed
-  builders do not register outputs). There is no combined build-and-activate
+  builders do not register outputs); generation creation resolves every
+  manifest package through a registered, verified store closure before it can
+  become an activation candidate. There is no combined build-and-activate
   transaction: activation requires an existing generation ID. This is the
   implemented contract and the failure cases were tested independently.
 
-  `Store::unroot_generation` removes a retention root; GC then removes the
+  The CLI accepts the package-ID-to-store-path map through `ruix system build
+  ... --roots roots.json`. `Store::unroot_generation` removes a retention root; GC then removes the
   generation object and listing as well as its unique closure. The test verified
   that the other rooted generation and closure remain intact.
 

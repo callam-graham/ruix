@@ -451,7 +451,9 @@ after reaping tracked service handles; the observed run logged adopted child
 PIDs 9, 15, and 16. The assertion is expressible and passed without extra
 privileges.
 
-Store GC is available as `ruix gc --store DIR`. The store unit test creates two
+Store GC is available as `ruix gc --store DIR`. Since manifest package names
+are not store paths, `create_generation_with_roots` records resolved output
+paths in each generation's `references.json`. The store unit test creates two
 generation manifests rooted at distinct output closures, verifies both survive
 collection alongside an injected unreferenced output being removed, then removes
 one generation root and verifies its unique output and generation object are
@@ -472,17 +474,19 @@ Phase 4 gate demonstration and focused evidence:
   profile selection remains on the previous generation.
 - Failed derivation publication is covered by the Phase 1 workspace integration
   test (`phase1_gate`): failed builders do not register outputs. System
-  activation requires an already-created generation ID, so there is no combined
-  build-and-activate command that could activate a failed build.
+  generation creation checks that every package resolves to a registered,
+  verified closure before it can become an activation candidate. Activation
+  requires an already-created generation ID, so there is no combined
+  build-and-activate command.
 - `cargo check --workspace`, `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo
   test --workspace`, and `cargo fmt --all -- --check` all passed separately.
 
 All Phase 4 checklist behaviors have demonstrated results across the namespace
-script and focused tests. The failed-build protection is enforced at publication
-and activation is a separate explicit operation; this architecture has no
-single transactional build/activation command. This limitation does not leave
-a gate assertion untested: failed publication and failed activation are tested
-independently, and activation failure preserves the prior selection.
+script and focused tests. Failed-build protection is enforced at publication and
+generation creation, and activation is a separate explicit operation; this
+architecture has no single transactional build/activation command. Failed
+publication, closure resolution, and activation failure are tested independently,
+and activation failure preserves the prior selection.
 
 Separate validations passed: `cargo check --workspace`,
 `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and

@@ -8,10 +8,19 @@ The current account IR has a name, UID, GID, home, and shell per account and no 
 
 ## Store collection
 
+`SystemManifest.packages` contains package identifiers, not store paths. Callers
+that have built a generation use `Store::create_generation_with_roots` with a
+package-ID-to-store-path map. It verifies every manifest package has exactly
+one resolved root and records the sorted paths in the immutable generation's
+`references.json`; the simpler `create_generation` accepts only package values
+that are already logical store paths and rejects unresolved identifiers.
+`ruix system build ... --roots roots.json` accepts the same JSON map for the
+CLI path.
+
 `Store::gc` (`ruix gc --store DIR`) treats each symlink in `gc-roots/` as a
-retained generation root, reads that generation's manifest package references,
-and follows registered output reference metadata with the same integrity checks
-as `ruix closure`. It deletes only unreachable published outputs and unrooted
+retained generation root, reads that generation's `references.json`, and follows
+registered output reference metadata with the same integrity checks as
+`ruix closure`. It deletes only unreachable published outputs and unrooted
 generation objects, removing their metadata rows; it prints each collected
 logical path. `Store::unroot_generation` removes a generation root, and the next
 GC prunes that generation from the listing. Seeds are not collected. An

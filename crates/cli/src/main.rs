@@ -5,7 +5,7 @@ use std::{
 };
 
 fn usage() -> &'static str {
-    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix system build <module.scm>... [--store <directory>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>\n       ruix ctl [--socket <path>] <status|start <name>|stop <name>>"
+    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix system build <module.scm>... [--store <directory>] [--roots <json-file>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>\n       ruix ctl [--socket <path>] <status|start <name>|stop <name>>"
 }
 fn options(
     args: &[String],
@@ -90,7 +90,7 @@ fn run() -> Result<(), String> {
             if sub != "build" {
                 return Err(usage().into());
             }
-            let (pos, opts) = options(tail, &["--store"])?;
+            let (pos, opts) = options(tail, &["--store", "--roots"])?;
             if pos.is_empty() {
                 return Err(usage().into());
             }
@@ -103,9 +103,16 @@ fn run() -> Result<(), String> {
             let mut store =
                 ruix_store::Store::open(opts.get("--store").map(String::as_str).unwrap_or(".ruix"))
                     .map_err(|e| e.to_string())?;
-            let generation = store
-                .create_generation(&manifest)
-                .map_err(|e| e.to_string())?;
+            let generation = if let Some(path) = opts.get("--roots") {
+                let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+                let roots: std::collections::BTreeMap<String, String> =
+                    serde_json::from_slice(&bytes)
+                        .map_err(|e| format!("invalid package roots JSON: {e}"))?;
+                store.create_generation_with_roots(&manifest, &roots)
+            } else {
+                store.create_generation(&manifest)
+            }
+            .map_err(|e| e.to_string())?;
             println!("{}", generation.path);
         }
         "check-repo" => {
