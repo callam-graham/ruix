@@ -954,3 +954,13 @@ Next phase:
   check `cargo fmt --all -- --check` passed. `docs/phase4-runtime.md` and
   `bootstrap/README.md` record the layout, QEMU invocation, observed failure,
   serial assertions, and SSH/control-socket visibility limitation.
+- **Phase 5 continuation — 2026-11-21 (generation recovery fix and first image):**
+  Direct repair (Wheatley). `Store::open` runs `recover()`, which removed every
+  store object not registered in `seeds`/`outputs`; generation backings are
+  registered only in the `generations` table, so the next store open deleted a
+  freshly imported generation's backing directory (the recorded "No such file
+  or directory" failures before the first QEMU boot). `recover()` now also
+  honors `generations` paths, with a reopening regression test. With the fix,
+  `ruix system import` + `ruix image` assembled a 1,141,899,264-byte MBR disk
+  (Syslinux FAT boot partition + ext4 root) for the core profile generation.
+  Validation: workspace suite passed twice (40 groups, no failures).

@@ -27,7 +27,7 @@ impl Store {
     /// registered objects survive; no other process may use the backing store.
     pub(super) fn recover(&self) -> Result<()> {
         let mut registered = BTreeSet::new();
-        for table in ["seeds", "outputs"] {
+        for table in ["seeds", "outputs", "generations"] {
             let mut q = self.db.prepare(&format!("SELECT path FROM {table}"))?;
             for row in q.query_map([], |r| r.get::<_, String>(0))? {
                 registered.insert(row?);

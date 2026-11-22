@@ -603,4 +603,26 @@ mod tests {
         assert!(!store.backing_path(&second.path).unwrap().exists());
         assert_eq!(store.generations().unwrap(), vec![first]);
     }
+    #[test]
+    fn reopening_the_store_keeps_generation_backings() {
+        let t = tempfile::tempdir().unwrap();
+        let store_path = t.path().join("store");
+        let mut store = Store::open(&store_path)
+            .map_err(|e| format!("open1: {e:?}"))
+            .unwrap();
+        let first = store
+            .create_generation(&manifest("persist"))
+            .map_err(|e| format!("create: {e:?}"))
+            .unwrap();
+        // Reopening runs recover(); generation backings must survive it even
+        // though they are registered only in the generations table.
+        drop(store);
+        let store = Store::open(&store_path)
+            .map_err(|e| format!("open2: {e:?}"))
+            .unwrap();
+        assert!(
+            store.backing_path(&first.path).unwrap().exists(),
+            "recover() deleted a generation backing directory"
+        );
+    }
 }
