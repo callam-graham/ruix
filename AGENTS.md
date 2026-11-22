@@ -22,12 +22,14 @@ modules and CLI commands. [Bootstrap notes](bootstrap/README.md) record
 Phase 3 pins, provenance, and remaining work. Network-enabled fixed-output
 fetch derivations use IR version 3; ordinary builds remain offline.
 
-Current phase: Phase 5 (first slice underway). Phase 5 image choice: Syslinux
-configuration with SeaBIOS (legacy BIOS) firmware. Image assembly uses
-`mke2fs -d` and does not mount loop devices. The boot sector installer is not
-currently available; do not claim a bootable image until that is addressed.
-Follow the phase
-gates and update the plan's progress record and this file as scope or commands change.
+Current phase: Phase 5 (first QEMU boot attempt underway). Phase 5 image choice:
+Syslinux with SeaBIOS (legacy BIOS), using an MBR, FAT boot partition, and ext4
+root. Image assembly installs Syslinux with mtools and `/usr/lib/SYSLINUX/mbr.bin`;
+it uses `mke2fs -d` and does not mount loop devices. `bootstrap/test-qemu-boot.sh`
+records the first boot invocation; QEMU is TCG-only when `/dev/kvm` is absent.
+The first real image attempt failed before QEMU launch, so do not claim a
+successful boot until serial assertions pass. Follow the phase gates and update
+the plan's progress record and this file as scope or commands change.
 Validate changes with separate invocations of `cargo check --workspace`,
 `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
 `cargo fmt --all -- --check`.

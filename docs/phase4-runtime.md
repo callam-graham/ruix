@@ -47,16 +47,20 @@ itself into another process group/session; production privilege separation and
 cgroup enforcement remain future work. Injectable spawners own equivalent
 cleanup behavior.
 
-## Phase 5 image assembly (first slice)
+## Phase 5 image assembly (first boot attempt)
 
 The selected image boot format is Syslinux with SeaBIOS (legacy BIOS). `ruix
 image <generation-id> --kernel <bzImage> --busybox <busybox> --init <ruix-init>
---output <root.ext4> --store <store-dir>` resolves the retained generation's
+--output <disk.img> --store <store-dir>` resolves the retained generation's
 `references.json`, stages its verified closure beneath `/ruix/store`, places the
-manifest at `/etc/ruix/system.json`, and populates ext4 using `mke2fs -d`. It
-also writes `/boot/vmlinuz`, `/boot/initramfs.cpio.gz`, and
-`/boot/syslinux.cfg`. No loop device, mount, or root access is needed. The image
-size defaults to 2048 MiB and can be set with `--size-mib`.
+manifest at `/etc/ruix/system.json`, and assembles an MBR disk with a 64 MiB FAT
+boot partition and an ext4 root partition. It installs Syslinux into FAT,
+copies `/usr/lib/SYSLINUX/mbr.bin` into the MBR boot-code area, and uses
+`mformat`, `mcopy`, and `mke2fs -d`; no loop device, mount, or root access is
+needed. The root partition defaults to 2048 MiB and can be set with
+`--size-mib`; the disk also has 1 MiB alignment and the 64 MiB boot partition.
+The host needs `mke2fs`, `mformat`, `mcopy`, `mdir`, `mtype`, `syslinux`, and
+`/usr/lib/SYSLINUX/mbr.bin`.
 
 For a local image-generation invocation after building `ruix` and `ruix-init`:
 
@@ -67,15 +71,27 @@ cargo build --workspace
   --kernel /home/hermes/ruix-bootstrap/linux-kernel-out/bzImage \
   --busybox <profile-busybox> \
   --init ./target/debug/ruix-init \
-  --output ./ruix-root.ext4
+  --output ./ruix-disk.img
 ```
 
-The kernel argument must name the extracted bzImage from the staged Linux output;
-use `find /home/hermes/ruix-bootstrap -type f -name bzImage` to locate it.
-This slice emits configuration but does not install a Syslinux MBR/boot sector:
-Syslinux/extlinux installer tools are absent. The minimal initramfs mounts
-proc/sys/devtmpfs, runs mdev, raises loopback, scans sd/vd/hd block devices for
-the ext4 manifest, mounts the matching root read-write, and invokes
-`switch_root` with the manifest path. BusyBox must be usable in the initramfs (a static build is
-recommended). No QEMU boot has been attempted; this is not yet a bootable-image
-claim or the Phase 5 gate.
+The minimal initramfs mounts proc/sys/devtmpfs, runs mdev, raises loopback,
+scans sd/vd/hd block devices for the ext4 manifest, mounts the matching root
+read-write, prints a discovery marker, and invokes `switch_root` with the
+manifest path. It includes the profile's musl loader for the dynamically linked
+bootstrap BusyBox. The layout test verifies the MBR signature and partition
+types, Syslinux files on FAT, and the manifest/kernel/initramfs/PID 1 files on
+ext4.
+
+`bootstrap/test-qemu-boot.sh` imports a JSON manifest and resolved profile root
+into a temporary store view, builds the image, and starts QEMU with SeaBIOS,
+IDE disk, serial stdio, and a timeout. It selects KVM when `/dev/kvm` exists;
+otherwise it uses multi-threaded TCG with a 600-second limit. This LXC has no
+`/dev/kvm`. On 2026-11-21 the first actual image command failed with `No such
+file or directory` before QEMU launched; the boot assertions have not passed.
+The script checks initramfs manifest discovery, PID 1 manifest loading,
+supervisor/control-socket startup output, and a shell-service marker written to
+the serial console. It does not yet connect to the control socket from the host.
+An SSH-in-QEMU demonstration would expose a guest network port, prove the
+supervised SSH service and user login end to end, and allow an external
+`ruix ctl` request; that is deferred to the next run. No two-generation rollback
+gate was attempted.

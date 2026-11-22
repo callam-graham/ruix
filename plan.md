@@ -928,26 +928,29 @@ Next phase:
   undemonstrated. `bootstrap/README.md` and `docs/phase4-runtime.md` record
   commands, results, and the build/activation boundary.
 
-- **Phase 5 first slice — 2026-11-21 (in progress):** Chosen boot format is
-  Syslinux configuration with SeaBIOS legacy BIOS firmware. Implemented the
-  initial `ruix image` path: it resolves a retained generation's reference
-  closure, stages store objects under `/ruix/store`, writes the system manifest
-  and static files/accounts, copies the kernel and PID 1, creates a minimal
-  BusyBox initramfs, and invokes `/usr/sbin/mke2fs -d` to create ext4 without
-  mounting or loop devices. `mke2fs` and `debugfs` are installed; `genext2fs`
-  and Syslinux/extlinux installers are absent. The image currently contains a
-  Syslinux configuration but no installed boot sector, and the initramfs root
-  device discovery and dynamic BusyBox runtime closure require further work.
-  QEMU boot and the Phase 5 completion gate were not attempted. Validation and
-  exact remaining gaps will be recorded after this slice's test and workspace
-  checks. Next: complete bootloader installation/configuration and robust early
-  root discovery, networking and service setup, then run the Phase 5 gate.
+- **Phase 5 first boot attempt — 2026-11-21 (in progress):** Chosen format is
+  Syslinux + SeaBIOS legacy BIOS. `ruix image` now assembles an MBR disk with
+  an active FAT boot partition and ext4 root, installs Syslinux with `syslinux
+  --install`, copies `/usr/lib/SYSLINUX/mbr.bin`, and copies the FAT image and
+  ext4 partition into the disk at 1 MiB-aligned offsets. Filesystem creation
+  remains unprivileged (`mformat`, `mcopy`, `mke2fs -d`); no loop devices are
+  used. The initramfs now includes the profile's musl loader and emits a serial
+  marker when it finds the root manifest. `ruix system import <manifest.json>
+  --roots <roots.json>` records a manifest with a verified resolved closure;
+  this adapts the existing bootstrap output store, which did not have a Phase 4
+  retained generation record. `bootstrap/test-qemu-boot.sh` builds a test
+  manifest with a supervised shell service and selects TCG because `/dev/kvm`
+  is absent. The image command and two diagnostic retries failed with `ruix: No
+  such file or directory` before QEMU started. Diagnostics confirm the kernel,
+  BusyBox, PID 1, and staged profile closure paths exist, but the failing later
+  assembly step is not yet identified. No serial boot assertion has yet passed and
+  the two-generation rollback gate was not attempted. A further run must locate
+  and fix the image-build error, boot under TCG, and record observable results.
 
-  Slice validation: `cargo check --workspace` passed;
-  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace` passed
-  (including the new CLI ext4 layout/configuration test and existing derivation,
-  network, and PID 1 tests); `cargo fmt --all -- --check` passed. The test used
-  `mke2fs -d` and `debugfs` without namespaces or QEMU. Repeatable staging and
-  current limitations are documented in `docs/phase4-runtime.md`; image
-  generation still requires first producing/retaining a generation and passing
-  explicit kernel, BusyBox, and ruix-init paths.
+  Validation: `cargo check --workspace` passed. The first full workspace test
+  run caught and fixed a missing FAT image preallocation; the final
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace` passed,
+  including the MBR/partition/FAT Syslinux/ext4 layout assertions. Formatting
+  check `cargo fmt --all -- --check` passed. `docs/phase4-runtime.md` and
+  `bootstrap/README.md` record the layout, QEMU invocation, observed failure,
+  serial assertions, and SSH/control-socket visibility limitation.

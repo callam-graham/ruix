@@ -5,15 +5,21 @@ use std::{
 };
 
 fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
-    fs::create_dir_all(dst).map_err(|e| e.to_string())?;
-    for entry in fs::read_dir(src).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
+    fs::create_dir_all(dst).map_err(|e| format!("create {}: {e}", dst.display()))?;
+    for entry in fs::read_dir(src).map_err(|e| format!("read {}: {e}", src.display()))? {
+        let entry = entry.map_err(|e| format!("read entry in {}: {e}", src.display()))?;
         let target = dst.join(entry.file_name());
         let ty = entry.file_type().map_err(|e| e.to_string())?;
         if ty.is_dir() {
             copy_tree(&entry.path(), &target)?;
         } else if ty.is_file() {
-            fs::copy(entry.path(), target).map_err(|e| e.to_string())?;
+            fs::copy(entry.path(), &target).map_err(|e| {
+                format!(
+                    "copy {} to {}: {e}",
+                    entry.path().display(),
+                    target.display()
+                )
+            })?;
         } else if ty.is_symlink() {
             let link = fs::read_link(entry.path()).map_err(|e| e.to_string())?;
             std::os::unix::fs::symlink(link, target).map_err(|e| e.to_string())?;
@@ -61,7 +67,13 @@ fn assemble_image(
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
-            fs::copy(object, target).map_err(|e| e.to_string())?;
+            fs::copy(&object, &target).map_err(|e| {
+                format!(
+                    "copy store object {} to {}: {e}",
+                    object.display(),
+                    target.display()
+                )
+            })?;
         }
     }
     fs::create_dir_all(root.join("etc/ruix")).map_err(|e| e.to_string())?;
@@ -105,11 +117,9 @@ fn assemble_image(
         }
     }
     fs::create_dir_all(root.join("boot")).map_err(|e| e.to_string())?;
-    fs::copy(kernel, root.join("boot/vmlinuz")).map_err(|e| e.to_string())?;
-    let conf = format!(
-        "DEFAULT ruix\nPROMPT 1\nTIMEOUT 50\nLABEL ruix\n  LINUX /boot/vmlinuz\n  INITRD /boot/initramfs.cpio.gz\n  APPEND root=LABEL=RUIXROOT rw\n"
-    );
-    fs::write(root.join("boot/syslinux.cfg"), conf).map_err(|e| e.to_string())?;
+    fs::copy(kernel, root.join("boot/vmlinuz"))
+        .map_err(|e| format!("copy kernel {}: {e}", kernel.display()))?;
+    let conf = "DEFAULT ruix\nPROMPT 0\nTIMEOUT 10\nLABEL ruix\n  LINUX /vmlinuz\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL=RUIXROOT rw\n";
 
     let initrd = scratch.path().join("initrd");
     fs::create_dir_all(initrd.join("bin")).map_err(|e| e.to_string())?;
@@ -117,13 +127,50 @@ fn assemble_image(
     fs::create_dir_all(initrd.join("proc")).map_err(|e| e.to_string())?;
     fs::create_dir_all(initrd.join("sys")).map_err(|e| e.to_string())?;
     fs::create_dir_all(initrd.join("newroot")).map_err(|e| e.to_string())?;
-    fs::copy(busybox, initrd.join("bin/busybox")).map_err(|e| e.to_string())?;
-    let script = b"#!/bin/busybox sh\n/bin/busybox --install -s /bin\nmount -t proc proc /proc\nmount -t sysfs sysfs /sys\nmount -t devtmpfs devtmpfs /dev || true\n/bin/busybox mdev -s || true\n/bin/busybox ip link set lo up 2>/dev/null || true\nwhile :; do\n  for disk in /dev/sd* /dev/vd* /dev/hd*; do\n    [ -b \"$disk\" ] || continue\n    mount -t ext4 -o rw \"$disk\" /newroot 2>/dev/null || continue\n    if [ -f /newroot/etc/ruix/system.json ]; then\n      exec /bin/busybox switch_root /newroot /sbin/ruix-init /etc/ruix/system.json\n    fi\n    umount /newroot\n  done\n  /bin/busybox sleep 1\ndone\n";
+    fs::copy(busybox, initrd.join("bin/busybox"))
+        .map_err(|e| format!("copy initramfs BusyBox {}: {e}", busybox.display()))?;
+    // The bootstrap BusyBox is dynamically linked; include its declared store loader
+    // in initramfs so /bin/busybox can execute before the root filesystem is found.
+    let loader_name = "ld-musl-x86_64.so.1";
+    let mut loader = None;
+    let mut pending = vec![root.join("ruix/store")];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+                pending.push(entry.path());
+            }
+            if entry.file_name() == loader_name {
+                loader = Some(entry.path());
+                break;
+            }
+        }
+        if loader.is_some() {
+            break;
+        }
+    }
+    if let Some(loader) = loader {
+        fs::create_dir_all(initrd.join("lib")).map_err(|e| e.to_string())?;
+        let loader_target = if loader.is_symlink() {
+            let link = fs::read_link(&loader).map_err(|e| e.to_string())?;
+            if link.is_absolute() {
+                root.join(link.strip_prefix("/").map_err(|e| e.to_string())?)
+            } else {
+                loader.parent().ok_or("loader has no parent")?.join(link)
+            }
+        } else {
+            loader
+        };
+        fs::copy(&loader_target, initrd.join("lib").join(loader_name))
+            .map_err(|e| format!("copy initramfs loader {}: {e}", loader_target.display()))?;
+    }
+    let script = b"#!/bin/busybox sh\n/bin/busybox --install -s /bin\nmount -t proc proc /proc\nmount -t sysfs sysfs /sys\nmount -t devtmpfs devtmpfs /dev || true\n/bin/busybox mdev -s || true\n/bin/busybox ip link set lo up 2>/dev/null || true\nwhile :; do\n  for disk in /dev/sd* /dev/vd* /dev/hd*; do\n    [ -b \"$disk\" ] || continue\n    mount -t ext4 -o rw \"$disk\" /newroot 2>/dev/null || continue\n    if [ -f /newroot/etc/ruix/system.json ]; then\n      echo 'initramfs: manifest discovered' >/dev/console\n      exec /bin/busybox switch_root /newroot /sbin/ruix-init /etc/ruix/system.json\n    fi\n    umount /newroot\n  done\n  /bin/busybox sleep 1\ndone\n";
     fs::write(initrd.join("init"), script).map_err(|e| e.to_string())?;
     fs::set_permissions(initrd.join("init"), fs::Permissions::from_mode(0o755))
         .map_err(|e| e.to_string())?;
     fs::create_dir_all(root.join("sbin")).map_err(|e| e.to_string())?;
-    fs::copy(init, root.join("sbin/ruix-init")).map_err(|e| e.to_string())?;
+    fs::copy(init, root.join("sbin/ruix-init"))
+        .map_err(|e| format!("copy PID 1 {}: {e}", init.display()))?;
     let cpio = std::process::Command::new("sh")
         .arg("-c")
         .arg("find . -print0 | cpio --null -o -H newc | gzip -9 > \"$1\"")
@@ -138,21 +185,122 @@ fn assemble_image(
     if output.exists() {
         return Err(format!("refusing to overwrite {}", output.display()));
     }
+    let root_image = scratch.path().join("root.ext4");
     let status = std::process::Command::new("/usr/sbin/mke2fs")
         .args(["-q", "-t", "ext4", "-F", "-L", "RUIXROOT", "-d"])
         .arg(&root)
-        .arg(output)
+        .arg(&root_image)
         .arg(format!("{}M", size_mib))
         .status()
         .map_err(|e| e.to_string())?;
     if !status.success() {
         return Err("mke2fs failed".into());
     }
+    let boot_image = scratch.path().join("boot.fat");
+    fs::File::create(&boot_image)
+        .and_then(|file| file.set_len(64 * 1024 * 1024))
+        .map_err(|e| e.to_string())?;
+    let create = std::process::Command::new("mformat")
+        .args(["-i"])
+        .arg(&boot_image)
+        .args(["-F", "-v", "RUIXBOOT", "::"])
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !create.success() {
+        return Err("mformat failed".into());
+    }
+    let initrd_path = root.join("boot/initramfs.cpio.gz");
+    for (source, target) in [
+        (kernel, "::/vmlinuz"),
+        (initrd_path.as_path(), "::/initramfs.cpio.gz"),
+    ] {
+        let copied = std::process::Command::new("mcopy")
+            .args(["-i"])
+            .arg(&boot_image)
+            .arg(source)
+            .arg(target)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !copied.success() {
+            return Err("mcopy failed".into());
+        }
+    }
+    let config = scratch.path().join("syslinux.cfg");
+    fs::write(&config, conf).map_err(|e| e.to_string())?;
+    let copied = std::process::Command::new("mcopy")
+        .args(["-i"])
+        .arg(&boot_image)
+        .arg(&config)
+        .arg("::/syslinux.cfg")
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !copied.success() {
+        return Err("mcopy syslinux.cfg failed".into());
+    }
+    let installed = std::process::Command::new("syslinux")
+        .args(["--install"])
+        .arg(&boot_image)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !installed.success() {
+        return Err("Syslinux installation failed".into());
+    }
+    let mbr = fs::read("/usr/lib/SYSLINUX/mbr.bin").map_err(|e| e.to_string())?;
+    if mbr.len() < 440 {
+        return Err("Syslinux mbr.bin is too small".into());
+    }
+    let total_mib = size_mib.checked_add(65).ok_or("image size overflow")?;
+    let total_bytes = total_mib
+        .checked_mul(1024 * 1024)
+        .ok_or("image size overflow")?;
+    let mut disk = fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .open(output)
+        .map_err(|e| e.to_string())?;
+    disk.set_len(total_bytes).map_err(|e| e.to_string())?;
+    use std::io::{Seek, SeekFrom, Write};
+    disk.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    disk.write_all(&mbr[..440]).map_err(|e| e.to_string())?;
+    let boot_start = 2048u32;
+    let boot_sectors = (64 * 1024 * 1024 / 512) as u32;
+    let root_start = boot_start + boot_sectors;
+    let root_sectors = (size_mib * 1024 * 1024 / 512) as u32;
+    let table = |offset: usize, active: u8, kind: u8, start: u32, count: u32| {
+        let entry = &mut [0u8; 16][..];
+        entry[0] = active;
+        entry[1..4].copy_from_slice(&[0xfe, 0xff, 0xff]);
+        entry[4] = kind;
+        entry[5..8].copy_from_slice(&[0xfe, 0xff, 0xff]);
+        entry[8..12].copy_from_slice(&start.to_le_bytes());
+        entry[12..16].copy_from_slice(&count.to_le_bytes());
+        (offset, entry.to_vec())
+    };
+    for (offset, entry) in [
+        table(446, 0x80, 0x0c, boot_start, boot_sectors),
+        table(462, 0, 0x83, root_start, root_sectors),
+    ] {
+        disk.seek(SeekFrom::Start(offset as u64))
+            .map_err(|e| e.to_string())?;
+        disk.write_all(&entry).map_err(|e| e.to_string())?;
+    }
+    disk.seek(SeekFrom::Start(510)).map_err(|e| e.to_string())?;
+    disk.write_all(&[0x55, 0xaa]).map_err(|e| e.to_string())?;
+    for (image, offset) in [
+        (&boot_image, boot_start as u64 * 512),
+        (&root_image, root_start as u64 * 512),
+    ] {
+        disk.seek(SeekFrom::Start(offset))
+            .map_err(|e| e.to_string())?;
+        let mut input = fs::File::open(image).map_err(|e| e.to_string())?;
+        std::io::copy(&mut input, &mut disk).map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 
 fn usage() -> &'static str {
-    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix system build <module.scm>... [--store <directory>] [--roots <json-file>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>\n       ruix ctl [--socket <path>] <status|start <name>|stop <name>>"
+    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix system build <module.scm>... [--store <directory>] [--roots <json-file>]\n       ruix system import <manifest.json> --roots <json-file> [--store <directory>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>\n       ruix ctl [--socket <path>] <status|start <name>|stop <name>>"
 }
 fn options(
     args: &[String],
@@ -241,6 +389,31 @@ fn run() -> Result<(), String> {
                 &required("--output")?,
                 size,
             )?;
+        }
+        "system" if rest.first().is_some_and(|arg| arg == "import") => {
+            let (pos, opts) = options(&rest[1..], &["--store", "--roots"])?;
+            if pos.len() != 1 {
+                return Err(
+                    "usage: ruix system import <manifest.json> --roots <roots.json> [--store DIR]"
+                        .into(),
+                );
+            }
+            let roots_path = opts
+                .get("--roots")
+                .ok_or("system import requires --roots")?;
+            let manifest: ruix_common::SystemManifest =
+                serde_json::from_slice(&fs::read(&pos[0]).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            let roots: std::collections::BTreeMap<String, String> =
+                serde_json::from_slice(&fs::read(roots_path).map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            let mut store =
+                ruix_store::Store::open(opts.get("--store").map(String::as_str).unwrap_or(".ruix"))
+                    .map_err(|e| e.to_string())?;
+            let generation = store
+                .create_generation_with_roots(&manifest, &roots)
+                .map_err(|e| e.to_string())?;
+            println!("{}", generation.id);
         }
         "gc" => {
             let (pos, opts) = options(rest, &["--store"])?;
@@ -482,18 +655,23 @@ mod image_tests {
         fs::write(&kernel, b"kernel-fixture").unwrap();
         fs::write(&busybox, b"busybox-fixture").unwrap();
         fs::write(&init, b"init-fixture").unwrap();
-        let image = tmp.path().join("root.ext4");
+        let image = tmp.path().join("disk.img");
         assemble_image(&store, &generation.id, &kernel, &busybox, &init, &image, 64).unwrap();
+        let root_part = tmp.path().join("root.ext4");
+        let mut disk = fs::File::open(&image).unwrap();
+        use std::io::{Seek, SeekFrom};
+        disk.seek(SeekFrom::Start(65 * 1024 * 1024)).unwrap();
+        let mut partition = fs::File::create(&root_part).unwrap();
+        std::io::copy(&mut disk, &mut partition).unwrap();
         for path in [
             "/etc/ruix/system.json",
             "/boot/vmlinuz",
             "/boot/initramfs.cpio.gz",
-            "/boot/syslinux.cfg",
             "/sbin/ruix-init",
         ] {
             let output = std::process::Command::new("/usr/sbin/debugfs")
                 .args(["-R", &format!("stat {path}")])
-                .arg(&image)
+                .arg(&root_part)
                 .output()
                 .unwrap();
             assert!(
@@ -502,16 +680,33 @@ mod image_tests {
                 "missing {path}"
             );
         }
-        let output = std::process::Command::new("/usr/sbin/debugfs")
-            .args(["-R", "cat /boot/syslinux.cfg"])
-            .arg(&image)
+        let fat = format!("{}@@1048576", image.display());
+        let output = std::process::Command::new("mdir")
+            .args(["-a", "-i", &fat, "::"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "FAT boot partition missing");
+        let listing = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            listing.contains("syslinux cfg")
+                && listing.contains("ldlinux  sys")
+                && listing.contains("vmlinuz")
+                && listing.contains("initramfs.cpio.gz"),
+            "missing Syslinux files: {listing}"
+        );
+        let output = std::process::Command::new("mtype")
+            .args(["-i", &fat, "::syslinux.cfg"])
             .output()
             .unwrap();
         let config = String::from_utf8_lossy(&output.stdout);
         assert!(
             config.contains("DEFAULT ruix")
-                && config.contains("INITRD /boot/initramfs.cpio.gz")
+                && config.contains("INITRD /initramfs.cpio.gz")
                 && config.contains("root=LABEL=RUIXROOT")
         );
+        let mbr = fs::read(&image).unwrap();
+        assert_eq!(&mbr[510..512], &[0x55, 0xaa]);
+        assert_eq!(mbr[450], 0x0c);
+        assert_eq!(mbr[466], 0x83);
     }
 }

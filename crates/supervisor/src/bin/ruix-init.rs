@@ -27,12 +27,16 @@ fn run() -> Result<(), String> {
             _ => return Err(format!("unknown option {:?}", arg)),
         }
     }
-    let bytes = fs::read(manifest_path).map_err(|e| format!("read manifest: {e}"))?;
+    let bytes = fs::read(&manifest_path).map_err(|e| format!("read manifest: {e}"))?;
     let manifest: SystemManifest =
         serde_json::from_slice(&bytes).map_err(|e| format!("decode manifest JSON: {e}"))?;
     manifest
         .validate()
         .map_err(|e| format!("invalid manifest: {e}"))?;
+    eprintln!(
+        "ruix-init: PID 1 loaded manifest {}",
+        PathBuf::from(&manifest_path).display()
+    );
     install_pid1_signal_handlers().map_err(|e| format!("install PID 1 signals: {e}"))?;
 
     let supervisor = Arc::new(Mutex::new(
@@ -45,6 +49,10 @@ fn run() -> Result<(), String> {
             return Err(format!("start services: {error}"));
         }
     }
+    eprintln!(
+        "ruix-init: services started; control socket {}",
+        socket.display()
+    );
     if let Some(parent) = std::path::Path::new(&socket).parent() {
         fs::create_dir_all(parent).map_err(|e| format!("create socket directory: {e}"))?;
     }

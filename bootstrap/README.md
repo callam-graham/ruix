@@ -1,5 +1,33 @@
 # Development bootstrap work in progress
 
+## First BIOS image and QEMU boot attempt (2026-11-21)
+
+Phase 5 uses Syslinux with SeaBIOS. `ruix image` now assembles an MBR disk with
+a 64 MiB FAT boot partition and an ext4 root partition. It initializes FAT via
+`mformat`, copies the kernel/initramfs/config with `mcopy`, runs
+`syslinux --install` on the FAT filesystem, copies `/usr/lib/SYSLINUX/mbr.bin`
+into the MBR code area, and writes active FAT and Linux partition entries. The
+root filesystem is populated through `mke2fs -d`; no root access or loop device
+is used. The CLI layout test passed with the MBR signature/partition IDs,
+`ldlinux.sys` and Syslinux configuration on FAT, and the generation manifest,
+kernel, initramfs, and `ruix-init` on ext4.
+
+`bootstrap/test-qemu-boot.sh` creates a temporary store view using hard links
+from the staging store (the original `/home/hermes/ruix-bootstrap` tree is not
+modified), imports a test manifest with a supervised shell service, creates the
+image, and would run `qemu-system-x86_64` with `-nographic -serial stdio`, an
+IDE disk, SeaBIOS, and a timeout. This LXC has no `/dev/kvm`, so the script
+selects multi-threaded TCG with a 600-second limit. On the first run and two
+diagnostic retries, `ruix image` returned `No such file or directory` before
+QEMU launched. Thus no serial boot assertion has passed; the failure is still
+inside image assembly after the explicitly checked store/kernel/BusyBox/init
+inputs. The command's current diagnostic still does not identify that failing
+step. The serial assertions are for initramfs manifest discovery, PID 1 loading,
+supervisor startup, and a shell service marker written directly to the console.
+The control socket is not yet queried from outside the guest. SSH-in-QEMU would
+add a real login over guest networking and permit an external `ruix ctl` request;
+that is next-run work. The two-generation rollback gate was not attempted.
+
 `seed-manifest.toml` pins Buildroot 2025.02.12 and the Rust 1.98.1 host and
 musl-target components. The Buildroot release notice contains a signed SHA-256;
 the tarball digest matches that notice. The notice signature verified using the
