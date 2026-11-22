@@ -29,12 +29,12 @@ store="$work/store"
 python3 - "$work/manifest.json" "$work/roots.json" "$profile_id" <<'PY'
 import json,sys
 profile=sys.argv[3]
-manifest={"ir_version":1,"name":"phase5-core-qemu","packages":[profile],"accounts":{"root":{"uid":0,"gid":0,"home":"/root","shell":"/bin/sh"}},"static_files":{},"activation":[],"services":{"shell":{"command":["/ruix/store/"+profile+"/bin/sh","-c","echo RUIX_SHELL_SERVICE_RAN >/dev/console; exec /ruix/store/"+profile+"/bin/busybox sleep 600"],"environment":{},"requires":[],"user":"root","group":"root","restart_limit":0}},"provenance":{"demo":"first QEMU boot"}}
+manifest={"ir_version":1,"name":"phase5-core-qemu","packages":[profile],"accounts":{"root":{"uid":0,"gid":0,"home":"/root","shell":"/bin/sh"}},"static_files":{},"activation":[],"services":{"shell":{"command":["/ruix/store/"+profile+"/bin/sh","-c","echo RUIX_SHELL_SERVICE_RAN >/dev/console; echo RUIX_SHELL_SERVICE_RAN > /etc/ruix/service-marker; exec /ruix/store/"+profile+"/bin/busybox sleep 600"],"environment":{},"requires":[],"user":"root","group":"root","restart_limit":0}},"provenance":{"demo":"first QEMU boot"}}
 json.dump(manifest,open(sys.argv[1],'w'))
 json.dump({profile:"/ruix/store/"+profile},open(sys.argv[2],'w'))
 PY
 generation=$(target/debug/ruix system import "$work/manifest.json" --roots "$work/roots.json" --store "$store" | tail -n1)
-target/debug/ruix image "$generation" --store "$store" --kernel "$kernel" --busybox "$busybox" --init target/debug/ruix-init --output "$image" --size-mib 1024
+target/debug/ruix image "$generation" --store "$store" --kernel "$kernel" --busybox "$busybox" --init "${RUIX_QEMU_INIT:-target/x86_64-unknown-linux-musl/release/ruix-init}" --output "$image" --size-mib 1024
 if [[ -e /dev/kvm ]]; then
   accel=(-enable-kvm -cpu host)
   timeout_s=180
@@ -47,13 +47,25 @@ fi
 set +e
 timeout --signal=TERM --kill-after=10 "${timeout_s}s" qemu-system-x86_64 \
   "${accel[@]}" -m 1024 -drive "file=$image,format=raw,if=ide" -boot c \
-  -nographic -serial stdio -no-reboot 2>&1 | tee "$work/serial.log"
+  -display none -serial stdio -monitor none -no-reboot 2>&1 | tee "$work/serial.log"
 qemu_rc=${PIPESTATUS[0]}
 set -e
-for assertion in 'initramfs: manifest discovered' 'ruix-init: PID 1 loaded manifest' 'ruix-init: services started' 'RUIX_SHELL_SERVICE_RAN'; do
+for assertion in 'initramfs: manifest discovered' 'ruix-init: PID 1 loaded manifest' 'ruix-init: services started'; do
   if ! grep -Fq "$assertion" "$work/serial.log"; then
     echo "QEMU boot assertion missing: $assertion (qemu exit $qemu_rc)" >&2
     exit 1
   fi
 done
+# The shell service writes a marker file into the image root (its stdout is
+# captured to per-service logs inside the VM, so read the marker with debugfs).
+# The image is an MBR disk: the ext4 root partition starts after the 64 MiB
+# FAT boot partition at sector 2048+131072; extract it and read the marker.
+root_ext4="$work/root-part.ext4"
+dd if="$image" of="$root_ext4" bs=512 skip=133120 status=none
+if /sbin/debugfs -R 'cat /etc/ruix/service-marker' "$root_ext4" 2>/dev/null | grep -Fq RUIX_SHELL_SERVICE_RAN; then
+  echo 'service marker verified via debugfs'
+else
+  echo 'QEMU boot assertion missing: shell service marker in image' >&2
+  exit 1
+fi
 echo "QEMU serial assertions passed (QEMU exit $qemu_rc; timeout shutdown is expected)."

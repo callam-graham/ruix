@@ -22,6 +22,10 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
             })?;
         } else if ty.is_symlink() {
             let link = fs::read_link(entry.path()).map_err(|e| e.to_string())?;
+            if target.symlink_metadata().is_ok() {
+                fs::remove_file(&target)
+                    .map_err(|e| format!("replace {} for relink: {e}", target.display()))?;
+            }
             std::os::unix::fs::symlink(link, target).map_err(|e| e.to_string())?;
         }
     }
@@ -40,24 +44,29 @@ fn assemble_image(
     use std::os::unix::fs::PermissionsExt;
     let generation = store
         .generations()
-        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("assemble[1] {e}"))?
         .into_iter()
         .find(|g| g.id == generation || g.path == generation)
         .ok_or("generation not retained")?;
     let backing = store
         .backing_path(&generation.path)
-        .map_err(|e| e.to_string())?;
-    let manifest = fs::read(backing.join("manifest.json")).map_err(|e| e.to_string())?;
+        .map_err(|e| format!("assemble[2] {e}"))?;
+    let manifest =
+        fs::read(backing.join("manifest.json")).map_err(|e| format!("assemble[3] {e}"))?;
     let refs: Vec<String> = serde_json::from_slice(
-        &fs::read(backing.join("references.json")).map_err(|e| e.to_string())?,
+        &fs::read(backing.join("references.json")).map_err(|e| format!("assemble[4] {e}"))?,
     )
-    .map_err(|e| e.to_string())?;
-    let closure = store.closure(&refs).map_err(|e| e.to_string())?;
-    let scratch = tempfile::tempdir().map_err(|e| e.to_string())?;
+    .map_err(|e| format!("assemble[5] {e}"))?;
+    let closure = store
+        .closure(&refs)
+        .map_err(|e| format!("assemble[6] {e}"))?;
+    let scratch = tempfile::tempdir().map_err(|e| format!("assemble[7] {e}"))?;
     let root = scratch.path().join("root");
-    fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&root).map_err(|e| format!("assemble[8] {e}"))?;
     for logical in closure {
-        let object = store.backing_path(&logical).map_err(|e| e.to_string())?;
+        let object = store
+            .backing_path(&logical)
+            .map_err(|e| format!("assemble[9] {e}"))?;
         let target = root
             .join("ruix/store")
             .join(logical.trim_start_matches("/ruix/store/"));
@@ -65,7 +74,7 @@ fn assemble_image(
             copy_tree(&object, &target)?;
         } else {
             if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                fs::create_dir_all(parent).map_err(|e| format!("assemble[10] {e}"))?;
             }
             fs::copy(&object, &target).map_err(|e| {
                 format!(
@@ -76,10 +85,11 @@ fn assemble_image(
             })?;
         }
     }
-    fs::create_dir_all(root.join("etc/ruix")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(root.join("etc/ruix")).map_err(|e| format!("assemble[11] {e}"))?;
     let system: ruix_common::SystemManifest =
-        serde_json::from_slice(&manifest).map_err(|e| e.to_string())?;
-    fs::write(root.join("etc/ruix/system.json"), &manifest).map_err(|e| e.to_string())?;
+        serde_json::from_slice(&manifest).map_err(|e| format!("assemble[12] {e}"))?;
+    fs::write(root.join("etc/ruix/system.json"), &manifest)
+        .map_err(|e| format!("assemble[13] {e}"))?;
     let passwd = system
         .accounts
         .iter()
@@ -91,8 +101,8 @@ fn assemble_image(
         .map(|a| format!("group{}:x:{}:\n", a.gid, a.gid))
         .collect::<String>();
     if !system.accounts.is_empty() {
-        fs::write(root.join("etc/passwd"), passwd).map_err(|e| e.to_string())?;
-        fs::write(root.join("etc/group"), groups).map_err(|e| e.to_string())?;
+        fs::write(root.join("etc/passwd"), passwd).map_err(|e| format!("assemble[14] {e}"))?;
+        fs::write(root.join("etc/group"), groups).map_err(|e| format!("assemble[15] {e}"))?;
     }
     for (path, content) in &system.static_files {
         let rel = path
@@ -100,9 +110,9 @@ fn assemble_image(
             .ok_or("manifest static path must be absolute")?;
         let target = root.join(rel);
         if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            fs::create_dir_all(parent).map_err(|e| format!("assemble[16] {e}"))?;
         }
-        fs::write(target, content).map_err(|e| e.to_string())?;
+        fs::write(target, content).map_err(|e| format!("assemble[17] {e}"))?;
     }
     for (path, data) in [
         ("etc/passwd", b"root:x:0:0:root:/root:/bin/sh\n".as_slice()),
@@ -111,22 +121,52 @@ fn assemble_image(
         let dest = root.join(path);
         if !dest.exists() {
             if let Some(p) = dest.parent() {
-                fs::create_dir_all(p).map_err(|e| e.to_string())?;
+                fs::create_dir_all(p).map_err(|e| format!("assemble[18] {e}"))?;
             }
-            fs::write(dest, data).map_err(|e| e.to_string())?;
+            fs::write(dest, data).map_err(|e| format!("assemble[19] {e}"))?;
         }
     }
-    fs::create_dir_all(root.join("boot")).map_err(|e| e.to_string())?;
+    // Link the generation's profile directories at the root: dynamic target
+    // binaries (musl loader paths, /bin/sh) resolve against them, mirroring the
+    // profile mounts the isolated demonstrations bind manually.
+    if let Some(profile) = system.packages.iter().next() {
+        let logical = if profile.starts_with("/ruix/store/") {
+            profile.clone()
+        } else {
+            format!("/ruix/store/{profile}")
+        };
+        let profile_backing = store
+            .backing_path(&logical)
+            .map_err(|e| format!("assemble[20] {e}"))?;
+        if profile_backing.is_dir() {
+            // sbin is excluded: the image keeps a real /sbin directory holding
+            // the copied PID 1 binary, and store backings are read-only.
+            for dir in ["bin", "lib", "libexec"] {
+                let source = profile_backing.join(dir);
+                if source.is_dir() {
+                    let link = root.join(dir);
+                    if !link.exists() {
+                        std::os::unix::fs::symlink(
+                            std::path::PathBuf::from(&logical).join(dir),
+                            &link,
+                        )
+                        .map_err(|e| format!("link profile {dir}: {e}"))?;
+                    }
+                }
+            }
+        }
+    }
+    fs::create_dir_all(root.join("boot")).map_err(|e| format!("assemble[21] {e}"))?;
     fs::copy(kernel, root.join("boot/vmlinuz"))
         .map_err(|e| format!("copy kernel {}: {e}", kernel.display()))?;
     let conf = "DEFAULT ruix\nPROMPT 0\nTIMEOUT 10\nLABEL ruix\n  LINUX /vmlinuz\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL=RUIXROOT rw\n";
 
     let initrd = scratch.path().join("initrd");
-    fs::create_dir_all(initrd.join("bin")).map_err(|e| e.to_string())?;
-    fs::create_dir_all(initrd.join("dev")).map_err(|e| e.to_string())?;
-    fs::create_dir_all(initrd.join("proc")).map_err(|e| e.to_string())?;
-    fs::create_dir_all(initrd.join("sys")).map_err(|e| e.to_string())?;
-    fs::create_dir_all(initrd.join("newroot")).map_err(|e| e.to_string())?;
+    fs::create_dir_all(initrd.join("bin")).map_err(|e| format!("assemble[22] {e}"))?;
+    fs::create_dir_all(initrd.join("dev")).map_err(|e| format!("assemble[23] {e}"))?;
+    fs::create_dir_all(initrd.join("proc")).map_err(|e| format!("assemble[24] {e}"))?;
+    fs::create_dir_all(initrd.join("sys")).map_err(|e| format!("assemble[25] {e}"))?;
+    fs::create_dir_all(initrd.join("newroot")).map_err(|e| format!("assemble[26] {e}"))?;
     fs::copy(busybox, initrd.join("bin/busybox"))
         .map_err(|e| format!("copy initramfs BusyBox {}: {e}", busybox.display()))?;
     // The bootstrap BusyBox is dynamically linked; include its declared store loader
@@ -135,9 +175,13 @@ fn assemble_image(
     let mut loader = None;
     let mut pending = vec![root.join("ruix/store")];
     while let Some(dir) = pending.pop() {
-        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            if entry.file_type().map_err(|e| e.to_string())?.is_dir() {
+        for entry in fs::read_dir(dir).map_err(|e| format!("assemble[27] {e}"))? {
+            let entry = entry.map_err(|e| format!("assemble[28] {e}"))?;
+            if entry
+                .file_type()
+                .map_err(|e| format!("assemble[29] {e}"))?
+                .is_dir()
+            {
                 pending.push(entry.path());
             }
             if entry.file_name() == loader_name {
@@ -150,11 +194,14 @@ fn assemble_image(
         }
     }
     if let Some(loader) = loader {
-        fs::create_dir_all(initrd.join("lib")).map_err(|e| e.to_string())?;
+        fs::create_dir_all(initrd.join("lib")).map_err(|e| format!("assemble[30] {e}"))?;
         let loader_target = if loader.is_symlink() {
-            let link = fs::read_link(&loader).map_err(|e| e.to_string())?;
+            let link = fs::read_link(&loader).map_err(|e| format!("assemble[31] {e}"))?;
             if link.is_absolute() {
-                root.join(link.strip_prefix("/").map_err(|e| e.to_string())?)
+                root.join(
+                    link.strip_prefix("/")
+                        .map_err(|e| format!("assemble[32] {e}"))?,
+                )
             } else {
                 loader.parent().ok_or("loader has no parent")?.join(link)
             }
@@ -165,10 +212,10 @@ fn assemble_image(
             .map_err(|e| format!("copy initramfs loader {}: {e}", loader_target.display()))?;
     }
     let script = b"#!/bin/busybox sh\n/bin/busybox --install -s /bin\nmount -t proc proc /proc\nmount -t sysfs sysfs /sys\nmount -t devtmpfs devtmpfs /dev || true\n/bin/busybox mdev -s || true\n/bin/busybox ip link set lo up 2>/dev/null || true\nwhile :; do\n  for disk in /dev/sd* /dev/vd* /dev/hd*; do\n    [ -b \"$disk\" ] || continue\n    mount -t ext4 -o rw \"$disk\" /newroot 2>/dev/null || continue\n    if [ -f /newroot/etc/ruix/system.json ]; then\n      echo 'initramfs: manifest discovered' >/dev/console\n      exec /bin/busybox switch_root /newroot /sbin/ruix-init /etc/ruix/system.json\n    fi\n    umount /newroot\n  done\n  /bin/busybox sleep 1\ndone\n";
-    fs::write(initrd.join("init"), script).map_err(|e| e.to_string())?;
+    fs::write(initrd.join("init"), script).map_err(|e| format!("assemble[33] {e}"))?;
     fs::set_permissions(initrd.join("init"), fs::Permissions::from_mode(0o755))
-        .map_err(|e| e.to_string())?;
-    fs::create_dir_all(root.join("sbin")).map_err(|e| e.to_string())?;
+        .map_err(|e| format!("assemble[34] {e}"))?;
+    fs::create_dir_all(root.join("sbin")).map_err(|e| format!("assemble[35] {e}"))?;
     fs::copy(init, root.join("sbin/ruix-init"))
         .map_err(|e| format!("copy PID 1 {}: {e}", init.display()))?;
     let cpio = std::process::Command::new("sh")
@@ -178,7 +225,7 @@ fn assemble_image(
         .arg(root.join("boot/initramfs.cpio.gz"))
         .current_dir(&initrd)
         .status()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("assemble[36] {e}"))?;
     if !cpio.success() {
         return Err("cpio initramfs creation failed".into());
     }
@@ -192,20 +239,20 @@ fn assemble_image(
         .arg(&root_image)
         .arg(format!("{}M", size_mib))
         .status()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("assemble[37] {e}"))?;
     if !status.success() {
         return Err("mke2fs failed".into());
     }
     let boot_image = scratch.path().join("boot.fat");
     fs::File::create(&boot_image)
         .and_then(|file| file.set_len(64 * 1024 * 1024))
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("assemble[38] {e}"))?;
     let create = std::process::Command::new("mformat")
         .args(["-i"])
         .arg(&boot_image)
         .args(["-F", "-v", "RUIXBOOT", "::"])
         .status()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("assemble[39] {e}"))?;
     if !create.success() {
         return Err("mformat failed".into());
     }
@@ -220,20 +267,20 @@ fn assemble_image(
             .arg(source)
             .arg(target)
             .status()
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("assemble[40] {e}"))?;
         if !copied.success() {
             return Err("mcopy failed".into());
         }
     }
     let config = scratch.path().join("syslinux.cfg");
-    fs::write(&config, conf).map_err(|e| e.to_string())?;
+    fs::write(&config, conf).map_err(|e| format!("assemble[41] {e}"))?;
     let copied = std::process::Command::new("mcopy")
         .args(["-i"])
         .arg(&boot_image)
         .arg(&config)
         .arg("::/syslinux.cfg")
         .status()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("assemble[42] {e}"))?;
     if !copied.success() {
         return Err("mcopy syslinux.cfg failed".into());
     }
@@ -241,11 +288,11 @@ fn assemble_image(
         .args(["--install"])
         .arg(&boot_image)
         .status()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("assemble[43] {e}"))?;
     if !installed.success() {
         return Err("Syslinux installation failed".into());
     }
-    let mbr = fs::read("/usr/lib/SYSLINUX/mbr.bin").map_err(|e| e.to_string())?;
+    let mbr = fs::read("/usr/lib/SYSLINUX/mbr.bin").map_err(|e| format!("assemble[44] {e}"))?;
     if mbr.len() < 440 {
         return Err("Syslinux mbr.bin is too small".into());
     }
@@ -258,11 +305,14 @@ fn assemble_image(
         .read(true)
         .write(true)
         .open(output)
-        .map_err(|e| e.to_string())?;
-    disk.set_len(total_bytes).map_err(|e| e.to_string())?;
+        .map_err(|e| format!("assemble[45] {e}"))?;
+    disk.set_len(total_bytes)
+        .map_err(|e| format!("assemble[46] {e}"))?;
     use std::io::{Seek, SeekFrom, Write};
-    disk.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-    disk.write_all(&mbr[..440]).map_err(|e| e.to_string())?;
+    disk.seek(SeekFrom::Start(0))
+        .map_err(|e| format!("assemble[47] {e}"))?;
+    disk.write_all(&mbr[..440])
+        .map_err(|e| format!("assemble[48] {e}"))?;
     let boot_start = 2048u32;
     let boot_sectors = (64 * 1024 * 1024 / 512) as u32;
     let root_start = boot_start + boot_sectors;
@@ -282,19 +332,22 @@ fn assemble_image(
         table(462, 0, 0x83, root_start, root_sectors),
     ] {
         disk.seek(SeekFrom::Start(offset as u64))
-            .map_err(|e| e.to_string())?;
-        disk.write_all(&entry).map_err(|e| e.to_string())?;
+            .map_err(|e| format!("assemble[49] {e}"))?;
+        disk.write_all(&entry)
+            .map_err(|e| format!("assemble[50] {e}"))?;
     }
-    disk.seek(SeekFrom::Start(510)).map_err(|e| e.to_string())?;
-    disk.write_all(&[0x55, 0xaa]).map_err(|e| e.to_string())?;
+    disk.seek(SeekFrom::Start(510))
+        .map_err(|e| format!("assemble[51] {e}"))?;
+    disk.write_all(&[0x55, 0xaa])
+        .map_err(|e| format!("assemble[52] {e}"))?;
     for (image, offset) in [
         (&boot_image, boot_start as u64 * 512),
         (&root_image, root_start as u64 * 512),
     ] {
         disk.seek(SeekFrom::Start(offset))
-            .map_err(|e| e.to_string())?;
-        let mut input = fs::File::open(image).map_err(|e| e.to_string())?;
-        std::io::copy(&mut input, &mut disk).map_err(|e| e.to_string())?;
+            .map_err(|e| format!("assemble[53] {e}"))?;
+        let mut input = fs::File::open(image).map_err(|e| format!("assemble[54] {e}"))?;
+        std::io::copy(&mut input, &mut disk).map_err(|e| format!("assemble[55] {e}"))?;
     }
     Ok(())
 }
@@ -331,8 +384,8 @@ fn options(
 }
 fn scheme_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
     for entry in fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let ty = entry.file_type().map_err(|e| e.to_string())?;
+        let entry = entry.map_err(|e| format!("assemble[56] {e}"))?;
+        let ty = entry.file_type().map_err(|e| format!("assemble[57] {e}"))?;
         if ty.is_symlink() {
             return Err(format!(
                 "module tree contains symlink: {}",
@@ -373,12 +426,12 @@ fn run() -> Result<(), String> {
             };
             let store =
                 ruix_store::Store::open(opts.get("--store").map(String::as_str).unwrap_or(".ruix"))
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| format!("assemble[58] {e}"))?;
             let size = opts
                 .get("--size-mib")
                 .map(|s| s.parse::<u64>())
                 .transpose()
-                .map_err(|e| e.to_string())?
+                .map_err(|e| format!("assemble[59] {e}"))?
                 .unwrap_or(2048);
             assemble_image(
                 &store,
@@ -401,18 +454,20 @@ fn run() -> Result<(), String> {
             let roots_path = opts
                 .get("--roots")
                 .ok_or("system import requires --roots")?;
-            let manifest: ruix_common::SystemManifest =
-                serde_json::from_slice(&fs::read(&pos[0]).map_err(|e| e.to_string())?)
-                    .map_err(|e| e.to_string())?;
-            let roots: std::collections::BTreeMap<String, String> =
-                serde_json::from_slice(&fs::read(roots_path).map_err(|e| e.to_string())?)
-                    .map_err(|e| e.to_string())?;
+            let manifest: ruix_common::SystemManifest = serde_json::from_slice(
+                &fs::read(&pos[0]).map_err(|e| format!("assemble[60] {e}"))?,
+            )
+            .map_err(|e| format!("assemble[61] {e}"))?;
+            let roots: std::collections::BTreeMap<String, String> = serde_json::from_slice(
+                &fs::read(roots_path).map_err(|e| format!("assemble[62] {e}"))?,
+            )
+            .map_err(|e| format!("assemble[63] {e}"))?;
             let mut store =
                 ruix_store::Store::open(opts.get("--store").map(String::as_str).unwrap_or(".ruix"))
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| format!("assemble[64] {e}"))?;
             let generation = store
                 .create_generation_with_roots(&manifest, &roots)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| format!("assemble[65] {e}"))?;
             println!("{}", generation.id);
         }
         "gc" => {
@@ -421,8 +476,9 @@ fn run() -> Result<(), String> {
                 return Err(usage().into());
             }
             let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
-            let mut store = ruix_store::Store::open(path).map_err(|e| e.to_string())?;
-            for object in store.gc().map_err(|e| e.to_string())? {
+            let mut store =
+                ruix_store::Store::open(path).map_err(|e| format!("assemble[66] {e}"))?;
+            for object in store.gc().map_err(|e| format!("assemble[67] {e}"))? {
                 println!("collected {object}");
             }
         }
@@ -437,8 +493,8 @@ fn run() -> Result<(), String> {
                 .get("--socket")
                 .map(String::as_str)
                 .unwrap_or("/run/ruix/control.sock");
-            let response =
-                ruix_supervisor::control(socket, &pos.join(" ")).map_err(|e| e.to_string())?;
+            let response = ruix_supervisor::control(socket, &pos.join(" "))
+                .map_err(|e| format!("assemble[68] {e}"))?;
             if response.starts_with("error:") {
                 return Err(response.trim().to_owned());
             }
@@ -458,10 +514,11 @@ fn run() -> Result<(), String> {
                 .map(|p| fs::read_to_string(p).map_err(|e| format!("{p}: {e}")))
                 .collect::<Result<Vec<_>, _>>()?;
             let refs = sources.iter().map(String::as_str).collect::<Vec<_>>();
-            let manifest = ruix_evaluator::compose_systems(&refs).map_err(|e| e.to_string())?;
+            let manifest =
+                ruix_evaluator::compose_systems(&refs).map_err(|e| format!("assemble[69] {e}"))?;
             let mut store =
                 ruix_store::Store::open(opts.get("--store").map(String::as_str).unwrap_or(".ruix"))
-                    .map_err(|e| e.to_string())?;
+                    .map_err(|e| format!("assemble[70] {e}"))?;
             let generation = if let Some(path) = opts.get("--roots") {
                 let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
                 let roots: std::collections::BTreeMap<String, String> =
@@ -471,7 +528,7 @@ fn run() -> Result<(), String> {
             } else {
                 store.create_generation(&manifest)
             }
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("assemble[71] {e}"))?;
             println!("{}", generation.path);
         }
         "check-repo" => {
@@ -486,7 +543,7 @@ fn run() -> Result<(), String> {
             }
             files.sort();
             for f in &files {
-                ruix_evaluator::evaluate_file(f).map_err(|e| e.to_string())?;
+                ruix_evaluator::evaluate_file(f).map_err(|e| format!("assemble[72] {e}"))?;
                 println!("checked {}", f.display());
             }
             println!("checked {} module(s)", files.len());
@@ -501,7 +558,7 @@ fn run() -> Result<(), String> {
             scheme_files(&root.join("packages"), &mut files)?;
             files.sort();
             for f in &files {
-                ruix_evaluator::evaluate_file(f).map_err(|e| e.to_string())?;
+                ruix_evaluator::evaluate_file(f).map_err(|e| format!("assemble[73] {e}"))?;
                 println!("checked {}", f.display());
             }
             println!("checked {} package recipe(s)", files.len());
@@ -511,11 +568,14 @@ fn run() -> Result<(), String> {
             if pos.len() != 1 {
                 return Err(usage().into());
             }
-            let p = ruix_evaluator::evaluate_file(Path::new(&pos[0])).map_err(|e| e.to_string())?;
+            let p = ruix_evaluator::evaluate_file(Path::new(&pos[0]))
+                .map_err(|e| format!("assemble[74] {e}"))?;
             println!(
                 "{}",
-                String::from_utf8(ruix_common::canonical_json(&p).map_err(|e| e.to_string())?)
-                    .map_err(|e| e.to_string())?
+                String::from_utf8(
+                    ruix_common::canonical_json(&p).map_err(|e| format!("assemble[75] {e}"))?
+                )
+                .map_err(|e| format!("assemble[76] {e}"))?
             );
         }
         "closure" => {
@@ -524,8 +584,11 @@ fn run() -> Result<(), String> {
                 return Err(usage().into());
             }
             let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
-            let store = ruix_store::Store::open(path).map_err(|e| e.to_string())?;
-            for logical in store.closure(&roots).map_err(|e| e.to_string())? {
+            let store = ruix_store::Store::open(path).map_err(|e| format!("assemble[77] {e}"))?;
+            for logical in store
+                .closure(&roots)
+                .map_err(|e| format!("assemble[78] {e}"))?
+            {
                 println!("{logical}");
             }
         }
@@ -545,7 +608,7 @@ fn run() -> Result<(), String> {
                 }
             };
             ruix_store::unpack_archive(Path::new(&pos[0]), Path::new(&pos[1]), format)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| format!("assemble[79] {e}"))?;
         }
         "fetch-source" => {
             let (pos, opts) = options(rest, &["--store"])?;
@@ -553,10 +616,11 @@ fn run() -> Result<(), String> {
                 return Err(usage().into());
             }
             let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
-            let mut store = ruix_store::Store::open(path).map_err(|e| e.to_string())?;
+            let mut store =
+                ruix_store::Store::open(path).map_err(|e| format!("assemble[80] {e}"))?;
             let result = store
                 .fetch_source(&pos[0], &pos[1], &pos[2])
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| format!("assemble[81] {e}"))?;
             println!("{result}");
         }
         "import-seed" => {
@@ -565,10 +629,11 @@ fn run() -> Result<(), String> {
                 return Err(usage().into());
             }
             let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
-            let mut store = ruix_store::Store::open(path).map_err(|e| e.to_string())?;
+            let mut store =
+                ruix_store::Store::open(path).map_err(|e| format!("assemble[82] {e}"))?;
             let result = store
                 .import_seed(&pos[0], &pos[1], &pos[2])
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| format!("assemble[83] {e}"))?;
             println!("{result}");
         }
         "build" => {
@@ -578,15 +643,18 @@ fn run() -> Result<(), String> {
             }
             let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
             // Evaluate and validate before opening the store or starting a builder.
-            let plan =
-                ruix_evaluator::evaluate_file(Path::new(&pos[0])).map_err(|e| e.to_string())?;
-            let mut store = ruix_store::Store::open(path).map_err(|e| e.to_string())?;
+            let plan = ruix_evaluator::evaluate_file(Path::new(&pos[0]))
+                .map_err(|e| format!("assemble[84] {e}"))?;
+            let mut store =
+                ruix_store::Store::open(path).map_err(|e| format!("assemble[85] {e}"))?;
             let bwrap = Path::new(
                 opts.get("--bwrap")
                     .map(String::as_str)
                     .unwrap_or("/usr/bin/bwrap"),
             );
-            let result = store.build(&plan, bwrap).map_err(|e| e.to_string())?;
+            let result = store
+                .build(&plan, bwrap)
+                .map_err(|e| format!("assemble[86] {e}"))?;
             eprintln!(
                 "built {}, reused {} derivation(s)",
                 result.built.len(),
@@ -595,7 +663,7 @@ fn run() -> Result<(), String> {
             for root in plan.roots {
                 let meta = store
                     .output_metadata(&root.id, &root.output)
-                    .map_err(|e| e.to_string())?
+                    .map_err(|e| format!("assemble[87] {e}"))?
                     .ok_or("missing root output")?;
                 println!("{}", meta.path);
             }

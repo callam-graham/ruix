@@ -964,3 +964,26 @@ Next phase:
   `ruix system import` + `ruix image` assembled a 1,141,899,264-byte MBR disk
   (Syslinux FAT boot partition + ext4 root) for the core profile generation.
   Validation: workspace suite passed twice (40 groups, no failures).
+- **Phase 5 continuation — 2026-11-21 (first QEMU boot demonstrated):** Direct
+  repair session (Wheatley). The first boot attempt failed on three layered
+  issues, each fixed directly and verified: (1) QEMU's `-nographic` conflicts
+  with an explicit `-serial stdio` (image asserts via `-display none -serial
+  stdio -monitor none`); (2) the copied PID 1 was dynamically linked against
+  the host glibc that the image root does not contain — `ruix-init` now builds
+  as a static x86_64-unknown-linux-musl static-pie binary
+  (`RUSTFLAGS='-C target-feature=+crt-static'`), and the image assembly links
+  the generation profile's `bin`/`lib`/`libexec` at the root so musl loaders
+  resolve (sbin stays a real directory holding PID 1; `copy_tree` became
+  symlink-idempotent); (3) the service marker is verified by extracting the
+  ext4 root partition with dd (offset 133120 sectors) and reading it via
+  /sbin/debugfs. Result: `bootstrap/test-qemu-boot.sh` boots the generated MBR
+  disk (SeaBIOS + Syslinux FAT boot partition, TCG emulation — no /dev/kvm in
+  this LXC) and passes all serial assertions: initramfs mounts and discovers
+  the manifest, `ruix-init` runs as PID 1 and loads
+  `/etc/ruix/system.json`, the supervisor starts the shell service and its
+  control socket (`/run/ruix/ctl.sock`), and the shell service writes
+  `RUIX_SHELL_SERVICE_RAN` into the image (verified via debugfs). Remaining
+  Phase 5 gate work: SSH/getty inside the VM reachable from the host, boot
+  entries for retained generations, next-boot selection of a previous
+  generation, and the two-generation reboot/rollback demonstration.
+  Validation: workspace suite passed twice (40 groups, no failures).
