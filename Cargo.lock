@@ -1458,6 +1458,7 @@ dependencies = [
  "ruix-store",
  "ruix-supervisor",
  "serde_json",
+ "sha2",
  "tar",
  "tempfile",
 ]

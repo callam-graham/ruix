@@ -46,3 +46,36 @@ requiring cgroup delegation. It does not constrain a service that can move
 itself into another process group/session; production privilege separation and
 cgroup enforcement remain future work. Injectable spawners own equivalent
 cleanup behavior.
+
+## Phase 5 image assembly (first slice)
+
+The selected image boot format is Syslinux with SeaBIOS (legacy BIOS). `ruix
+image <generation-id> --kernel <bzImage> --busybox <busybox> --init <ruix-init>
+--output <root.ext4> --store <store-dir>` resolves the retained generation's
+`references.json`, stages its verified closure beneath `/ruix/store`, places the
+manifest at `/etc/ruix/system.json`, and populates ext4 using `mke2fs -d`. It
+also writes `/boot/vmlinuz`, `/boot/initramfs.cpio.gz`, and
+`/boot/syslinux.cfg`. No loop device, mount, or root access is needed. The image
+size defaults to 2048 MiB and can be set with `--size-mib`.
+
+For a local image-generation invocation after building `ruix` and `ruix-init`:
+
+```sh
+cargo build --workspace
+./target/debug/ruix image <retained-generation-id> \
+  --store .ruix \
+  --kernel /home/hermes/ruix-bootstrap/linux-kernel-out/bzImage \
+  --busybox <profile-busybox> \
+  --init ./target/debug/ruix-init \
+  --output ./ruix-root.ext4
+```
+
+The kernel argument must name the extracted bzImage from the staged Linux output;
+use `find /home/hermes/ruix-bootstrap -type f -name bzImage` to locate it.
+This slice emits configuration but does not install a Syslinux MBR/boot sector:
+Syslinux/extlinux installer tools are absent. The minimal initramfs mounts
+proc/sys/devtmpfs, runs mdev, raises loopback, scans sd/vd/hd block devices for
+the ext4 manifest, mounts the matching root read-write, and invokes
+`switch_root` with the manifest path. BusyBox must be usable in the initramfs (a static build is
+recommended). No QEMU boot has been attempted; this is not yet a bootable-image
+claim or the Phase 5 gate.

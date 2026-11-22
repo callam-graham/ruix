@@ -927,3 +927,27 @@ Next phase:
   `cargo fmt --all -- --check`. No Phase 4 checklist assertion remains
   undemonstrated. `bootstrap/README.md` and `docs/phase4-runtime.md` record
   commands, results, and the build/activation boundary.
+
+- **Phase 5 first slice — 2026-11-21 (in progress):** Chosen boot format is
+  Syslinux configuration with SeaBIOS legacy BIOS firmware. Implemented the
+  initial `ruix image` path: it resolves a retained generation's reference
+  closure, stages store objects under `/ruix/store`, writes the system manifest
+  and static files/accounts, copies the kernel and PID 1, creates a minimal
+  BusyBox initramfs, and invokes `/usr/sbin/mke2fs -d` to create ext4 without
+  mounting or loop devices. `mke2fs` and `debugfs` are installed; `genext2fs`
+  and Syslinux/extlinux installers are absent. The image currently contains a
+  Syslinux configuration but no installed boot sector, and the initramfs root
+  device discovery and dynamic BusyBox runtime closure require further work.
+  QEMU boot and the Phase 5 completion gate were not attempted. Validation and
+  exact remaining gaps will be recorded after this slice's test and workspace
+  checks. Next: complete bootloader installation/configuration and robust early
+  root discovery, networking and service setup, then run the Phase 5 gate.
+
+  Slice validation: `cargo check --workspace` passed;
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace` passed
+  (including the new CLI ext4 layout/configuration test and existing derivation,
+  network, and PID 1 tests); `cargo fmt --all -- --check` passed. The test used
+  `mke2fs -d` and `debugfs` without namespaces or QEMU. Repeatable staging and
+  current limitations are documented in `docs/phase4-runtime.md`; image
+  generation still requires first producing/retaining a generation and passing
+  explicit kernel, BusyBox, and ruix-init paths.

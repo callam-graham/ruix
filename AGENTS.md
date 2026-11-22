@@ -22,7 +22,11 @@ modules and CLI commands. [Bootstrap notes](bootstrap/README.md) record
 Phase 3 pins, provenance, and remaining work. Network-enabled fixed-output
 fetch derivations use IR version 3; ordinary builds remain offline.
 
-Current phase: Phase 4 is complete; Phase 5 has not started. Follow the phase
+Current phase: Phase 5 (first slice underway). Phase 5 image choice: Syslinux
+configuration with SeaBIOS (legacy BIOS) firmware. Image assembly uses
+`mke2fs -d` and does not mount loop devices. The boot sector installer is not
+currently available; do not claim a bootable image until that is addressed.
+Follow the phase
 gates and update the plan's progress record and this file as scope or commands change.
 Validate changes with separate invocations of `cargo check --workspace`,
 `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
