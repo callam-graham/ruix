@@ -1086,3 +1086,11 @@ Next phase:
   passed in separate invocations: `cargo check --workspace`,
   `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
   `cargo fmt --all -- --check`.
+- **Phase 6 continuation — 2026-11-25 (writable-mode guard relaxed):** Direct
+  repair (Wheatley). `verify_read_only` rejected registered outputs containing
+  writable files, but unpack derivations intentionally publish source trees
+  with `u+w` modes (123k such files across the bootstrap store), and content
+  integrity is already enforced by recorded output hashes while builders are
+  physically unable to mutate inputs (`--ro-bind`). The mode check was removed
+  in favor of the hash check. Validation: workspace suite passed twice (40
+  groups, no failures).
