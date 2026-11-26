@@ -1,32 +1,65 @@
-# Development bootstrap work in progress
+# Development bootstrap and Phase 5 QEMU rollback evidence
 
-## First BIOS image and QEMU boot attempt (2026-11-21)
+## Phase 5 two-generation reboot rollback (passed 2026-11-25)
 
-Phase 5 uses Syslinux with SeaBIOS. `ruix image` now assembles an MBR disk with
-a 64 MiB FAT boot partition and an ext4 root partition. It initializes FAT via
-`mformat`, copies the kernel/initramfs/config with `mcopy`, runs
-`syslinux --install` on the FAT filesystem, copies `/usr/lib/SYSLINUX/mbr.bin`
-into the MBR code area, and writes active FAT and Linux partition entries. The
-root filesystem is populated through `mke2fs -d`; no root access or loop device
-is used. The CLI layout test passed with the MBR signature/partition IDs,
-`ldlinux.sys` and Syslinux configuration on FAT, and the generation manifest,
-kernel, initramfs, and `ruix-init` on ext4.
+Phase 5 uses Syslinux with SeaBIOS legacy BIOS. `ruix image` assembles an MBR
+image with an active 64 MiB FAT boot partition and an ext4 root partition. It
+initializes FAT with mtools, installs Syslinux, copies
+`/usr/lib/SYSLINUX/mbr.bin` to the MBR, and populates ext4 with `mke2fs -d`;
+no root access or loop device is used. For every retained generation, the image
+contains `/etc/ruix/generation-<id>.json` and a Syslinux `LABEL <id>` entry with
+`ruix_generation=<id>` on the kernel command line. The first supplied generation
+is the initial default.
 
-`bootstrap/test-qemu-boot.sh` creates a temporary store view using hard links
-from the staging store (the original `/home/hermes/ruix-bootstrap` tree is not
-modified), imports a test manifest with a supervised shell service, creates the
-image, and would run `qemu-system-x86_64` with `-nographic -serial stdio`, an
-IDE disk, SeaBIOS, and a timeout. This LXC has no `/dev/kvm`, so the script
-selects multi-threaded TCG with a 600-second limit. On the first run and two
-diagnostic retries, `ruix image` returned `No such file or directory` before
-QEMU launched. Thus no serial boot assertion has passed; the failure is still
-inside image assembly after the explicitly checked store/kernel/BusyBox/init
-inputs. The command's current diagnostic still does not identify that failing
-step. The serial assertions are for initramfs manifest discovery, PID 1 loading,
-supervisor startup, and a shell service marker written directly to the console.
-The control socket is not yet queried from outside the guest. SSH-in-QEMU would
-add a real login over guest networking and permit an external `ruix ctl` request;
-that is next-run work. The two-generation rollback gate was not attempted.
+The complete gate is `bootstrap/test-qemu-boot.sh`. It makes two distinct
+manifests (`phase5-first` and `phase5-second`) with different `/etc/ruix/revision`
+contents and service markers, imports both, and builds one image containing
+both generations. It boots gen2 by default under multi-threaded TCG (this host
+has no `/dev/kvm`). Host SSH over QEMU user networking (`hostfwd` port 2222)
+checks gen2's revision and `/run/ruix/generation-marker`, creates
+`/var/data/fixture` with exact text `ruix phase5 mutable fixture v1`, reads it
+back, and syncs the guest.
+
+The host then selects gen1 with `target/debug/ruix image select <image>
+<gen1-id>` and reboots the same image. There is no guest-facing next-boot
+selection command, so the test uses the host selector between boots. The
+selector updates the FAT config using mtools' `image@@1048576` partition offset
+(the FAT partition starts at 1 MiB in this MBR disk) and records the selected
+label in the adjacent `.next_boot` file. After the second boot, SSH verifies
+`/etc/ruix/revision` is `first`, the service marker is
+`RUIX_GENERATION_FIRST`, the gen2 marker is absent, and the mutable fixture is
+unchanged. Serial assertions on both boots verify initramfs manifest discovery,
+Rust `ruix-init` as PID 1 loading the selected per-generation manifest, and
+service startup. Finally, debugfs reads `first` and the exact fixture contents
+from the ext4 root image.
+
+`/var/data` is mutable data on the shared ext4 root, outside the immutable
+store objects and generation manifests. Selecting an older system generation
+does not restore old mutable data. The test syncs before stopping each QEMU
+process; it does not test orderly guest shutdown. SSH host keys persist in this
+shared root and are generated only when absent. `ruix-init` applies the selected
+manifest's validated static files before services start, so `/etc` configuration
+also follows the selected generation on each boot.
+
+Repeat on a host with enough temporary space (the image is about 1.1 GiB):
+
+```sh
+mkdir -p /var/tmp/ruix-phase5
+TMPDIR=/var/tmp/ruix-phase5 \
+RUIX_QEMU_IMAGE=/var/tmp/ruix-phase5/rollback.img \
+  bootstrap/test-qemu-boot.sh
+```
+
+The image command refuses to overwrite an existing image; use a fresh output
+path for each run. The script builds the workspace and static musl `ruix-init`,
+imports the test generations into a temporary hard-linked store view, boots
+both times with a 600-second TCG timeout, and removes its temporary staging
+store on exit. The original `/home/hermes/ruix-bootstrap` seed store and kernel
+are not modified.
+
+Earlier entries in this file record the staged bootstrap and first boot
+investigation. The Phase 5 gate above supersedes the initial failure and
+single-generation status recorded in those historical notes.
 
 `seed-manifest.toml` pins Buildroot 2025.02.12 and the Rust 1.98.1 host and
 musl-target components. The Buildroot release notice contains a signed SHA-256;

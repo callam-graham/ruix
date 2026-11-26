@@ -343,8 +343,8 @@ The phases below are planned work, not evidence of implemented features. Update
 this record after each gate with the demonstration commands/results and remaining
 limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 
-- **Current state:** Phase 4 is complete; Phases 0–3 are complete and Phase 5
-  has not started. Phase 4
+- **Current state:** Phases 0–5 are complete; Phase 6 (self-hosting toolchains)
+  is next. Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,
@@ -1010,3 +1010,40 @@ Next phase:
   key over the forwarded port and receives `RUIX_HOST_SSH_OK`
   (script exit 0). Validation: workspace suite passed (40 groups, no
   failures).
+- **Phase 5 completion — 2026-11-25 (two-generation QEMU reboot rollback):**
+  `bootstrap/test-qemu-boot.sh` now imports distinct `phase5-first` and
+  `phase5-second` generations, creates one image with both per-generation
+  manifests and Syslinux labels, and boots gen2 as the default. The script
+  builds the static musl `ruix-init`, creates the image, and uses multi-threaded
+  TCG because `/dev/kvm` is absent. On gen2, host SSH verified `/etc/ruix/revision`
+  equals `second` and `/run/ruix/generation-marker` equals
+  `RUIX_GENERATION_SECOND`; SSH created `/var/data/fixture` with exact contents
+  `ruix phase5 mutable fixture v1`, read it back, and ran `sync`. The host then
+  ran `target/debug/ruix image select <image> <gen1-id>` between VM boots.
+  This selector uses mtools' `image@@1048576` form to edit Syslinux config in
+  the FAT partition at 1 MiB inside the MBR image; no guest selection command
+  exists yet. After terminating QEMU and booting the same image again, serial
+  assertions observed initramfs manifest discovery, the Rust `ruix-init` PID 1
+  loading gen1's `/etc/ruix/generation-<id>.json`, service startup, and the
+  `RUIX_GENERATION_FIRST` service marker. SSH verified revision `first`, the
+  first-generation marker, that the second-generation marker was absent, and
+  the fixture's exact contents. After another guest `sync`, `/sbin/debugfs`
+  independently read `first` from `/etc/ruix/revision` and the unchanged
+  fixture from `/var/data/fixture` in the ext4 root partition.
+
+  This gate exposed and fixed two boot-path gaps. `ruix image select` previously
+  gave the whole MBR image to mtools, which failed with “non DOS media”; it now
+  addresses the embedded FAT partition. Also, image assembly initially put the
+  first listed generation's static files at root for every boot. `ruix-init`
+  now validates and applies static files from the selected boot manifest before
+  starting services, so configuration follows the selected generation.
+  `/var/data` is mutable data on the shared ext4 root, outside immutable store
+  objects and generation manifests; rollback therefore leaves it in place and
+  does not restore prior data contents automatically. The root SSH key is also
+  retained across boots, so the test service only generates it when absent.
+  The script exits 0 with all serial, SSH, fixture, selection, and debugfs
+  assertions passing. No KVM, real firmware hardware, or orderly guest shutdown
+  was used; each VM was stopped after syncing through SSH. Required validation
+  passed in separate invocations: `cargo check --workspace`,
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
+  `cargo fmt --all -- --check`.

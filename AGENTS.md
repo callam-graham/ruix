@@ -22,14 +22,18 @@ modules and CLI commands. [Bootstrap notes](bootstrap/README.md) record
 Phase 3 pins, provenance, and remaining work. Network-enabled fixed-output
 fetch derivations use IR version 3; ordinary builds remain offline.
 
-Current phase: Phase 5 (first QEMU boot attempt underway). Phase 5 image choice:
+Current phase: Phase 6 (self-hosting toolchains); Phase 5's two-generation
+QEMU reboot rollback gate passed. Phase 5 image choice:
 Syslinux with SeaBIOS (legacy BIOS), using an MBR, FAT boot partition, and ext4
 root. Image assembly installs Syslinux with mtools and `/usr/lib/SYSLINUX/mbr.bin`;
 it uses `mke2fs -d` and does not mount loop devices. `bootstrap/test-qemu-boot.sh`
-records the first boot invocation; QEMU is TCG-only when `/dev/kvm` is absent.
-The first real image attempt failed before QEMU launch, so do not claim a
-successful boot until serial assertions pass. Follow the phase gates and update
-the plan's progress record and this file as scope or commands change.
+builds and boots two generations in one image, tests host SSH, selects gen1
+with `ruix image select`, and checks mutable-data survival; run it with a fresh
+`RUIX_QEMU_IMAGE` path and sufficient temporary space. QEMU uses TCG when
+`/dev/kvm` is absent. `ruix-init` applies selected-manifest static files at boot;
+mutable `/var/data` remains shared across generation rollbacks. Follow the phase
+gates and update the plan's progress record and this file as scope or commands
+change.
 Validate changes with separate invocations of `cargo check --workspace`,
 `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
 `cargo fmt --all -- --check`.

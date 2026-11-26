@@ -462,9 +462,13 @@ fn run() -> Result<(), String> {
                 }
                 let tmp = tempfile::tempdir().map_err(|e| format!("image select: {e}"))?;
                 let cfg = tmp.path().join("syslinux.cfg");
+                // Syslinux lives in the FAT partition beginning at the 1 MiB
+                // disk offset. Point mtools at that partition inside the MBR
+                // image instead of interpreting the whole disk as a FAT image.
+                let fat_partition = format!("{}@@1048576", image.display());
                 let status = std::process::Command::new("mcopy")
                     .args(["-i"])
-                    .arg(image)
+                    .arg(&fat_partition)
                     .arg("::syslinux.cfg")
                     .arg(&cfg)
                     .status()
@@ -495,7 +499,7 @@ fn run() -> Result<(), String> {
                 fs::write(&cfg, updated).map_err(|e| format!("write syslinux.cfg: {e}"))?;
                 let status = std::process::Command::new("mcopy")
                     .args(["-o", "-i"])
-                    .arg(image)
+                    .arg(&fat_partition)
                     .arg(&cfg)
                     .arg("::syslinux.cfg")
                     .status()

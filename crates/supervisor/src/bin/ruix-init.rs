@@ -5,12 +5,37 @@ use ruix_supervisor::{
 };
 use std::{
     env, fs,
-    path::PathBuf,
+    path::{Component, Path, PathBuf},
     process::ExitCode,
     sync::{Arc, Mutex},
     thread,
     time::Duration,
 };
+
+fn apply_static_files(manifest: &SystemManifest) -> Result<(), String> {
+    for (path, contents) in &manifest.static_files {
+        let relative = Path::new(
+            path.strip_prefix('/')
+                .ok_or_else(|| format!("static configuration path is not absolute: {path}"))?,
+        );
+        if relative.as_os_str().is_empty()
+            || relative
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+        {
+            return Err(format!("unsafe static configuration path: {path}"));
+        }
+        let target = Path::new("/").join(relative);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).map_err(|error| {
+                format!("create configuration parent {}: {error}", parent.display())
+            })?;
+        }
+        fs::write(&target, contents)
+            .map_err(|error| format!("write configuration {}: {error}", target.display()))?;
+    }
+    Ok(())
+}
 
 fn run() -> Result<(), String> {
     let mut args = env::args_os().skip(1);
@@ -33,6 +58,7 @@ fn run() -> Result<(), String> {
     manifest
         .validate()
         .map_err(|e| format!("invalid manifest: {e}"))?;
+    apply_static_files(&manifest)?;
     eprintln!(
         "ruix-init: PID 1 loaded manifest {}",
         PathBuf::from(&manifest_path).display()
