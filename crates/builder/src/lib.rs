@@ -322,6 +322,9 @@ pub fn run(
     scratch_store: &Path,
     bwrap: &Path,
 ) -> Result<(), Error> {
+    if !derivation.phases.is_empty() {
+        return run_phases(derivation, inputs, labels, scratch_store, bwrap);
+    }
     if derivation.network
         && (derivation.outputs.len() != 1
             || !derivation
@@ -529,6 +532,229 @@ pub fn run(
     let status = cmd.arg("--").arg(builder).args(&derivation.args).status()?;
     if !status.success() {
         return Err(Error::Failed(status));
+    }
+    Ok(())
+}
+
+fn run_phases(
+    d: &Derivation,
+    inputs: &BTreeMap<String, PathBuf>,
+    labels: &BTreeMap<String, String>,
+    scratch: &Path,
+    bwrap: &Path,
+) -> Result<(), Error> {
+    if !bwrap.is_absolute() {
+        return Err(Error::Invalid("bubblewrap path must be absolute".into()));
+    }
+    let tree = tempfile::tempdir()?;
+    let mut op_inputs = BTreeMap::new();
+    let mut op_paths = BTreeMap::new();
+    for (label, logical) in labels {
+        if let Some(host) = inputs.get(logical) {
+            op_inputs.insert(label.clone(), host.clone());
+            op_paths.insert(label.clone(), logical.clone());
+        }
+    }
+    let outputs: BTreeMap<_, _> = d
+        .outputs
+        .keys()
+        .map(|n| {
+            Ok((
+                n.clone(),
+                scratch.join(
+                    d.output_path(n)
+                        .map_err(|e| Error::Invalid(e.to_string()))?
+                        .rsplit('/')
+                        .next()
+                        .unwrap(),
+                ),
+            ))
+        })
+        .collect::<std::result::Result<_, Error>>()?;
+    let output_logical: BTreeMap<_, _> = d
+        .outputs
+        .keys()
+        .map(|n| {
+            Ok((
+                n.clone(),
+                d.output_path(n)
+                    .map_err(|e| Error::Invalid(e.to_string()))?,
+            ))
+        })
+        .collect::<std::result::Result<_, Error>>()?;
+    for out in outputs.values() {
+        std::fs::create_dir_all(out)?;
+    }
+    for phase in &d.phases {
+        let fail = |e: Error| Error::Invalid(format!("phase {}: {e}", phase.name));
+        execute_operations(&phase.operations, &op_inputs, &op_paths, tree.path()).map_err(fail)?;
+        for f in &phase.generated_files {
+            let dest = safe_build_path(tree.path(), &f.path)?;
+            if let Some(p) = dest.parent() {
+                std::fs::create_dir_all(p)?;
+            }
+            let content = if f.content_parts.is_empty() {
+                f.contents.clone()
+            } else {
+                let mut s = String::new();
+                for p in &f.content_parts {
+                    match p {
+                        ruix_common::GeneratedFilePart::Literal { text } => s.push_str(text),
+                        ruix_common::GeneratedFilePart::InputPath { input, components } => {
+                            let mut v = labels
+                                .get(input)
+                                .ok_or_else(|| Error::Invalid(format!("unknown input {input}")))?
+                                .clone();
+                            for c in components {
+                                v.push('/');
+                                v.push_str(c);
+                            }
+                            s.push_str(&v);
+                        }
+                    }
+                }
+                s
+            };
+            std::fs::write(dest, content).map_err(|e| fail(e.into()))?;
+        }
+        for e in &phase.derived_env {
+            let mut value = e.format.clone();
+            for (i, p) in e.input_paths.iter().enumerate() {
+                let base = labels
+                    .get(&p.input)
+                    .ok_or_else(|| Error::Invalid(format!("unknown input {}", p.input)))?;
+                let path = p.components.iter().fold(base.clone(), |mut a, b| {
+                    a.push('/');
+                    a.push_str(b);
+                    a
+                });
+                value = value.replace(&format!("{{{i}}}"), &path);
+            }
+        }
+        let replace = |s: &str| {
+            let mut v = s.to_string();
+            for (k, path) in labels {
+                v = v.replace(&format!("@input:{k}/"), &format!("{path}/"));
+                v = v.replace(&format!("@input:{k}"), path);
+            }
+            for (k, path) in &output_logical {
+                v = v.replace(&format!("@output:{k}"), path);
+            }
+            v.replace("@build", "/tmp")
+        };
+        let mut cmd = Command::new(bwrap);
+        cmd.env_clear()
+            .stdin(Stdio::null())
+            .stdout(Stdio::from(std::fs::File::create(
+                tree.path().join(format!("{}.stdout", phase.name)),
+            )?))
+            .stderr(Stdio::from(std::fs::File::create(
+                tree.path().join(format!("{}.stderr", phase.name)),
+            )?));
+        cmd.args([
+            "--unshare-user",
+            "--unshare-pid",
+            "--unshare-uts",
+            "--unshare-ipc",
+            "--unshare-net",
+            "--uid",
+            "0",
+            "--gid",
+            "0",
+            "--die-with-parent",
+            "--new-session",
+            "--cap-drop",
+            "ALL",
+            "--clearenv",
+            "--dir",
+            "/ruix",
+            "--bind",
+        ])
+        .arg(scratch)
+        .arg("/ruix/store")
+        .args(["--bind"])
+        .arg(tree.path())
+        .arg("/tmp")
+        .args([
+            "--dir",
+            "/dev",
+            "--dev-bind",
+            "/dev/null",
+            "/dev/null",
+            "--setenv",
+            "SOURCE_DATE_EPOCH",
+            "1",
+        ]);
+        for (logical, host) in inputs {
+            cmd.arg("--ro-bind").arg(host).arg(logical);
+        }
+        for o in &phase.outputs {
+            let host = outputs.get(o).ok_or_else(|| {
+                Error::Invalid(format!("phase {} unknown output {o}", phase.name))
+            })?;
+            let logical = &output_logical[o];
+            cmd.arg("--bind").arg(host).arg(logical);
+        }
+        cmd.arg("--chdir").arg(
+            phase
+                .working_directory
+                .as_deref()
+                .map(replace)
+                .unwrap_or_else(|| "/tmp".into()),
+        );
+        let mut env = d.env.clone();
+        env.extend(phase.env.clone());
+        for e in &phase.derived_env {
+            let mut value = e.format.clone();
+            for (i, p) in e.input_paths.iter().enumerate() {
+                let mut path = labels
+                    .get(&p.input)
+                    .ok_or_else(|| Error::Invalid("derived env input missing".into()))?
+                    .clone();
+                for c in &p.components {
+                    path.push('/');
+                    path.push_str(c);
+                }
+                value = value.replace(&format!("{{{i}}}"), &path);
+            }
+            env.insert(e.key.clone(), value);
+        }
+        for (k, v) in env {
+            cmd.arg("--setenv").arg(k).arg(replace(&v));
+        }
+        for (k, path) in labels {
+            cmd.arg("--setenv").arg(label_env("INPUT", k)).arg(path);
+        }
+        let status = cmd
+            .arg("--")
+            .arg(replace(&phase.argv[0]))
+            .args(phase.argv.iter().skip(1).map(|s| replace(s)))
+            .status()
+            .map_err(|e| fail(e.into()))?;
+        if !status.success() {
+            return Err(Error::Invalid(format!(
+                "phase {} failed with {status}; logs: {}",
+                phase.name,
+                tree.path().display()
+            )));
+        }
+        for install in &phase.installs {
+            let out = outputs
+                .get(&install.output)
+                .ok_or_else(|| Error::Invalid(format!("phase {} unknown output", phase.name)))?;
+            for (src, dst) in install.sources.iter().zip(&install.destinations) {
+                let from = safe_build_path(tree.path(), src)?;
+                let to = out.join(dst);
+                if let Some(p) = to.parent() {
+                    std::fs::create_dir_all(p)?;
+                }
+                if from.is_dir() {
+                    copy_tree(&from, &to)?;
+                } else {
+                    std::fs::copy(from, to)?;
+                }
+            }
+        }
     }
     Ok(())
 }
