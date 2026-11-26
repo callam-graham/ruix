@@ -339,6 +339,55 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 6 continuation — 2026-11-26 (GCC stage 1, complete):** Added
+  `scheme/packages/gcc.scm` and `bootstrap/prepare-gcc-rebuild.sh`: GCC 13.4.0
+  from the pinned Buildroot source cache (SHA-256
+  `9c4ce6dbb040568fdc545588ac03c5cbc95a8dbf0c7aa490170843afb59ca8f5`) with
+  GMP 6.3.0, MPFR 4.1.1, and MPC 1.3.1 as in-tree prerequisites wired through
+  the new input-resolved `symlink` targets (`@input:<label>/<subdir>` resolves
+  to the input's logical store path); configure with
+  `--with-sysroot=/tmp/sysroot` + `--with-build-sysroot=/tmp/sysroot` (the
+  sysroot staged as a symlink to the SDK's musl sysroot),
+  `--enable-languages=c,c++`, `--disable-nls --disable-multilib
+  --disable-libssp --disable-libsanitizer --disable-gprofng`, `MAKEINFO=true`
+  as a make command-line variable, CC/CXX/CC_FOR_BUILD/CXX_FOR_BUILD pointed
+  at the SDK's musl cross GCC (whose cc1 needs the SDK's host libmpc/libmpfr,
+  hence the LD_LIBRARY_PATH fix), and the install phase running
+  `make install DESTDIR=@output:out` so the complete toolchain tree (usr/bin,
+  libexec/cc1+cc1plus+collect2, target headers, crt objects, target libs)
+  lands directly in the published store object.
+  Debugging this slice surfaced and fixed two systemic issues: (1) the
+  unpacker's 100k archive-entry limit rejected GCC's 130,852-entry tarball —
+  raised to 500k (the 4 GiB extraction cap still bounds decompression bombs;
+  the archives are hash-pinned seeds) and the unpacker was rebuilt with the
+  release static flags and repinned everywhere; (2) the freshly built
+  compiler's option tables were corrupted — `-std=gnu++98` et al. carried
+  all-zero language flags and invalid enum indices, so the new cc1plus
+  treated every `-std=` as an invalid `-Werror=` argument and compiled
+  libstdc++'s c++98 sources in C++17 mode, and libgcc lost its sysroot
+  include path. Root cause: GCC generates its option tables with awk, and
+  the sandbox's first PATH entry was busybox awk, which is not
+  GCC-script-compatible. The recipe now stages the host mawk (glibc dynamic,
+  runs under the mounted GNU loader) as `tools/awk` ahead of the SDK on
+  PATH. Disk exhaustion (100%) during one attempt was resolved by deleting
+  the retained debug trees; `RUIX_KEEP_BUILD_TREE=1` trees are now cleaned
+  promptly after diagnosis.
+  Validation: the rebuild published
+  `/ruix/store/fptphwty4jgkbm5n6ktmgynsunrdsdizee37otw6nsjpbvyld4aa-gcc-out`
+  with `usr/bin/x86_64-buildroot-linux-musl-{gcc,g++,cpp}`,
+  `usr/libexec/gcc/x86_64-buildroot-linux-musl/13.4.0/{cc1,cc1plus,collect2}`,
+  and the full target headers/libs; inside a sandbox carrying that object
+  plus the seed SDK's `as`/`ld` (bound at a `-B` tools dir) and the musl
+  sysroot, the rebuilt gcc prints `x86_64-buildroot-linux-musl-gcc (GCC)
+  13.4.0`, compiles a stdio hello program, and the binary runs and prints
+  `built by the ruix-rebuilt gcc`. `-fno-use-linker-plugin` was needed in
+  that probe because the seed SDK `ld` cannot load GCC's glibc-linked LTO
+  plugin under the musl loader (documented as a probe-environment quirk, not
+  a recipe change). The imported Buildroot SDK remains the trusted compiler
+  seed that BUILT this GCC; no seed-trust reduction is claimed yet. Next:
+  Rust/Cargo recipes, rebuild ruix with the new toolchain, representative
+  package/system build.
+
 - **Phase 6 continuation — 2026-11-26 (binutils slice, complete):** Added
   `scheme/packages/binutils.scm` (configure/compile/install phases with the
   same runtime-mount pattern as zlib, 35 staged busybox applets, GNU loader +

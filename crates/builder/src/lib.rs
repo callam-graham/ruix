@@ -141,8 +141,7 @@ pub fn execute_operations(
                 // can link in-tree prerequisites (e.g. GCC's gmp/mpfr/mpc).
                 let mut resolved = target.clone();
                 for (k, path) in input_paths {
-                    resolved =
-                        resolved.replace(&format!("@input:{k}"), path);
+                    resolved = resolved.replace(&format!("@input:{k}"), path);
                 }
                 if let Some(p) = destination.parent() {
                     std::fs::create_dir_all(p)?;
@@ -830,9 +829,15 @@ fn run_phases(
                 log_candidates.push(tree.path().join(rel).join("config.log"));
             }
             log_candidates.push(tree.path().join("config.log"));
-            for name in ["configure.stderr", "configure.stdout"] {
+            let phase_logs: Vec<String> = vec![
+                format!("{}.stderr", phase.name),
+                format!("{}.stdout", phase.name),
+                "configure.stderr".into(),
+                "configure.stdout".into(),
+            ];
+            for name in phase_logs {
                 {
-                    let candidate = tree.path().join(name);
+                    let candidate = tree.path().join(&name);
                     if let Ok(log) = std::fs::read_to_string(&candidate) {
                         let tail: Vec<&str> = log.lines().rev().take(20).collect();
                         log_tail.push_str(&format!(
@@ -846,7 +851,12 @@ fn run_phases(
             for candidate in &log_candidates {
                 if let Ok(log) = std::fs::read_to_string(candidate) {
                     let tail: Vec<&str> = log.lines().rev().take(30).collect();
-                    log_tail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+                    let tail_text = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+                    log_tail.push_str(&format!(
+                        "\n--- {} tail ---\n{}",
+                        candidate.file_name().unwrap_or_default().to_string_lossy(),
+                        tail_text
+                    ));
                     break;
                 }
             }
