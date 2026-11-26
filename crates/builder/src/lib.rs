@@ -284,6 +284,26 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<(), Error> {
         }
     } else {
         std::fs::copy(src, dst)?;
+        // Preserve the source mtime: fs::copy stamps every file with "now",
+        // so a source tree whose generated files sort before their generators
+        // (e.g. arparse.c vs arparse.y) would look stale and make would
+        // regenerate them with tools the sandbox may not carry (bison, perl).
+        if let Ok(src_meta) = std::fs::metadata(src) {
+            if let Ok(modified) = src_meta.modified() {
+                use std::os::unix::fs::PermissionsExt;
+                let dst_meta = std::fs::symlink_metadata(dst)?;
+                let original_mode = dst_meta.permissions().mode();
+                let writable =
+                    std::fs::Permissions::from_mode((original_mode & !0o222) | 0o200);
+                std::fs::set_permissions(dst, writable)?;
+                if let Ok(f) = std::fs::File::options().write(true).open(dst) {
+                    if f.set_times(std::fs::FileTimes::new().set_modified(modified)).is_ok() {
+                        let restore = std::fs::Permissions::from_mode(original_mode);
+                        std::fs::set_permissions(dst, restore)?;
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }

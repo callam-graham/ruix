@@ -339,6 +339,34 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 6 continuation — 2026-11-26 (binutils slice, complete):** Added
+  `scheme/packages/binutils.scm` (configure/compile/install phases with the
+  same runtime-mount pattern as zlib, 35 staged busybox applets, GNU loader +
+  glibc runtime + musl loader mounts) and
+  `bootstrap/prepare-binutils-rebuild.sh` (imports the pinned
+  binutils-2.43.1 source, SHA-256
+  `13f74202a3c4c51118b797a39ea4200d3f6cfbe224da6d1d95bb938480132dfd`,
+  re-verified against the Buildroot download cache). Build fixes found by
+  running it: bison/perl/flex regeneration triggered by mtime skew was fixed
+  in the builder — `copy_tree` now preserves source mtimes (it chmods the
+  copy writable, applies `File::set_times` with the source mtime, then
+  restores the mode), so shipped generated files (arparse.c, *.info manpage
+  sources) are never older than their generators; doc submakes get
+  `MAKEINFO=true` as a make command-line variable (environment did not
+  override the recursive invocation); gprofng is disabled (`--disable-gprofng`)
+  because its man pages require host perl. The install phase stages
+  `DESTDIR=/tmp/destdir` and `install-files` selects ten target tools (ld, as,
+  ar, ranlib, nm, objdump, objcopy, readelf, strip, strings) into `bin/`.
+  Validation: `ruix eval` lowers the module to IR v4; the rebuild published
+  `/ruix/store/fkciqzbjyjp5hg2pnusvgfiua65j7tdyvpml4oothxvzzxcc7dra-binutils-out`
+  whose `ld` is an ELF x86-64 PIE with interpreter `/lib/ld-musl-x86_64.so.1`
+  and `NEEDED libc.so`; `ld --version` executed inside a bwrap sandbox with
+  the mounted musl loader prints `GNU ld (GNU Binutils) 2.43.1`. The imported
+  Buildroot SDK cross-GCC (seed) compiled everything; the seed boundary is
+  unchanged. A duplicate applet symlink (basename) was removed after the
+  builder surfaced a File-exists failure. Next: GCC stage 1 (GMP, MPFR, MPC,
+  ISL prerequisites from the pinned source cache), then Rust/Cargo recipes.
+
 - **Phase 6 continuation — 2026-11-26 (zlib recipe slice, complete):** Phase
   execution for `phase-derivation` recipes now works end to end. Gaps fixed in
   order: (1) `run_phases` had never bound runtime mounts for phase
