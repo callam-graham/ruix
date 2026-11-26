@@ -14,7 +14,7 @@ for lib in libdl.so.2 librt.so.1 libpthread.so.0 libc.so.6 libgcc_s.so.1 libm.so
 done
 tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C "$cache_dir/gnu-runtime" -cf "$cache_dir/gnu-runtime.tar" .
 ruix=target/debug/ruix
-"$ruix" import-seed "$helper_dir/ruix-source" ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c unpacker --store "$store_dir"
+"$ruix" import-seed "$helper_dir/ruix-source" 5b13129c48fdf5d687334818ed4d28f6a9ba1fa56454c78e4da781a0b2568cb3 unpacker --store "$store_dir"
 "$ruix" import-seed "$helper_dir/ruix-run" 2312da3b61868aca111d8d8cbd29cf497edec0cd1a5440825173d6d18a53c42e runner --store "$store_dir"
 "$ruix" import-seed "$helper_dir/ruix-sysroot" cabd8f6d9295ed02c56f817d180095c0b8100643a2d02a820e2ed8a3230b61c5 sysroot-helper --store "$store_dir"
 "$ruix" import-seed "$cache_dir/gnu-runtime.tar" 2280a78917c4f6e09ec4ce8e3b1bc9c368b3881376ba6baa515b0d2057e6a46c gnu-libs-source --store "$store_dir"

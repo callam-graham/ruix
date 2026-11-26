@@ -136,10 +136,18 @@ pub fn execute_operations(
         match op {
             BuildOperation::Mkdir { .. } => std::fs::create_dir_all(destination)?,
             BuildOperation::Symlink { target, .. } => {
+                // Targets may reference declared inputs (@input:<label>[/sub])
+                // which resolve to the input's logical store path, so recipes
+                // can link in-tree prerequisites (e.g. GCC's gmp/mpfr/mpc).
+                let mut resolved = target.clone();
+                for (k, path) in input_paths {
+                    resolved =
+                        resolved.replace(&format!("@input:{k}"), path);
+                }
                 if let Some(p) = destination.parent() {
                     std::fs::create_dir_all(p)?;
                 }
-                symlink(target, destination)?;
+                symlink(&resolved, &destination)?;
             }
             BuildOperation::CopyTree {
                 input,

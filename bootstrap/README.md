@@ -169,7 +169,7 @@ RUIX_SOURCE_HELPER=/tmp/ruix-phase3-bootstrap/helper-target/x86_64-unknown-linux
 ```
 
 On this host the helper SHA-256 was
-`ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c`.
+`5b13129c48fdf5d687334818ed4d28f6a9ba1fa56454c78e4da781a0b2568cb3`.
 `file` identified it as a static PIE. The integration test imports that helper
 and a source tar as explicit seeds, evaluates the Steel `unpack-source` helper,
 and unpacks the archive in the ordinary offline namespace build. Without
@@ -382,7 +382,7 @@ bison `ce6eb1f7aad18850e32d223a68f54bcbe756d74f138c8ec5460ad9d220f4d335` and
 flex `75f963765232c356d0a2fb70e780dfa9de2425aca036ec60eefb7fc98a2c905b`.
 The generated `kernel-host-tools.tar` is 1,843,200 bytes. `prepare-linux-config.sh`
 rebuilt `ruix-source` as
-`ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c`, and the
+`5b13129c48fdf5d687334818ed4d28f6a9ba1fa56454c78e4da781a0b2568cb3`, and the
 scripts now expect this artifact from the current workspace build. It is
 a local development helper hash, not a portable reproducibility claim.
 

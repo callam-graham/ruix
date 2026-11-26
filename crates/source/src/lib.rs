@@ -19,7 +19,7 @@ pub enum Error {
 }
 pub type Result<T> = std::result::Result<T, Error>;
 const MAX_EXTRACTED: u64 = 4 * 1024 * 1024 * 1024;
-const MAX_ENTRIES: usize = 100_000;
+const MAX_ENTRIES: usize = 500_000;
 
 #[derive(Clone, Copy, Debug)]
 pub enum ArchiveFormat {
