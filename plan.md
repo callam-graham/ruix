@@ -344,7 +344,7 @@ this record after each gate with the demonstration commands/results and remainin
 limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 
 - **Current state:** Phases 0–5 are complete; Phase 6 (self-hosting toolchains)
-  is next. Phase 4
+  is in progress. Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,
@@ -433,8 +433,28 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   extension and recipe migrations (musl, BusyBox, uutils echo) were not
   implemented; no language extension behavior was demonstrated. The final
   profile gate was not started.
-- **Next phase:** Complete Phase 3.
-- **Completed implementation phases:** Phases 0–2.
+- **Historical Phase 3 status:** The continuation entries below document
+  earlier work; Phase 3 is complete as of the Phase 5 gate recorded in section 8.
+  Current work is Phase 6; Phases 0–5 are complete.
+
+- **Phase 6 first slice — 2026-11-25:** Added
+  [`docs/phase6-selfhost.md`](docs/phase6-selfhost.md) with the pinned
+  Buildroot/Rust seed boundary, staged binutils 2.43.1 source digest, intended
+  GCC two-stage trust transition, Rust/Cargo and support-tool recipe order, and
+  host/resource assumptions. Added a non-namespace evaluator lowering fixture
+  for the proposed three-phase binutils bootstrap build; it passes under
+  `CARGO_BUILD_JOBS=1 cargo test -p ruix-evaluator
+  phase6_binutils_recipe_lowers_declared_seed_toolchain_and_source`.
+  The required validations passed separately: `cargo check --workspace`,
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace`, and
+  `cargo fmt --all -- --check`.
+  This only demonstrates deterministic IR lowering and declared input/output
+  shape. The current builder does not execute arbitrary phase argv/env or file
+  installation, so no executable binutils recipe or namespace rebuild was
+  completed. No rebuilt ruix, representative package/system build, or output
+  comparison was run. Phase 6 remains in progress; the next required work is a
+  constrained normal-path phase runner and its behavior/failure tests, followed
+  by the one-job binutils rebuild. No claim of seed trust removal is made.
 
 **Phase 0 — 2026-11-13 (working tree):** Created the seven-crate workspace,
 project guidance, initial versioned build contracts, and a static development

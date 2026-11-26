@@ -19,8 +19,9 @@ The workspace has `common`, `store`, `source`, `builder`, `evaluator`, `activato
 and [test seed](docs/test-seed.md) describe the implemented Phase 1 contracts
 and test fixture. The [Phase 2 guide](docs/phase2.md) describes Steel
 modules and CLI commands. [Bootstrap notes](bootstrap/README.md) record
-Phase 3 pins, provenance, and remaining work. Network-enabled fixed-output
-fetch derivations use IR version 3; ordinary builds remain offline.
+Phase 3 pins, provenance, and remaining work. The [Phase 6 recipe plan](docs/phase6-selfhost.md)
+records the current self-hosting sequence and seed boundary. Network-enabled
+fixed-output fetch derivations use IR version 3; ordinary builds remain offline.
 
 Current phase: Phase 6 (self-hosting toolchains); Phase 5's two-generation
 QEMU reboot rollback gate passed. Phase 5 image choice:

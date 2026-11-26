@@ -1196,6 +1196,57 @@ mod phase_tests {
             );
         }
     }
+
+    #[test]
+    fn phase6_binutils_recipe_lowers_declared_seed_toolchain_and_source() {
+        // This fixture pins the intended first Phase 6 recipe shape without
+        // requiring namespaces or executing the long binutils build.
+        let source_hash = "13f74202a3c4c51118b797a39ea4200d3f6cfbe224da6d1d95bb938480132dfd";
+        let sdk_hash = "d5d85d17acbaa79ba685686866329734f3925d2ec5f07b4c80f43c7273f72406";
+        let module = format!(
+            r#"(module
+              (origin "binutils-source" "{source_hash}")
+              (origin-tree "buildroot-sdk" "{sdk_hash}")
+              (origin "builder" "ae71ba8748d3baa87468fc22a1d38006a917c97bf8033cda714d9585944ddd9c")
+              (package "binutils-bootstrap" "x86_64-unknown-linux-gnu"
+                (phase-derivation "runner" "self"
+                  (list (seed-input "source" "binutils-source")
+                        (seed-input "sdk" "buildroot-sdk")
+                        (seed-input "runner" "builder"))
+                  (list (ordinary-output "out"))
+                  (list
+                    (build-phase "configure"
+                      (list "../source/binutils-2.43.1/configure"
+                            "--target=x86_64-buildroot-linux-musl"
+                            "--prefix=/usr" "--disable-nls" "--disable-werror")
+                      (list (environment "CC" "@input:sdk/bin/x86_64-buildroot-linux-musl-gcc")
+                            (environment "AR" "@input:sdk/bin/x86_64-buildroot-linux-musl-ar"))
+                      (list "source" "sdk" "runner") (list "out"))
+                    (build-phase "compile"
+                      (list "@input:sdk/bin/x86_64-buildroot-linux-musl-make" "-j1")
+                      (list) (list "source" "sdk" "runner") (list "out"))
+                    (build-phase "install"
+                      (list "@input:sdk/bin/x86_64-buildroot-linux-musl-make"
+                            "-j1" "install" "DESTDIR=@output:out")
+                      (list) (list "source" "sdk" "runner") (list "out")))))
+              (root "binutils-bootstrap" "out"))"#
+        );
+        let first = evaluate(&module).unwrap();
+        let second = evaluate(&module).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(first.ir_version, 4);
+        let derivation = &first.derivations[0];
+        assert_eq!(derivation.phases.len(), 3);
+        assert_eq!(derivation.phases[1].argv.last().unwrap(), "-j1");
+        assert_eq!(derivation.phases[0].inputs, ["source", "sdk", "runner"]);
+        assert!(
+            derivation.phases[0]
+                .argv
+                .iter()
+                .any(|arg| arg == "--disable-nls")
+        );
+        assert_eq!(first.roots[0].output, "out");
+    }
     #[test]
     fn phase_order_and_environment_independent_canonical_output() {
         let source = module(
