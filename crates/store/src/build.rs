@@ -191,9 +191,16 @@ impl Store {
         if existing != 0 {
             return Err(Error::Build(format!("incomplete registration for {id}")));
         }
-        let temp = tempfile::Builder::new()
-            .prefix("build-")
-            .tempdir_in(self.root.join("staging"))?;
+        let temp = if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
+            tempfile::Builder::new()
+                .prefix("build-")
+                .disable_cleanup(true)
+                .tempdir_in(self.root.join("staging"))?
+        } else {
+            tempfile::Builder::new()
+                .prefix("build-")
+                .tempdir_in(self.root.join("staging"))?
+        };
         let scratch = temp.path().join("store");
         fs::create_dir(&scratch)?;
         let mut mounts = BTreeMap::<String, PathBuf>::new();

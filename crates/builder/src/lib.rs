@@ -347,7 +347,13 @@ pub fn run(
         Some(Input::Derivation { .. }) => format!("{input}/{}", derivation.builder.path),
         None => return Err(Error::Invalid("missing builder declaration".into())),
     };
-    let build_tree = tempfile::tempdir()?;
+    // RUIX_KEEP_BUILD_TREE=1 leaks the build tree for post-mortem debugging
+    // of failed phase runs; scratch entries idle for 24h are pruned anyway.
+    let build_tree = if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
+        tempfile::Builder::new().disable_cleanup(true).tempdir()?
+    } else {
+        tempfile::tempdir()?
+    };
     let mut operation_inputs = BTreeMap::new();
     let mut operation_paths = BTreeMap::new();
     for (label, logical) in labels {
@@ -546,7 +552,18 @@ fn run_phases(
     if !bwrap.is_absolute() {
         return Err(Error::Invalid("bubblewrap path must be absolute".into()));
     }
-    let tree = tempfile::tempdir()?;
+    // Phase derivations stage and build inside their own build tree; leak it
+    // when RUIX_KEEP_BUILD_TREE=1 for post-mortem debugging.
+    let build_tree = if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
+        tempfile::Builder::new().disable_cleanup(true).tempdir()?
+    } else {
+        tempfile::tempdir()?
+    };
+    let tree = if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
+        tempfile::Builder::new().disable_cleanup(true).tempdir()?
+    } else {
+        tempfile::tempdir()?
+    };
     let mut op_inputs = BTreeMap::new();
     let mut op_paths = BTreeMap::new();
     for (label, logical) in labels {
@@ -586,6 +603,9 @@ fn run_phases(
         std::fs::create_dir_all(out)?;
     }
     for phase in &d.phases {
+        if std::env::var_os("RUIX_DEBUG_REPLACE").is_some() {
+            eprintln!("run_phases: entering phase {}", phase.name);
+        }
         let fail = |e: Error| Error::Invalid(format!("phase {}: {e}", phase.name));
         execute_operations(&phase.operations, &op_inputs, &op_paths, tree.path()).map_err(fail)?;
         for f in &phase.generated_files {
@@ -631,9 +651,25 @@ fn run_phases(
                 value = value.replace(&format!("{{{i}}}"), &path);
             }
         }
+        let file_seed_labels: std::collections::BTreeSet<String> = d
+            .inputs
+            .iter()
+            .filter(|(_, i)| matches!(i, ruix_common::Input::Seed { .. }))
+            .map(|(k, _)| k.clone())
+            .collect();
         let replace = |s: &str| {
             let mut v = s.to_string();
+            if std::env::var_os("RUIX_DEBUG_REPLACE").is_some() && v.contains("@input:") {
+                eprintln!("replace: {v} over {} labels", labels.len());
+            }
             for (k, path) in labels {
+                // A single-file seed referenced with the "self" component
+                // (matching the builder-path convention) resolves to the file
+                // itself: the seed is bound as a file at the logical path, so
+                // /self is not a real child of the mount.
+                if file_seed_labels.contains(k) {
+                    v = v.replace(&format!("@input:{k}/self"), path);
+                }
                 v = v.replace(&format!("@input:{k}/"), &format!("{path}/"));
                 v = v.replace(&format!("@input:{k}"), path);
             }
@@ -688,6 +724,22 @@ fn run_phases(
         for (logical, host) in inputs {
             cmd.arg("--ro-bind").arg(host).arg(logical);
         }
+        // Runtime mounts (declared loaders, tools) bind read-only at their
+        // destinations so dynamically linked binaries can execute.
+        for (destination, mount) in &d.mounts {
+            let logical = labels
+                .get(&mount.input)
+                .ok_or_else(|| Error::Invalid("runtime mount missing input label".into()))?;
+            let host = inputs
+                .get(logical)
+                .ok_or_else(|| Error::Invalid("runtime mount missing input".into()))?;
+            let source = if mount.path == "self" {
+                host.clone()
+            } else {
+                host.join(&mount.path)
+            };
+            cmd.arg("--ro-bind").arg(source).arg(destination);
+        }
         for o in &phase.outputs {
             let host = outputs.get(o).ok_or_else(|| {
                 Error::Invalid(format!("phase {} unknown output {o}", phase.name))
@@ -725,17 +777,98 @@ fn run_phases(
         for (k, path) in labels {
             cmd.arg("--setenv").arg(label_env("INPUT", k)).arg(path);
         }
+        if std::env::var_os("RUIX_DEBUG_REPLACE").is_some() {
+            eprintln!("bwrap args: {:?}", cmd.get_args().collect::<Vec<_>>());
+        }
         let status = cmd
             .arg("--")
             .arg(replace(&phase.argv[0]))
             .args(phase.argv.iter().skip(1).map(|s| replace(s)))
             .status()
-            .map_err(|e| fail(e.into()))?;
+            .map_err(|e| {
+                eprintln!("bwrap spawn failed for phase {}: {e}", phase.name);
+                fail(e.into())
+            })?;
         if !status.success() {
+            // Surface the tail of any config.log the phase left behind so
+            // failures are diagnosable without reproducing the sandbox. The
+            // phase cwd inside the sandbox maps into the build tree.
+            let mut log_tail = String::new();
+            // The sandbox /tmp maps to this tree; the phase cwd maps inside it.
+            let mut log_candidates: Vec<std::path::PathBuf> = Vec::new();
+            if let Some(cwd) = &phase.working_directory {
+                let rel = cwd.trim_start_matches("@build/");
+                log_candidates.push(tree.path().join(rel).join("config.log"));
+            }
+            log_candidates.push(tree.path().join("config.log"));
+            for name in ["configure.stderr", "configure.stdout"] {
+                {
+                    let candidate = tree.path().join(name);
+                    if let Ok(log) = std::fs::read_to_string(&candidate) {
+                        let tail: Vec<&str> = log.lines().rev().take(20).collect();
+                        log_tail.push_str(&format!(
+                            "\n--- {} tail ---\n{}",
+                            name,
+                            tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+                        ));
+                    }
+                }
+            }
+            for candidate in &log_candidates {
+                if let Ok(log) = std::fs::read_to_string(candidate) {
+                    let tail: Vec<&str> = log.lines().rev().take(30).collect();
+                    log_tail = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
+                    break;
+                }
+            }
+            if log_tail.is_empty() {
+                // Nothing recognizable: list the phase cwd so the failure is
+                // at least locatable.
+                if let Some(cwd) = &phase.working_directory {
+                    let rel = cwd.trim_start_matches("@build/");
+                    if let Ok(entries) = std::fs::read_dir(tree.path().join(rel)) {
+                        let names: Vec<String> = entries
+                            .flatten()
+                            .map(|e| e.file_name().to_string_lossy().into_owned())
+                            .collect();
+                        log_tail = format!(
+                            "cwd listing ({} entries): {}",
+                            names.len(),
+                            names.join(", ")
+                        );
+                    }
+                    if let Ok(entries) = std::fs::read_dir(tree.path()) {
+                        let names: Vec<String> = entries
+                            .flatten()
+                            .map(|e| {
+                                let name = e.file_name().to_string_lossy().into_owned();
+                                let kind = if e.path().is_dir() { "/" } else { "" };
+                                format!("{name}{kind}")
+                            })
+                            .collect();
+                        log_tail.push_str(&format!("\n/tmp listing: {}", names.join(", ")));
+                    }
+                    if let Ok(entries) = std::fs::read_dir(tree.path().join("source")) {
+                        let names: Vec<String> = entries
+                            .flatten()
+                            .take(20)
+                            .map(|e| e.file_name().to_string_lossy().into_owned())
+                            .collect();
+                        log_tail.push_str(&format!("\n/tmp/source listing: {}", names.join(", ")));
+                    } else {
+                        log_tail.push_str("\n/tmp/source: MISSING");
+                    }
+                }
+            }
             return Err(Error::Invalid(format!(
-                "phase {} failed with {status}; logs: {}",
+                "phase {} failed with {status}; logs: {}{}",
                 phase.name,
-                tree.path().display()
+                tree.path().display(),
+                if log_tail.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n--- config.log tail ---\n{log_tail}")
+                }
             )));
         }
         for install in &phase.installs {

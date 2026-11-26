@@ -112,6 +112,11 @@
   (list "derivation-v4" (string-field "builder" builder) (string-field "builder path" path)
         (list) (list) (list-field "inputs" inputs) (list-field "outputs" outputs) (list)
         (list-field "phases" phases)))
+(define (phase-derivation-with-mounts builder path inputs outputs phases mounts)
+  (list "derivation-v4" (string-field "builder" builder) (string-field "builder path" path)
+        (list) (list) (list-field "inputs" inputs) (list-field "outputs" outputs)
+        (list-field "mounts" mounts)
+        (list-field "phases" phases)))
 ;; Fetch one verified file with explicitly declared DNS configuration.
 (define (fetch-source name system fetcher resolver url hash)
   (package name system

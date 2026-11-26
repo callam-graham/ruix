@@ -339,24 +339,48 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
-- **Phase 6 continuation — 2026-11-25 (zlib recipe slice, incomplete):** Added
-  `scheme/packages/zlib.scm` with IR v4 configure/compile/install phases,
-  writable source staging, Buildroot SDK cross-GCC selection, `make -j1`, and
-  libz install selection; `target/debug/ruix check-recipes` accepted all five
-  recipes. Added `bootstrap/prepare-zlib-rebuild.sh` to register the source,
-  SDK, make, GNU loader/runtime inputs and invoke `ruix build`. The script was
-  attempted with `RUIX_BOOTSTRAP_DIR=/home/hermes/ruix-bootstrap`; it stopped
-  before compilation because a previously registered GNU runtime derivation
-  output contains writable files (`librt.so.1`). The initial setup call also
-  failed on a writable registered Rust std output, so the script was narrowed
-  to avoid that broad setup path. Inspection of `ruix-builder` shows phase
-  declarations are still not executed: it stages operations then invokes only
-  the declared builder. Consequently there is no rebuilt zlib output, consumer
-  link/run, or build duration to claim. The existing pinned zlib archive is
-  zlib 1.3.2 according to the seed manifest. Next: implement/test phase
-  execution, avoid the stale writable outputs using an additive fresh store,
-  then rerun and functionally verify the rebuilt library. No Phase 6 gate is
-  claimed.
+- **Phase 6 continuation — 2026-11-26 (zlib recipe slice, complete):** Phase
+  execution for `phase-derivation` recipes now works end to end. Gaps fixed in
+  order: (1) `run_phases` had never bound runtime mounts for phase
+  derivations, so dynamically linked seeds could not execute; the recipe
+  language gained `phase-derivation-with-mounts` (records.scm, evaluator
+  allowlist) and the builder binds declared mounts read-only at their
+  destinations. (2) The zlib sandbox had no `/bin/sh`; the buildroot busybox
+  is a multi-call binary that dispatches on argv[0], so the recipe mounts it
+  at `/bin/sh` and stages explicit per-applet symlinks (tee, rm, sed, uname,
+  date, mkdir, chmod, cp, install, strip, ldconfig, and others) under
+  `/tmp/tools` with that directory first on `PATH`. (3) The SDK cross-GCC
+  needed the GNU loader (`/lib64/ld-linux-x86-64.so.2`) and glibc runtime
+  (`/lib/x86_64-linux-gnu`) mounted, plus `AR`/`RANLIB` pointing at the SDK
+  cross-binutils, matching the kernel recipe pattern; the musl loader is also
+  mounted at `/lib/libc.so` per the Phase 3 whitelist. (4) zlib's shared-lib
+  rules need `objs/`, so configure stages `mkdir build/objs`. (5) The
+  `install-files` operation resolves sources against the build-tree root, so
+  the install phase now uses `DESTDIR=/tmp/destdir` and sources
+  `destdir/usr/lib/...` instead of the output bind, which previously failed
+  with a context-free ENOENT. Failure diagnostics were also improved:
+  `RUIX_KEEP_BUILD_TREE=1` now retains both the phase tree and the store
+  staging scratch, phase failures surface `config.log`,
+  `configure.stderr`/`configure.stdout` tails and cwd listings, and
+  `RUIX_DEBUG_REPLACE=1` logs argv replacement, phase entry, bwrap arguments,
+  and the failing phase on sandbox setup errors.
+  Validation: `target/debug/ruix eval scheme/packages/zlib.scm` lowers the
+  module to IR v4 (three phases, 16 staging operations, five runtime mounts);
+  `RUIX_BOOTSTRAP_DIR=/home/hermes/ruix-bootstrap bash
+  bootstrap/prepare-zlib-rebuild.sh` built the derivation and published
+  `/ruix/store/weln7pmajqt3xgx2t7k6eem6vstizylarreustywfbt6tam5ix7a-zlib-out`
+  containing `libz.so`, `libz.so.1`, `libz.so.1.3.2`, and `libz.a`
+  (`file` confirms ELF x86-64 shared objects with the musl interpreter). A
+  consumer C program compiled with the SDK musl GCC against the rebuilt
+  library and executed inside an equivalent sandbox prints
+  `roundtrip ok: ... (zlib 1.3.2)`, compressing and decompressing a message
+  successfully.
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test --workspace` passes
+  (40 groups, no failures). The build ran without
+  `RUIX_KEEP_BUILD_TREE=1` after debugging; debug environment variables are
+  inert by default. Seed trust is unchanged (Buildroot SDK, host make, and
+  prebuilt busybox/musl-loader seeds remain imported binaries). Next: the
+  one-job binutils rebuild through the same runner, then Rust/Cargo recipes.
 
 The phases below are planned work, not evidence of implemented features. Update
 this record after each gate with the demonstration commands/results and remaining

@@ -48,6 +48,7 @@ const ALLOWED: &[&str] = &[
     "list",
     "build-phase",
     "phase-derivation",
+    "phase-derivation-with-mounts",
     "input-path",
     "install-files",
     "configure-options",
