@@ -339,6 +339,25 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 6 continuation — 2026-11-25 (zlib recipe slice, incomplete):** Added
+  `scheme/packages/zlib.scm` with IR v4 configure/compile/install phases,
+  writable source staging, Buildroot SDK cross-GCC selection, `make -j1`, and
+  libz install selection; `target/debug/ruix check-recipes` accepted all five
+  recipes. Added `bootstrap/prepare-zlib-rebuild.sh` to register the source,
+  SDK, make, GNU loader/runtime inputs and invoke `ruix build`. The script was
+  attempted with `RUIX_BOOTSTRAP_DIR=/home/hermes/ruix-bootstrap`; it stopped
+  before compilation because a previously registered GNU runtime derivation
+  output contains writable files (`librt.so.1`). The initial setup call also
+  failed on a writable registered Rust std output, so the script was narrowed
+  to avoid that broad setup path. Inspection of `ruix-builder` shows phase
+  declarations are still not executed: it stages operations then invokes only
+  the declared builder. Consequently there is no rebuilt zlib output, consumer
+  link/run, or build duration to claim. The existing pinned zlib archive is
+  zlib 1.3.2 according to the seed manifest. Next: implement/test phase
+  execution, avoid the stale writable outputs using an additive fresh store,
+  then rerun and functionally verify the rebuilt library. No Phase 6 gate is
+  claimed.
+
 The phases below are planned work, not evidence of implemented features. Update
 this record after each gate with the demonstration commands/results and remaining
 limitations. Keep the current phase in `AGENTS.md` consistent with this record.

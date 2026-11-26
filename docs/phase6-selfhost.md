@@ -57,13 +57,21 @@ bit-for-bit reproducibility.
 
 ## First-slice status
 
-This document is the recipe design, not execution evidence. The current IR v4
-lowering records build phases and validates their declared inputs/outputs, but
-the Rust builder currently stages operations and invokes one declared builder;
-it does not yet execute arbitrary phase `argv`, phase environments, or install
-selections. Therefore a build-phase-only binutils declaration is not yet an
-executable recipe. The next implementation step is to add a constrained phase
-runner to the normal builder path, then add non-namespace lowering/failure
-tests before attempting the potentially long one-job rebuild. No GCC/binutils
-rebuild, rebuilt ruix, package rebuild, output comparison, or Phase 6 gate is
-claimed by this first slice.
+The initial IR v4 binutils fixture was lowering evidence only. A subsequent
+zlib recipe was added at `scheme/packages/zlib.scm`, with configure, `make -j1`,
+install selection, and SDK/source staging. `ruix check-recipes` accepts it.
+The pinned `d7a06547…` input is the existing zlib 1.3.2 archive (as identified
+by `bootstrap/seed-manifest.toml`), despite the requested shorthand “zlib 1.4”.
+
+This is not yet an executable source rebuild. Inspection confirms the Rust
+builder still stages phase operations and invokes only the declared builder;
+it does not execute phase `argv`, environments, or install selections. The
+new prepare script attempted the build, but stopped earlier because a
+registered `gnu-libs` output in the existing bootstrap store has writable
+files. Its broad initial setup attempt also stopped on writable files in a
+registered Rust std output. No zlib compile time or produced library is
+available to report. Next: implement and test the constrained phase runner,
+use a clean additive store namespace or repair/recreate those derivations
+without deleting the bootstrap staging directory, then rerun the zlib build
+and link/run a consumer against its output. No Phase 6 demonstration gate is
+claimed.
