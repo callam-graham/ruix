@@ -358,6 +358,13 @@ promise or expand an earlier phase.
   and config bootstrap paths (archives are inputs but do not yet form an
   installed stage0 toolchain), then run one build attempt with disk monitoring.
   The musl target std output and rebuilt ruix remain unverified.
+  Requested validation: `cargo fmt --all -- --check` passed. The requested
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test
+  phase2` ran 4 tests: 3 passed; `core_phase3_recipes_validate_deterministically_and_reject_malformed_variants`
+  failed at `crates/cli/tests/phase2.rs:228` because it expects
+  `checked 7 package recipe(s)` after this recipe increased the count. Tests
+  were not changed. Changes were committed as `e24638e` and pushed to `main`;
+  documentation of the test result is a follow-up commit.
 
 - **Phase 6 continuation — 2026-11-26 (GCC stage 1, complete):** Added
   `scheme/packages/gcc.scm` and `bootstrap/prepare-gcc-rebuild.sh`: GCC 13.4.0
