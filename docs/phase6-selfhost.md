@@ -102,3 +102,27 @@ use a clean additive store namespace or repair/recreate those derivations
 without deleting the bootstrap staging directory, then rerun the zlib build
 and link/run a consumer against its output. No Phase 6 demonstration gate is
 claimed.
+
+
+The Rust GNU host linker startup objects are imported individually from Debian
+13.6 `/usr/lib/x86_64-linux-gnu` as pinned seeds: `Scrt1.o`
+(`4ca31259aeea8415b60fe566c00cecfa5858f1103296b8043f175ccf2489f00ec`),
+`crt1.o` (`8cd1a50edd44a4ded5856bf2254dc106401b37c285dcc55a594475438cd6ec1a`),
+`crti.o` (`78acef26a7007f5320c98633376f2903e33895e694fbc2b91d189b38addbca8a`),
+and `crtn.o` (`121f2a5f12b13471dd8c7dabe3ff334df08540c270564d1a2b3c47ecbd8d3101`).
+The Rust recipe stages these as `/tmp/hostcrt/{Scrt1.o,crt1.o,crti.o,crtn.o}`
+and supplies `-B/tmp/hostcrt/` to GNU host links only.
+
+
+## 2026-11-27 Rust host CRT rebuild result
+
+The four pinned host startup objects are now declared recipe inputs and staged
+under `/tmp/hostcrt`. A host-only GCC wrapper passes `-B/tmp/hostcrt/`; target
+`x86_64-unknown-linux-musl` settings remain unchanged. The build reached
+bootstrap Cargo compilation but did not publish a Rust output. After the CRT
+path was applied, rust-lld could not find GNU runtime libraries. A diagnostic
+run forcing `ld.bfd` and aliasing the runtime `.so.6` files reached the linker,
+but failed with unresolved `GLIBC_PRIVATE` symbols such as
+`_dl_signal_exception@GLIBC_PRIVATE` and `_rtld_global@GLIBC_PRIVATE`. These
+shared objects do not replace the host glibc `libc.so` linker script and
+`libc_nonshared.a`. No rebuilt rustc/cargo functionality was verified.

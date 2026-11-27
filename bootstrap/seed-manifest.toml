@@ -33,6 +33,28 @@ sha256 = "b4b0204658930337c85c321b49ed2585fe544097a72bc76dcf0b77e49fff8473"
 gnu_libutil_sha256 = "e3981d10efd152a53f083e38f5f9ddde7a049c85d0ab388a5eec91b52fc98a11"
 gnu_runtime_tar_sha256 = "e36b71ffa8f818aaf1169a867b70904c43a2b3f94f816a55f4a3c8e359d6b36e"
 
+# Debian GNU host linker startup objects used by the Rust host build.
+[[rust.gnu_host_crt]]
+name = "Scrt1.o"
+path = "/usr/lib/x86_64-linux-gnu/Scrt1.o"
+seed = "gnu-crt-scrt1"
+sha256 = "4ca31259aee8415b60fe566c00cecfa5858f1103296b8043f175ccf2489f00ec"
+[[rust.gnu_host_crt]]
+name = "crt1.o"
+path = "/usr/lib/x86_64-linux-gnu/crt1.o"
+seed = "gnu-crt-crt1"
+sha256 = "8cd1a50edd44a4ded5856bf2254dc106401b37c285dcc55a594475438cd6ec1a"
+[[rust.gnu_host_crt]]
+name = "crti.o"
+path = "/usr/lib/x86_64-linux-gnu/crti.o"
+seed = "gnu-crt-crti"
+sha256 = "78acef26a7007f5320c98633376f2903e33895e694fbc2b91d189b38addbca8a"
+[[rust.gnu_host_crt]]
+name = "crtn.o"
+path = "/usr/lib/x86_64-linux-gnu/crtn.o"
+seed = "gnu-crt-crtn"
+sha256 = "121f2a5f12b13471dd8c7dabe3ff334df08540c270564d1a2b3c47ecbd8d3101"
+
 [[rust.artifact]]
 name = "rustc"
 url = "https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-x86_64-unknown-linux-gnu.tar.xz"

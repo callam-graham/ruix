@@ -1307,3 +1307,33 @@ Next phase:
   achieved. No Rust object was published; `bin/rustc`, `bin/cargo`, musl hello,
   and offline Cargo behavior are not claimed. Disk remained above 4.5 GiB free
   after the failed attempt; the lowest observed value during builds was 3.7 GiB.
+
+- **Phase 6 continuation — 2026-11-27 (GNU host CRT seeds, incomplete):**
+  Imported Debian host `Scrt1.o`, `crt1.o`, `crti.o`, and `crtn.o` as SHA-256
+  pinned seeds (`gnu-crt-scrt1`, `gnu-crt-crt1`, `gnu-crt-crti`, and
+  `gnu-crt-crtn`); pins and source paths are in
+  `bootstrap/seed-manifest.toml`. `scheme/packages/rust.scm` declares all four,
+  stages them under `/tmp/hostcrt`, and uses a GNU-host-only wrapper invoking
+  host GCC with `-B/tmp/hostcrt/`. The musl target linker configuration is
+  unchanged.
+
+  Rebuild `/tmp/rust-build8.log` imported and verified all seeds, installed
+  stage0 rustc/Cargo and both standard libraries, then reached the Cargo
+  bootstrap build but failed before stage1 output. The first attempt showed
+  `cannot find Scrt1.o` and `cannot find crti.o`: `late-link-args` did not
+  reach rustc's linker command. A host-only linker wrapper made the CRT path
+  effective. Rustc also passed `-fuse-ld=lld`, and that linker reported
+  `unable to find library -lutil`, `-lrt`, `-lpthread`, `-lm`, `-ldl`, and
+  `-lc`. Forcing the SDK `ld.bfd` and staging GNU runtime `.so.6` files under
+  linker names moved the failure to unresolved glibc private symbols, including
+  `_dl_signal_exception@GLIBC_PRIVATE`, `_dl_allocate_tls_init@GLIBC_PRIVATE`,
+  and `_rtld_global@GLIBC_PRIVATE`; the runtime shared objects are not a
+  substitute for Debian's glibc linker scripts and nonshared support archive.
+  Those diagnostic aliases were removed from the recipe. The final recipe retains
+  the pinned CRT seeds and the host-only `-B` wrapper. No output object was
+  published; `bin/rustc`, `bin/cargo`, musl program execution, and offline Cargo
+  were not verified. The next step is to import the GNU host link metadata and
+  support archives needed by `ld.bfd` (at least the `libc.so` linker script and
+  `libc_nonshared.a`), with their referenced dependencies, as declared pins.
+  Disk free space remained above 3.7 GiB during the attempts and returned to
+  4.5 GiB afterward.
