@@ -1252,11 +1252,20 @@ Next phase:
   inputs. No Rust output object was published, so this does not pass a Rust
   rebuild gate and neither `bin/rustc` nor `bin/cargo` is claimed.
 
-  Rebuild attempts progressed from the missing `cc` error to the seeded Rust
-  linker wrapper, then to unresolved glibc symbols when forcing the musl
-  cross-GCC to link GNU host artifacts. The latest attempt still reports the
-  wrapper cannot resolve `/proc/self/exe` despite the sandbox proc mount; see
-  `/tmp/rust-build4.log`. Disk remained at 4.5 GB free. The next investigation
-  must keep Rust host linking compatible with the GNU seed while using the
-  rebuilt GCC for C compilation, and establish why `/proc` is unavailable in
-  the build sandbox. No Rust rebuild completion is recorded.
+  The 2026-11-27 rerun (`RUIX_BOOTSTRAP_DIR=/home/hermes/ruix-bootstrap
+  CARGO_BUILD_JOBS=1 bash bootstrap/prepare-rust-rebuild.sh`, log
+  `/tmp/rust-build5.log`) verified and imported all pinned inputs, installed
+  stage0 rustc, Cargo, GNU std, and musl std, and entered the Rust bootstrap
+  Cargo build. The private `/proc` mount fixed the seeded rustc wrapper's
+  `/proc/self/exe` resolution. The next exact blocker is host linking: the
+  sandbox's `CC=.../x86_64-buildroot-linux-musl-gcc` drives `rust-lld` against
+  the seeded GNU `libstd` while compiling the host `libc` build script. Linking
+  fails on undefined GNU/glibc symbols including `__xstat`, `mmap64`, and
+  `gnu_get_libc_version`; `x.py` reports `Build completed unsuccessfully in
+  0:00:03`. This attempt did not produce a Rust output object, so neither
+  `bin/rustc` nor `bin/cargo` is claimed and the source rebuild gate remains
+  incomplete. Disk stayed at 4.5 GB free. The next step is to provide a
+  declared GNU host linker/runtime for GNU host build tools while retaining
+  rebuilt GCC for target C compilation. Validation passed:
+  `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test
+  phase2` (4 passed) and `cargo fmt --all -- --check`.
