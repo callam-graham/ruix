@@ -10,6 +10,8 @@
   (list "seed-input" (string-field "input label" label) (string-field "origin" source)))
 (define (package-input label source output)
   (list "package-input" (string-field "input label" label) (string-field "package" source) (string-field "output" output)))
+(define (derivation-input label id output)
+  (list "derivation-input" (string-field "input label" label) (string-field "derivation id" id) (string-field "output" output)))
 (define (environment key value)
   (list "environment" (string-field "environment key" key) (string-field "environment value" value)))
 (define (ordinary-output name) (list "ordinary-output" (string-field "output" name)))

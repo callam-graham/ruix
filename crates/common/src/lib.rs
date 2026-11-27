@@ -501,6 +501,7 @@ impl Derivation {
                     | "/bin/sh"
                     | "/etc/resolv.conf"
                     | "/etc/ssl/certs/ca-certificates.crt"
+                    | "/tmp/sysroot"
             ) || !self.inputs.contains_key(&mount.input)
                 || !safe_path(&mount.path)
                 || matches!(
@@ -831,12 +832,16 @@ impl BuildPlan {
         fn visit(
             r: &OutputRef,
             all: &BTreeMap<String, &Derivation>,
+            external: &BTreeSet<OutputRef>,
             active: &mut BTreeSet<String>,
             seen: &mut BTreeSet<String>,
         ) -> Result<()> {
-            let d = all
-                .get(&r.id)
-                .ok_or_else(|| Error(format!("missing derivation {}", r.id)))?;
+            let Some(d) = all.get(&r.id) else {
+                if external.contains(r) {
+                    return Ok(());
+                }
+                return Err(Error(format!("missing derivation {}", r.id)));
+            };
             if !d.outputs.contains_key(&r.output) {
                 return Err(Error(format!("{}: missing output {}", r.id, r.output)));
             }
@@ -855,6 +860,7 @@ impl BuildPlan {
                             output: output.clone(),
                         },
                         all,
+                        external,
                         active,
                         seen,
                     )?;
@@ -864,9 +870,21 @@ impl BuildPlan {
             seen.insert(r.id.clone());
             Ok(())
         }
+        let external = self
+            .derivations
+            .iter()
+            .flat_map(|d| d.inputs.values())
+            .filter_map(|input| match input {
+                Input::Derivation { id, output } if !all.contains_key(id) => Some(OutputRef {
+                    id: id.clone(),
+                    output: output.clone(),
+                }),
+                _ => None,
+            })
+            .collect::<BTreeSet<_>>();
         let (mut active, mut seen) = (BTreeSet::new(), BTreeSet::new());
         for r in &self.roots {
-            visit(r, &all, &mut active, &mut seen)?;
+            visit(r, &all, &external, &mut active, &mut seen)?;
         }
         if seen.len() != all.len() {
             return Err(Error("plan contains unreachable derivations".into()));

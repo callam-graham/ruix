@@ -1236,3 +1236,27 @@ Next phase:
   physically unable to mutate inputs (`--ro-bind`). The mode check was removed
   in favor of the hash check. Validation: workspace suite passed twice (40
   groups, no failures).
+- **Phase 6 continuation — 2026-11-27 (Rust host compiler wiring, incomplete):**
+  Added an explicit `derivation-input` constructor so a self-contained recipe
+  can reference the already-published GCC stage-1 and SDK derivations by ID;
+  build-plan validation and store scheduling now allow verified external
+  derivation inputs. `scheme/packages/rust.scm` declares those inputs, stages
+  the SDK cross `as`/`ld` as `/tmp/tools/as` and `ld`, exposes the rebuilt
+  cross-GCC as `CC`/`CXX` and `/tmp/tools/cc`, mounts the SDK musl sysroot at
+  `/tmp/sysroot`, and passes `-B/tmp/tools -fno-use-linker-plugin` to C/C++
+  builds. The published GCC object remains
+  `/ruix/store/fptphwty4jgkbm5n6ktmgynsunrdsdizee37otw6nsjpbvyld4aa-gcc-out`;
+  it contains `usr/bin/x86_64-buildroot-linux-musl-{gcc,g++,cpp}`,
+  `usr/libexec/gcc/x86_64-buildroot-linux-musl/13.4.0/{cc1,cc1plus,collect2}`,
+  and target headers and libraries. The SDK assembler and linker are separate
+  inputs. No Rust output object was published, so this does not pass a Rust
+  rebuild gate and neither `bin/rustc` nor `bin/cargo` is claimed.
+
+  Rebuild attempts progressed from the missing `cc` error to the seeded Rust
+  linker wrapper, then to unresolved glibc symbols when forcing the musl
+  cross-GCC to link GNU host artifacts. The latest attempt still reports the
+  wrapper cannot resolve `/proc/self/exe` despite the sandbox proc mount; see
+  `/tmp/rust-build4.log`. Disk remained at 4.5 GB free. The next investigation
+  must keep Rust host linking compatible with the GNU seed while using the
+  rebuilt GCC for C compilation, and establish why `/proc` is unavailable in
+  the build sandbox. No Rust rebuild completion is recorded.

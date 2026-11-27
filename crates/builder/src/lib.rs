@@ -479,6 +479,8 @@ pub fn run(
         .args([
             "--dev",
             "/dev",
+            "--proc",
+            "/proc",
             "--chdir",
             "/tmp",
             "--setenv",
@@ -537,12 +539,15 @@ pub fn run(
             {
                 ()
             }
-            "/lib/x86_64-linux-gnu" if metadata.is_dir() => (),
+            "/lib/x86_64-linux-gnu" | "/tmp/sysroot" if metadata.is_dir() => (),
             _ => {
                 return Err(Error::Invalid(format!(
                     "invalid runtime mount type or destination: {destination}"
                 )));
             }
+        }
+        if destination == "/tmp/sysroot" {
+            cmd.arg("--dir").arg(destination);
         }
         cmd.arg("--ro-bind").arg(source).arg(destination);
     }

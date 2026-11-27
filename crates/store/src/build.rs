@@ -165,7 +165,24 @@ impl Store {
         let d = all[id];
         for input in d.inputs.values() {
             if let Input::Derivation { id, .. } = input {
-                self.build_one(id, all, done, report, bwrap)?;
+                if all.contains_key(id) {
+                    self.build_one(id, all, done, report, bwrap)?;
+                }
+            }
+        }
+        for input in d.inputs.values() {
+            if let Input::Derivation {
+                id: dependency,
+                output,
+            } = input
+            {
+                if !all.contains_key(dependency)
+                    && self.output_metadata(dependency, output)?.is_none()
+                {
+                    return Err(Error::Build(format!(
+                        "missing external input {dependency}/{output}"
+                    )));
+                }
             }
         }
         let mut existing = 0;

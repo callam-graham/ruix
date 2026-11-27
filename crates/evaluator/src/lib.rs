@@ -31,6 +31,7 @@ const ALLOWED: &[&str] = &[
     "origin-tree",
     "seed-input",
     "package-input",
+    "derivation-input",
     "environment",
     "ordinary-output",
     "fixed-output",
@@ -234,6 +235,21 @@ impl Context<'_> {
                         string(&x[1])?,
                         Input::Derivation {
                             id: d.id().map_err(|e| Error(e.to_string()))?,
+                            output: output.into(),
+                        },
+                    )
+                }
+                "derivation-input" => {
+                    let x = record(v, "derivation-input", 4)?;
+                    let id = string(&x[2])?;
+                    let output = string(&x[3])?;
+                    if id.len() != 64 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return Err(Error(format!("package {name}: invalid derivation id {id}")));
+                    }
+                    (
+                        string(&x[1])?,
+                        Input::Derivation {
+                            id: id.into(),
                             output: output.into(),
                         },
                     )
