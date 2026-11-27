@@ -1290,3 +1290,20 @@ Next phase:
   `bin/cargo` is claimed, and no musl compiler or offline Cargo execution was
   verified. Disk returned to 4.5 GiB free after the attempt. The host Rust linker
   selection remains the blocker.
+
+- **Phase 6 continuation — 2026-11-27 (Rust host linker selection, incomplete):**
+  The generated `/tmp/build/config.toml` is passed explicitly to `x.py`; the
+  previous retained failure did not include the expanded rustc command, but its
+  errors named `rust-lld` while the config had no target linker sections and no
+  `lld = false`. `scheme/packages/rust.scm` now sets `build.host` and `build.target`,
+  explicitly disables lld, and assigns the GNU host SDK compiler to the GNU
+  target. The rerun log `/tmp/rust-build7.log` confirms rustc invoked
+  `/tmp/tools/host-gcc` for host build scripts, and the earlier undefined glibc
+  symbols from `rust-lld` are gone. The SDK compiler is a Buildroot wrapper;
+  its real compiler and wrapper companion are staged in the build tools.
+  Linking now reaches the SDK's GNU-style `ld` but stops because that SDK
+  compiler targets musl and cannot find GNU host `Scrt1.o` and `crti.o`.
+  Thus host linker selection is fixed, but a usable glibc host link is not yet
+  achieved. No Rust object was published; `bin/rustc`, `bin/cargo`, musl hello,
+  and offline Cargo behavior are not claimed. Disk remained above 4.5 GiB free
+  after the failed attempt; the lowest observed value during builds was 3.7 GiB.
