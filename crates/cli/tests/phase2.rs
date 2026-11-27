@@ -225,5 +225,5 @@ fn core_phase3_recipes_validate_deterministically_and_reject_malformed_variants(
         "--scheme",
         path(root.parent().unwrap()),
     ]));
-    assert!(String::from_utf8_lossy(&checked.stdout).contains("checked 7 package recipe(s)"));
+    assert!(String::from_utf8_lossy(&checked.stdout).contains("checked 8 package recipe(s)"));
 }
