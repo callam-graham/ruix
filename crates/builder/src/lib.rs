@@ -481,6 +481,8 @@ pub fn run(
             "/dev",
             "--proc",
             "/proc",
+            "--proc",
+            "/proc",
             "--chdir",
             "/tmp",
             "--setenv",
@@ -741,7 +743,18 @@ fn run_phases(
         .args(["--bind"])
         .arg(tree.path())
         .arg("/tmp")
-        .args(["--dev", "/dev", "--setenv", "SOURCE_DATE_EPOCH", "1"]);
+        .args([
+            "--dev",
+            "/dev",
+            // A private /proc is required by tools that resolve their own
+            // binary through /proc/self/exe (e.g. the seeded rustc wrapper).
+            // With --unshare-pid it shows only the sandbox's processes.
+            "--proc",
+            "/proc",
+            "--setenv",
+            "SOURCE_DATE_EPOCH",
+            "1",
+        ]);
         for (logical, host) in inputs {
             cmd.arg("--ro-bind").arg(host).arg(logical);
         }
