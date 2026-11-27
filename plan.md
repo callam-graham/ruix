@@ -339,6 +339,26 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 6 continuation — 2026-11-26 (Rust/Cargo source rebuild slice,
+  attempted):** Pinned the official Rust 1.98.1 source archive at
+  `https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-src.tar.xz`,
+  SHA-256 `be1816e7f6c40abb90245ad6e024bed2a7e88d7dda4561e4d5470207df616b9f`,
+  verified from upstream `.sha256` and fetched to the source store. Added
+  `scheme/packages/rust.scm` and `bootstrap/prepare-rust-rebuild.sh`; the
+  script fetched and verified the four pinned manifest components (rustc,
+  Cargo, host std, musl std), plus declared GNU loader/runtime and busybox
+  seeds. The first recipe invocation stopped before compilation with
+  `ruix: assemble[84] scheme/packages/rust.scm: missing package: gnu-libs-source`;
+  after correcting the runtime input declaration and host-make hash, the
+  source unpack proceeded. During a subsequent retry free space fell from
+  4.3 GiB to 7 MiB (below the requested 1.5 GiB floor); the build was
+  interrupted and no Rust compilation result was obtained. No rebuild or
+  Phase 6 gate is claimed. Resume only after freeing disk space; inspect the
+  interrupted derivation state, fix the recipe's seed component installation
+  and config bootstrap paths (archives are inputs but do not yet form an
+  installed stage0 toolchain), then run one build attempt with disk monitoring.
+  The musl target std output and rebuilt ruix remain unverified.
+
 - **Phase 6 continuation — 2026-11-26 (GCC stage 1, complete):** Added
   `scheme/packages/gcc.scm` and `bootstrap/prepare-gcc-rebuild.sh`: GCC 13.4.0
   from the pinned Buildroot source cache (SHA-256

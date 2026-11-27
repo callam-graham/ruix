@@ -25,6 +25,8 @@ equivalent); this matters especially for GCC and LLVM/Rust builds.
 | Support tools | GNU Make 4.4.1, Bison 3.8.2, Flex 2.6.4 and Perl 5.40.1 from their exact source archives and hashes recorded in the Buildroot package metadata/seed notes. Build order follows their actual dependency requirements; Perl may initially be the recorded host seed. | Provide build-time tools as store inputs rather than ambient host commands. Any host-executing Perl/runtime closure remains an explicit assumption until replaced. |
 | Rust/Cargo | Rust 1.98.1 source release matching the pinned `rustc`, `cargo`, host `rust-std`, and musl `rust-std` component archives. Include the pinned source/build prerequisites and vendored crate inputs; Rust's bootstrap stage uses the imported Rust seed. | Build host rustc/Cargo and the musl target standard library, then use rebuilt Cargo/rustc to build ruix and representative Rust packages offline. This recipe is substantially heavier than the C toolchain and is a later Phase 6 slice. |
 
+Rust source input pin: `https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-src.tar.xz`, SHA-256 `be1816e7f6c40abb90245ad6e024bed2a7e88d7dda4561e4d5470207df616b9f` (official `.sha256` sidecar). The source archive is imported as `rust-source` by `bootstrap/prepare-rust-rebuild.sh`.
+
 The source tree, generated configuration, patches, toolchain target/build
 triplets, environment, and install selections must all be derivation inputs or
 hashed recipe data. No recipe may fetch during an ordinary build. The first

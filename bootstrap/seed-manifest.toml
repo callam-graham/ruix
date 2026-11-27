@@ -20,6 +20,8 @@ manifest_url = "https://static.rust-lang.org/dist/channel-rust-1.98.1.toml"
 manifest_sha256 = "a7c8774a5fd8441c997d94c029776cbc5eb111e9d72ab5d256fa69866644347e"
 host = "x86_64-unknown-linux-gnu"
 target = "x86_64-unknown-linux-musl"
+source_url = "https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-src.tar.xz"
+source_sha256 = "be1816e7f6c40abb90245ad6e024bed2a7e88d7dda4561e4d5470207df616b9f"
 
 [[rust.artifact]]
 name = "rustc"
