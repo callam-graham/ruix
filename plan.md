@@ -1269,3 +1269,24 @@ Next phase:
   rebuilt GCC for target C compilation. Validation passed:
   `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo test -p ruix-cli --test
   phase2` (4 passed) and `cargo fmt --all -- --check`.
+
+- **Phase 6 continuation — 2026-11-27 (Rust host/target compiler split, incomplete):**
+  Updated `scheme/packages/rust.scm` with separate `x86_64-unknown-linux-gnu`
+  and `x86_64-unknown-linux-musl` target compiler/linker settings. Host `CC`/`CXX`
+  use the SDK's `x86_64-linux-gcc`/`g++`; the target settings retain the rebuilt
+  musl GCC and SDK musl assembler/linker, with `-B/tmp/tools` and
+  `-fno-use-linker-plugin`. The SDK host `cc1` is under
+  `usr/libexec/gcc/x86_64-buildroot-linux-musl/13.4.0`; `readelf -d` shows
+  dependencies on SDK `libmpc`, `libmpfr`, and `libgmp`, plus glibc. The SDK
+  `lib` directory and existing GNU loader/glibc mounts are present in the
+  derivation environment.
+
+  The rerun (`/tmp/rust-build6.log`) imported and installed pinned stage0 rustc,
+  Cargo, GNU std, and musl std, but failed compiling the `proc-macro2` build
+  script: `rust-lld` still reported undefined `openat64`,
+  `gnu_get_libc_version`, and `readdir64` from the GNU host std. Setting Cargo's
+  `CC`/`CXX` to the SDK host compiler did not change the Rust host linker's
+  selection. No Rust output object was published; neither `bin/rustc` nor
+  `bin/cargo` is claimed, and no musl compiler or offline Cargo execution was
+  verified. Disk returned to 4.5 GiB free after the attempt. The host Rust linker
+  selection remains the blocker.
