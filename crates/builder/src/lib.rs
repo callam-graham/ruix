@@ -477,11 +477,8 @@ pub fn run(
         .arg(build_tree.path())
         .arg("/tmp")
         .args([
-            "--dir",
+            "--dev",
             "/dev",
-            "--dev-bind",
-            "/dev/null",
-            "/dev/null",
             "--chdir",
             "/tmp",
             "--setenv",
@@ -739,16 +736,7 @@ fn run_phases(
         .args(["--bind"])
         .arg(tree.path())
         .arg("/tmp")
-        .args([
-            "--dir",
-            "/dev",
-            "--dev-bind",
-            "/dev/null",
-            "/dev/null",
-            "--setenv",
-            "SOURCE_DATE_EPOCH",
-            "1",
-        ]);
+        .args(["--dev", "/dev", "--setenv", "SOURCE_DATE_EPOCH", "1"]);
         for (logical, host) in inputs {
             cmd.arg("--ro-bind").arg(host).arg(logical);
         }

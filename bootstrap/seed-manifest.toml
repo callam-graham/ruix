@@ -23,6 +23,16 @@ target = "x86_64-unknown-linux-musl"
 source_url = "https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-src.tar.xz"
 source_sha256 = "be1816e7f6c40abb90245ad6e024bed2a7e88d7dda4561e4d5470207df616b9f"
 
+[python_runtime]
+version = "3.13.9"
+release = "20251014"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20251014/cpython-3.13.9+20251014-x86_64-unknown-linux-gnu-install_only.tar.gz"
+sha256 = "b4b0204658930337c85c321b49ed2585fe544097a72bc76dcf0b77e49fff8473"
+# CPython's GNU build needs this glibc compatibility library, included in the
+# Rust recipe's private GNU runtime bundle.
+gnu_libutil_sha256 = "e3981d10efd152a53f083e38f5f9ddde7a049c85d0ab388a5eec91b52fc98a11"
+gnu_runtime_tar_sha256 = "e36b71ffa8f818aaf1169a867b70904c43a2b3f94f816a55f4a3c8e359d6b36e"
+
 [[rust.artifact]]
 name = "rustc"
 url = "https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-x86_64-unknown-linux-gnu.tar.xz"

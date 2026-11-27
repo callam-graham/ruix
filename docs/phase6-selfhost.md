@@ -23,9 +23,24 @@ equivalent); this matters especially for GCC and LLVM/Rust builds.
 | GCC stage 1 | GCC 13.4.0 source from the pinned Buildroot source cache/configuration, with its pinned prerequisite sources (GMP, MPFR, MPC, ISL) and stage-0 binutils. | Build a replacement target compiler using the imported Buildroot GCC seed. The seed remains trusted at this transition. |
 | Binutils stage 2 and GCC stage 2 | Same pinned binutils and GCC sources/configuration, built by stage-1 GCC/binutils. | Rebuild the C/C++ toolchain with the newly built compiler. Compare functional probes and output hashes against stage 0; equality is an observation, not a prerequisite or proof of seed removal. |
 | Support tools | GNU Make 4.4.1, Bison 3.8.2, Flex 2.6.4 and Perl 5.40.1 from their exact source archives and hashes recorded in the Buildroot package metadata/seed notes. Build order follows their actual dependency requirements; Perl may initially be the recorded host seed. | Provide build-time tools as store inputs rather than ambient host commands. Any host-executing Perl/runtime closure remains an explicit assumption until replaced. |
+| Rust bootstrap Python | CPython 3.13.9 `install_only` from python-build-standalone release `20251014`, x86-64 GNU archive; SHA-256 `b4b0204658930337c85c321b49ed2585fe544097a72bc76dcf0b77e49fff8473`. | Declared runtime input for Rust's `x.py` bootstrap; the complete standard library is available inside the build sandbox. |
 | Rust/Cargo | Rust 1.98.1 source release matching the pinned `rustc`, `cargo`, host `rust-std`, and musl `rust-std` component archives. Include the pinned source/build prerequisites and vendored crate inputs; Rust's bootstrap stage uses the imported Rust seed. | Build host rustc/Cargo and the musl target standard library, then use rebuilt Cargo/rustc to build ruix and representative Rust packages offline. This recipe is substantially heavier than the C toolchain and is a later Phase 6 slice. |
 
 Rust source input pin: `https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-src.tar.xz`, SHA-256 `be1816e7f6c40abb90245ad6e024bed2a7e88d7dda4561e4d5470207df616b9f` (official `.sha256` sidecar). The source archive is imported as `rust-source` by `bootstrap/prepare-rust-rebuild.sh`.
+
+The Rust bootstrap also uses the CPython 3.13.9 x86-64 GNU `install_only`
+runtime from python-build-standalone release `20251014`:
+`https://github.com/astral-sh/python-build-standalone/releases/download/20251014/cpython-3.13.9+20251014-x86_64-unknown-linux-gnu-install_only.tar.gz`,
+SHA-256 `b4b0204658930337c85c321b49ed2585fe544097a72bc76dcf0b77e49fff8473`.
+The digest is published on the GitHub release asset listing; the release does
+not expose a separate `.sha256` asset. The archive includes the Python standard
+library and is unpacked as a declared Rust recipe input, with its `bin/python3`
+linked into the build tools directory. The binary has a `DT_NEEDED` dependency
+on glibc `libutil.so.1`, so the Rust recipe uses a private GNU runtime bundle
+that includes this host library (SHA-256
+`e3981d10efd152a53f083e38f5f9ddde7a049c85d0ab388a5eec91b52fc98a11`); the
+bundle archive SHA-256 is
+`e36b71ffa8f818aaf1169a867b70904c43a2b3f94f816a55f4a3c8e359d6b36e`.
 
 The source tree, generated configuration, patches, toolchain target/build
 triplets, environment, and install selections must all be derivation inputs or
@@ -33,6 +48,16 @@ hashed recipe data. No recipe may fetch during an ordinary build. The first
 binutils recipe should use a small `--disable-nls --disable-werror` cross build
 and install only the target binutils outputs needed for the next stage; broad
 host binutils utilities are not automatically part of the target toolchain.
+
+## Rust bootstrap status
+
+The pinned Python runtime is now a declared input to `scheme/packages/rust.scm`.
+The rerun installed the stage0 Rust components, launched `x.py`, and entered
+bootstrap Cargo compilation. It stopped because the sandbox has no declared
+host C linker (`linker 'cc' not found` while compiling `proc-macro2`). No stage1
+Rust output was published. A declared host C compiler/linker and verification
+that `x.py` receives a one-job Cargo setting are prerequisites for another
+attempt; no Rust source rebuild gate is claimed.
 
 ## Trust boundary and two-stage compiler plan
 
