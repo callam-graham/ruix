@@ -1,5 +1,5 @@
 //! Verified source imports.
-use super::{Error, Result, Store, validate_seed_fields};
+use super::{Error, OriginKind, Result, SeedOrigin, Store, validate_seed_fields};
 use ruix_common::Input;
 use std::{
     io::{self, Read},
@@ -27,8 +27,15 @@ impl Store {
             sha256: expected.into(),
             name: name.into(),
         };
+        let origin = SeedOrigin {
+            kind: OriginKind::Fetched,
+            location: parsed.to_string(),
+        };
         if self.verify_seed(&seed).is_ok() {
-            return seed.seed_path().map_err(Into::into);
+            // Bytes already present (e.g. host-imported) still gain the URL origin.
+            let logical = seed.seed_path()?;
+            self.record_seed_origin(&logical, &origin)?;
+            return Ok(logical);
         }
         let client = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(300))
@@ -48,6 +55,6 @@ impl Store {
             return Err(Error::Source("source exceeds download limit".into()));
         }
         temp.as_file().sync_all()?;
-        self.import_seed(temp.path(), expected, name)
+        self.import_seed_from(temp.path(), expected, name, &origin)
     }
 }

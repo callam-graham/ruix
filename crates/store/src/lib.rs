@@ -12,8 +12,10 @@ use std::{
 };
 use thiserror::Error;
 mod build;
+mod inventory;
 mod source;
 pub use build::{BuildReport, OutputMetadata};
+pub use inventory::{OriginKind, Provenance, SeedOrigin, SeedRecord, classify_origin};
 pub use ruix_source::{ArchiveFormat, unpack_archive};
 
 #[derive(Debug, Error)]
@@ -71,6 +73,9 @@ impl Store {
         fs::create_dir_all(root.join("staging"))?;
         let db = Connection::open(root.join("metadata.sqlite"))?;
         db.execute_batch("PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS seeds (path TEXT PRIMARY KEY, sha256 TEXT NOT NULL, name TEXT NOT NULL);")?;
+        // Additive provenance table: stores created before it have seeds with
+        // no recorded origin, which the inventory reports as unrecorded.
+        db.execute_batch("CREATE TABLE IF NOT EXISTS seed_origins (path TEXT NOT NULL REFERENCES seeds(path), kind TEXT NOT NULL, location TEXT NOT NULL, PRIMARY KEY(path,kind,location));")?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS outputs (derivation TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, hash TEXT NOT NULL, refs TEXT NOT NULL, PRIMARY KEY(derivation,name));")?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS generations (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, provenance TEXT NOT NULL);")?;
         let store = Self {
@@ -92,11 +97,32 @@ impl Store {
         Ok(self.root.join("store").join(component))
     }
     /// Copy and verify bytes before publishing. A failed verification never registers a seed.
+    /// The absolute (symlink-unresolved) host path is recorded as the seed's origin.
     pub fn import_seed(
         &mut self,
         source: impl AsRef<Path>,
         expected: &str,
         name: &str,
+    ) -> Result<String> {
+        let location = std::path::absolute(source.as_ref())?
+            .to_string_lossy()
+            .into_owned();
+        self.import_seed_from(
+            source.as_ref(),
+            expected,
+            name,
+            &SeedOrigin {
+                kind: OriginKind::HostPath,
+                location,
+            },
+        )
+    }
+    pub(crate) fn import_seed_from(
+        &mut self,
+        source: &Path,
+        expected: &str,
+        name: &str,
+        origin: &SeedOrigin,
     ) -> Result<String> {
         validate_seed_fields(expected, name)?;
         let seed = Input::Seed {
@@ -146,6 +172,7 @@ impl Store {
             "INSERT OR IGNORE INTO seeds(path,sha256,name) VALUES (?1,?2,?3)",
             params![logical, expected, name],
         )?;
+        self.record_seed_origin(&logical, origin)?;
         Ok(logical)
     }
     pub fn verify_seed(&self, seed: &Input) -> Result<PathBuf> {
@@ -520,6 +547,71 @@ mod tests {
             0o555
         );
         assert!(store.backing_path("/ruix/store/../escape").is_err());
+    }
+    #[test]
+    fn seed_imports_record_origins_and_failed_imports_record_none() {
+        let t = tempfile::tempdir().unwrap();
+        let source = t.path().join("helper");
+        fs::write(&source, b"helper bytes").unwrap();
+        let digest = ruix_common::sha256(b"helper bytes");
+        let mut store = Store::open(t.path().join("backing")).unwrap();
+        assert!(
+            store
+                .import_seed(&source, &"0".repeat(64), "helper")
+                .is_err()
+        );
+        assert!(store.seed_records().unwrap().is_empty());
+        let logical = store.import_seed(&source, &digest, "helper").unwrap();
+        // Re-import is idempotent and does not duplicate the origin.
+        store.import_seed(&source, &digest, "helper").unwrap();
+        let record = store.seed_record(&logical).unwrap().unwrap();
+        assert_eq!(record.sha256, digest);
+        assert_eq!(
+            record.origins,
+            vec![SeedOrigin {
+                kind: OriginKind::HostPath,
+                location: source.to_string_lossy().into_owned(),
+            }]
+        );
+        assert_eq!(record.provenance(), Provenance::LocalFile);
+        // A pinned fetch of the same bytes outranks the host copy.
+        store
+            .record_seed_origin(
+                &logical,
+                &SeedOrigin {
+                    kind: OriginKind::Fetched,
+                    location: "https://example.invalid/helper".into(),
+                },
+            )
+            .unwrap();
+        let record = store.seed_record(&logical).unwrap().unwrap();
+        assert_eq!(record.origins.len(), 2);
+        assert_eq!(record.provenance(), Provenance::Fetched);
+        assert_eq!(store.seed_records().unwrap(), vec![record]);
+        assert!(store.seed_record("/ruix/store/absent").unwrap().is_none());
+        for (location, expected) in [
+            ("/usr/bin/make", Provenance::HostSystem),
+            ("/lib64/ld-linux-x86-64.so.2", Provenance::HostSystem),
+            ("/usr/lib/x86_64-linux-gnu/crt1.o", Provenance::HostSystem),
+            (
+                "/home/u/ruix/target/release/ruix-linux-build",
+                Provenance::LocalFile,
+            ),
+            ("/usrlocal/thing", Provenance::LocalFile),
+        ] {
+            let origin = SeedOrigin {
+                kind: OriginKind::HostPath,
+                location: location.into(),
+            };
+            assert_eq!(classify_origin(&origin), expected, "{location}");
+        }
+        let legacy = SeedRecord {
+            path: "/ruix/store/x-legacy".into(),
+            sha256: digest,
+            name: "legacy".into(),
+            origins: vec![],
+        };
+        assert_eq!(legacy.provenance(), Provenance::Unrecorded);
     }
     #[test]
     fn generations_are_retained_rooted_and_selected_atomically() {

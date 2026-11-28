@@ -1457,6 +1457,7 @@ dependencies = [
  "ruix-evaluator",
  "ruix-store",
  "ruix-supervisor",
+ "rusqlite",
  "serde_json",
  "sha2",
  "tar",

@@ -23,8 +23,16 @@ Phase 3 pins, provenance, and remaining work. The [Phase 6 recipe plan](docs/pha
 records the current self-hosting sequence and seed boundary. Network-enabled
 fixed-output fetch derivations use IR version 3; ordinary builds remain offline.
 
-Current phase: Phase 6 (self-hosting toolchains); Phase 5's two-generation
-QEMU reboot rollback gate passed. Phase 5 image choice:
+Current phase: Phase 7 (Guix-style source bootstrap), started while Phase 6
+(self-hosting toolchains) remains open; Phase 5's two-generation
+QEMU reboot rollback gate passed. The [Phase 7 plan](docs/phase7-bootstrap.md)
+records the trust-reduction ladder (R1-R6) from the
+[Opus 5.5 review](docs/phase6-review-opus55.md). `ruix seeds [--json] <module.scm>`
+reports a module's transitive seed closure with recorded provenance, and
+`ruix seeds --inventory [--json]` lists every registered seed; the store
+records seed origins (`fetch-source` URL or `import-seed` host path) in
+`seed_origins`. Record before/after `ruix seeds --json` documents for each
+Phase 7 reduction gate. Phase 5 image choice:
 Syslinux with SeaBIOS (legacy BIOS), using an MBR, FAT boot partition, and ext4
 root. Image assembly installs Syslinux with mtools and `/usr/lib/SYSLINUX/mbr.bin`;
 it uses `mke2fs -d` and does not mount loop devices. `bootstrap/test-qemu-boot.sh`

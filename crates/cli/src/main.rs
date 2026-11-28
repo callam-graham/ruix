@@ -395,8 +395,293 @@ fn assemble_image(
     Ok(())
 }
 
+/// One seed reached from a build plan's roots.
+struct ClosureSeed {
+    name: String,
+    sha256: String,
+    form: &'static str,
+    used_by: std::collections::BTreeSet<String>,
+}
+
+/// Walk the plan from its roots and collect every seed input, keyed by logical
+/// store path. Derivation inputs absent from the plan (raw-ID references) are
+/// returned separately: their seeds cannot be seen from this module.
+fn plan_seed_closure(
+    plan: &ruix_common::BuildPlan,
+) -> Result<
+    (
+        std::collections::BTreeMap<String, ClosureSeed>,
+        usize,
+        std::collections::BTreeSet<(String, String)>,
+    ),
+    String,
+> {
+    use ruix_common::Input;
+    let mut by_id = std::collections::BTreeMap::new();
+    for d in &plan.derivations {
+        by_id.insert(d.id().map_err(|e| format!("seeds: {e}"))?, d);
+    }
+    let mut seeds = std::collections::BTreeMap::<String, ClosureSeed>::new();
+    let mut external = std::collections::BTreeSet::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut pending: Vec<String> = plan.roots.iter().map(|r| r.id.clone()).collect();
+    while let Some(id) = pending.pop() {
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let Some(d) = by_id.get(&id) else {
+            continue;
+        };
+        for input in d.inputs.values() {
+            match input {
+                Input::Seed { sha256, name } | Input::SeedTree { sha256, name } => {
+                    let path = input.seed_path().map_err(|e| format!("seeds: {e}"))?;
+                    let form = if matches!(input, Input::SeedTree { .. }) {
+                        "tree"
+                    } else {
+                        "file"
+                    };
+                    seeds
+                        .entry(path)
+                        .or_insert_with(|| ClosureSeed {
+                            name: name.clone(),
+                            sha256: sha256.clone(),
+                            form,
+                            used_by: Default::default(),
+                        })
+                        .used_by
+                        .insert(d.name.clone());
+                }
+                Input::Derivation { id, output } => {
+                    if by_id.contains_key(id) {
+                        pending.push(id.clone());
+                    } else {
+                        external.insert((id.clone(), output.clone()));
+                    }
+                }
+            }
+        }
+    }
+    let walked = seen.iter().filter(|id| by_id.contains_key(*id)).count();
+    Ok((seeds, walked, external))
+}
+
+fn provenance_counts(
+    kinds: impl Iterator<Item = ruix_store::Provenance>,
+) -> std::collections::BTreeMap<&'static str, usize> {
+    let mut counts: std::collections::BTreeMap<_, _> = ruix_store::Provenance::ALL
+        .iter()
+        .map(|p| (p.as_str(), 0))
+        .collect();
+    for kind in kinds {
+        *counts.get_mut(kind.as_str()).unwrap() += 1;
+    }
+    counts
+}
+
+fn origins_json(origins: &[ruix_store::SeedOrigin]) -> serde_json::Value {
+    origins
+        .iter()
+        .map(|o| serde_json::json!({"kind": o.kind.as_str(), "location": o.location}))
+        .collect()
+}
+
+fn origins_text(origins: &[ruix_store::SeedOrigin]) -> String {
+    if origins.is_empty() {
+        "-".into()
+    } else {
+        origins
+            .iter()
+            .map(|o| o.location.as_str())
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+fn counts_text(counts: &std::collections::BTreeMap<&'static str, usize>) -> String {
+    ruix_store::Provenance::ALL
+        .iter()
+        .map(|p| format!("{}={}", p.as_str(), counts[p.as_str()]))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Text rows: `<marker> <provenance> <name> <path> <sha256> <origins>`; the
+/// marker `!` flags host-provided bytes (Phase 7 R1 trust-reduction targets).
+fn seed_row(
+    provenance: ruix_store::Provenance,
+    name: &str,
+    path: &str,
+    sha256: &str,
+    origins: &[ruix_store::SeedOrigin],
+) -> String {
+    format!(
+        "{}\t{}\t{name}\t{path}\t{sha256}\t{}",
+        if provenance.is_host_provided() {
+            "!"
+        } else {
+            " "
+        },
+        provenance.as_str(),
+        origins_text(origins)
+    )
+}
+
+fn seeds_command(rest: &[String]) -> Result<(), String> {
+    let mut json = false;
+    let mut inventory = false;
+    let mut remaining = Vec::new();
+    for arg in rest {
+        match arg.as_str() {
+            "--json" if !json => json = true,
+            "--inventory" if !inventory => inventory = true,
+            "--json" | "--inventory" => return Err(format!("duplicate option {arg}")),
+            _ => remaining.push(arg.clone()),
+        }
+    }
+    let (pos, opts) = options(&remaining, &["--store"])?;
+    let store_path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+    let emit = |value: serde_json::Value| -> Result<(), String> {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&value).map_err(|e| format!("seeds: {e}"))?
+        );
+        Ok(())
+    };
+    if inventory {
+        if !pos.is_empty() {
+            return Err(usage().into());
+        }
+        let store = ruix_store::Store::open(store_path).map_err(|e| format!("seeds: {e}"))?;
+        let records = store.seed_records().map_err(|e| format!("seeds: {e}"))?;
+        let counts = provenance_counts(records.iter().map(|r| r.provenance()));
+        if json {
+            let seeds: Vec<_> = records
+                .iter()
+                .map(|r| {
+                    serde_json::json!({
+                        "name": r.name,
+                        "path": r.path,
+                        "sha256": r.sha256,
+                        "provenance": r.provenance().as_str(),
+                        "host_provided": r.provenance().is_host_provided(),
+                        "origins": origins_json(&r.origins),
+                    })
+                })
+                .collect();
+            return emit(serde_json::json!({
+                "format": "ruix-seed-inventory-v1",
+                "seeds": seeds,
+                "counts": counts,
+            }));
+        }
+        println!("seed inventory: {} registered seed(s)", records.len());
+        for r in &records {
+            println!(
+                "{}",
+                seed_row(r.provenance(), &r.name, &r.path, &r.sha256, &r.origins)
+            );
+        }
+        println!("counts: {}", counts_text(&counts));
+        return Ok(());
+    }
+    if pos.len() != 1 {
+        return Err(usage().into());
+    }
+    let plan = ruix_evaluator::evaluate_file(Path::new(&pos[0])).map_err(|e| format!("{e}"))?;
+    let (closure, derivation_count, external) = plan_seed_closure(&plan)?;
+    // A read-only query does not create a store; with none, nothing is registered.
+    let store = if Path::new(store_path).join(".ruix-store-v1").exists() {
+        Some(ruix_store::Store::open(store_path).map_err(|e| format!("seeds: {e}"))?)
+    } else {
+        eprintln!("ruix: no store at {store_path}; seeds are reported unregistered");
+        None
+    };
+    let mut rows = Vec::new();
+    for (path, seed) in &closure {
+        let record = match &store {
+            Some(store) => store.seed_record(path).map_err(|e| format!("seeds: {e}"))?,
+            None => None,
+        };
+        let (provenance, origins) = match record {
+            Some(r) if r.sha256 == seed.sha256 && r.name == seed.name => {
+                (r.provenance(), r.origins)
+            }
+            _ => (ruix_store::Provenance::Unregistered, Vec::new()),
+        };
+        rows.push((path, seed, provenance, origins));
+    }
+    let counts = provenance_counts(rows.iter().map(|r| r.2));
+    let by_id: std::collections::BTreeMap<_, _> = plan
+        .derivations
+        .iter()
+        .map(|d| (d.id().unwrap_or_default(), d.name.clone()))
+        .collect();
+    let roots: Vec<_> = plan
+        .roots
+        .iter()
+        .map(|r| {
+            let name = by_id
+                .get(&r.id)
+                .cloned()
+                .unwrap_or_else(|| "external".into());
+            (name, r.id.clone(), r.output.clone())
+        })
+        .collect();
+    if json {
+        let seeds: Vec<_> = rows
+            .iter()
+            .map(|(path, seed, provenance, origins)| {
+                serde_json::json!({
+                    "name": seed.name,
+                    "path": path,
+                    "sha256": seed.sha256,
+                    "form": seed.form,
+                    "provenance": provenance.as_str(),
+                    "host_provided": provenance.is_host_provided(),
+                    "origins": origins_json(origins),
+                    "used_by": seed.used_by,
+                })
+            })
+            .collect();
+        return emit(serde_json::json!({
+            "format": "ruix-seeds-v1",
+            "derivations": roots.iter().map(|r| r.0.clone()).collect::<Vec<_>>(),
+            "roots": roots
+                .iter()
+                .map(|(name, id, output)| serde_json::json!({"name": name, "id": id, "output": output}))
+                .collect::<Vec<_>>(),
+            "closure_derivations": derivation_count,
+            "seeds": seeds,
+            "counts": counts,
+            "external_inputs": external
+                .iter()
+                .map(|(id, output)| serde_json::json!({"id": id, "output": output}))
+                .collect::<Vec<_>>(),
+        }));
+    }
+    let names: Vec<_> = roots.iter().map(|r| r.0.as_str()).collect();
+    println!(
+        "seed closure of {}: {} derivation(s), {} seed(s)",
+        names.join(" "),
+        derivation_count,
+        rows.len()
+    );
+    for (path, seed, provenance, origins) in &rows {
+        println!(
+            "{}",
+            seed_row(*provenance, &seed.name, path, &seed.sha256, origins)
+        );
+    }
+    println!("counts: {}", counts_text(&counts));
+    for (id, output) in &external {
+        println!("external input (seeds not visible): {id} {output}");
+    }
+    Ok(())
+}
+
 fn usage() -> &'static str {
-    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix system build <module.scm>... [--store <directory>] [--roots <json-file>]\n       ruix system import <manifest.json> --roots <json-file> [--store <directory>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>\n       ruix ctl [--socket <path>] <status|start <name>|stop <name>>"
+    "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n       ruix system build <module.scm>... [--store <directory>] [--roots <json-file>]\n       ruix system import <manifest.json> --roots <json-file> [--store <directory>]\n       ruix import-seed <file> <sha256> <name> [--store <directory>]\n       ruix fetch-source <url> <sha256> <name> [--store <directory>]\n       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n       ruix closure <store-path>... [--store <directory>]\n       ruix check-repo [--scheme <directory>]\n       ruix check-recipes [--scheme <directory>]\n       ruix eval <module.scm>\n       ruix seeds [--json] <module.scm> [--store <directory>]\n       ruix seeds --inventory [--json] [--store <directory>]\n       ruix ctl [--socket <path>] <status|start <name>|stop <name>>"
 }
 fn options(
     args: &[String],
@@ -687,6 +972,7 @@ fn run() -> Result<(), String> {
                 .map_err(|e| format!("assemble[76] {e}"))?
             );
         }
+        "seeds" => seeds_command(rest)?,
         "closure" => {
             let (roots, opts) = options(rest, &["--store"])?;
             if roots.is_empty() {

@@ -1044,7 +1044,13 @@ mod phase_tests {
     #[test]
     fn bootstrap_recipe_plan_shapes_match_helper_invocations() {
         let musl = evaluate(include_str!("../../../scheme/packages/musl.scm")).unwrap();
-        let m = &musl.derivations[0];
+        // The plan lists derivations in dependency order, so the unpack
+        // derivation precedes the phase derivation; select by name.
+        let m = musl
+            .derivations
+            .iter()
+            .find(|d| d.name == "musl")
+            .expect("musl plan must contain the musl derivation");
         assert_eq!(
             m.phases.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
             vec!["configure", "compile", "install"]
