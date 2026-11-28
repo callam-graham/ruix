@@ -162,6 +162,22 @@ impl Store {
                     env!("RUIX_BUILD_PLATFORM")
                 )));
             }
+        }
+        // IR v5: fetch pinned sources the store does not hold yet. The
+        // orchestrator downloads and verifies them by SHA-256 itself, so
+        // only the fixed seed bytes ever enter a build sandbox.
+        for d in &plan.derivations {
+            for input in d.inputs.values() {
+                if let Input::Seed { sha256, name } = input
+                    && let Some(source) = plan.sources.get(name)
+                    && source.sha256 == *sha256
+                    && self.seed_record(&input.seed_path()?)?.is_none()
+                {
+                    self.fetch_declared_source(name, source)?;
+                }
+            }
+        }
+        for d in &plan.derivations {
             for input in d.inputs.values() {
                 if matches!(input, Input::Seed { .. } | Input::SeedTree { .. }) {
                     self.verify_seed(input)?;
@@ -174,6 +190,30 @@ impl Store {
             self.build_one(&root.id, &all, &mut done, &mut report, bwrap)?;
         }
         Ok(report)
+    }
+    /// Try each declared URL in order until one yields the pinned bytes.
+    fn fetch_declared_source(
+        &mut self,
+        name: &str,
+        source: &ruix_common::SourceSpec,
+    ) -> Result<()> {
+        let content = crate::SeedContent::parse(&source.content).ok_or_else(|| {
+            Error::Build(format!("source {name}: unknown content {}", source.content))
+        })?;
+        let mut failures = Vec::new();
+        for url in &source.urls {
+            match self.fetch_source_with(url, &source.sha256, name, content) {
+                Ok(path) => {
+                    eprintln!("ruix: fetched {name} from {url} as {path}");
+                    return Ok(());
+                }
+                Err(e) => failures.push(format!("{url}: {e}")),
+            }
+        }
+        Err(Error::Build(format!(
+            "source {name}: no URL yielded the pinned bytes ({})",
+            failures.join("; ")
+        )))
     }
     fn build_one(
         &mut self,
@@ -274,8 +314,13 @@ impl Store {
             mounts.insert(logical.clone(), host);
             labels.insert(label.clone(), logical);
         }
-        ruix_builder::run(d, &mounts, &labels, &scratch, bwrap)
-            .map_err(|e| Error::Build(format!("{} ({id}): {e}", d.name)))?;
+        if d.is_builtin() {
+            run_builtin(d, &mounts, &labels, &scratch)
+                .map_err(|e| Error::Build(format!("{} ({id}): {e}", d.name)))?;
+        } else {
+            ruix_builder::run(d, &mounts, &labels, &scratch, bwrap)
+                .map_err(|e| Error::Build(format!("{} ({id}): {e}", d.name)))?;
+        }
         // Audit executable ELF files in each produced output against the same
         // declared input/runtime-mount view used by the builder. This is only
         // meaningful for phase derivations: their outputs were produced by
@@ -787,6 +832,37 @@ pub(crate) fn set_epoch_mtime(path: &Path) -> Result<()> {
         return Err(std::io::Error::last_os_error().into());
     }
     Ok(())
+}
+
+/// Run an orchestrator built-in. Built-ins are part of the trusted ruix binary
+/// rather than store seeds, and they create exactly the declared output.
+fn run_builtin(
+    d: &Derivation,
+    mounts: &BTreeMap<String, PathBuf>,
+    labels: &BTreeMap<String, String>,
+    scratch: &Path,
+) -> Result<()> {
+    match d.builder.path.as_str() {
+        "unpack" => {
+            let format = match d.args.first().map(String::as_str) {
+                Some("tar") => ruix_source::ArchiveFormat::Tar,
+                Some("tar.gz") => ruix_source::ArchiveFormat::TarGz,
+                Some("tar.xz") => ruix_source::ArchiveFormat::TarXz,
+                other => return Err(Error::Build(format!("unpack: bad format {other:?}"))),
+            };
+            let logical = labels
+                .get("source")
+                .ok_or_else(|| Error::Build("unpack: missing source input".into()))?;
+            let archive = mounts
+                .get(logical)
+                .ok_or_else(|| Error::Build("unpack: source is not mounted".into()))?;
+            let output = d.output_path("out")?;
+            let destination = scratch.join(output.trim_start_matches("/ruix/store/"));
+            ruix_source::unpack_archive(archive, &destination, format)
+                .map_err(|e| Error::Build(format!("unpack: {e}")))
+        }
+        other => Err(Error::Build(format!("unknown builtin {other}"))),
+    }
 }
 
 #[cfg(test)]

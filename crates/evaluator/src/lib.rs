@@ -8,11 +8,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
-use steel::{
-    SteelVal,
-    parser::{ast::ExprKind, parser::Parser, tokens::TokenType},
-    steel_vm::engine::Engine,
-};
+use steel::{SteelVal, steel_vm::engine::Engine};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -20,86 +16,50 @@ use thiserror::Error;
 pub struct Error(pub String);
 type Result<T> = std::result::Result<T, Error>;
 const CORE: &str = include_str!("../../../scheme/core/records.scm");
-const ALLOWED: &[&str] = &[
-    "module",
-    "system",
-    "account",
-    "static-file",
-    "activate",
-    "service",
-    "origin",
-    "origin-tree",
-    "seed-input",
-    "package-input",
-    "derivation-input",
-    "environment",
-    "ordinary-output",
-    "fixed-output",
-    "derivation",
-    "derivation-with-mounts",
-    "network-derivation",
-    "fetch-source",
-    "runtime-mount",
-    "package",
-    "root",
-    "text-file",
-    "copy-file",
-    "unpack-source",
-    "assemble-rust-sysroot",
-    "list",
-    "build-phase",
-    "phase-derivation",
-    "phase-derivation-with-mounts",
-    "input-path",
-    "install-files",
-    "configure-options",
-    "configure-flag",
-    "configure-value",
-    "working-directory",
-    "generated-file",
-    "generated-file-compose",
-    "content-literal",
-    "derived-environment",
-    "input-reference",
-    "mkdir",
-    "copy-tree",
-    "declared-file-copy",
-    "symlink",
-    "applet-symlinks",
-    "replace-one",
-];
+mod language;
+use language::FileKind;
+pub use language::PRELUDE;
 
-// Steel's general sandbox includes time and other stateful primitives. Accept
-// only literal strings and calls to our fixed pure constructors, with no bare
-// identifiers, definitions, imports, macros, mutation, or arbitrary calls.
-fn check_expression(expr: &ExprKind, depth: usize) -> Result<()> {
-    if depth > 128 {
-        return Err(Error("declaration nesting exceeds 128".into()));
+/// Check, load and run an entry file with its imports in a fresh sandboxed
+/// engine, returning the lowered value of its final expression.
+fn run_entry(path: Option<&Path>, source: &str, entry: &'static str) -> Result<Value> {
+    let core = language::core_names(CORE)?;
+    let files = language::load(path, source, FileKind::Entry(entry), &core)?;
+    let mut engine = Engine::new_sandboxed();
+    engine
+        .run(CORE)
+        .map_err(|e| Error(format!("core contracts: {e}")))?;
+    let mut last = None;
+    for file in files {
+        let where_ = file
+            .path
+            .as_ref()
+            .map_or_else(|| "module".to_string(), |p| p.display().to_string());
+        let vals = engine
+            .run(file.source)
+            .map_err(|e| Error(format!("Steel evaluation ({where_}): {e}")))?;
+        last = vals.last().cloned();
     }
-    match expr {
-        ExprKind::Atom(a)
-            if matches!(a.syn.ty, TokenType::StringLiteral(_) | TokenType::Number(_)) =>
-        {
-            Ok(())
-        }
-        ExprKind::List(l) if !l.improper && !l.args.is_empty() => {
-            let head = l.args[0]
-                .atom_identifier()
-                .ok_or_else(|| Error("expected a constructor name".into()))?;
-            if !ALLOWED.contains(&head.to_string().as_str()) {
-                return Err(Error(format!("unsupported expression: {head}")));
-            }
-            for x in &l.args[1..] {
-                check_expression(x, depth + 1)?;
-            }
-            Ok(())
-        }
-        _ => Err(Error(
-            "only string literals and declaration constructors are supported".into(),
-        )),
-    }
+    lower_value(
+        &last.ok_or_else(|| Error(format!("{entry} returned no value")))?,
+        0,
+    )
 }
-#[derive(Debug)]
+/// Flatten `declarations` groups and merge identical repeated declarations.
+fn flatten_declarations(items: &[Value], out: &mut Vec<Value>, depth: usize) -> Result<()> {
+    if depth > 64 {
+        return Err(Error("declaration groups nest too deeply".into()));
+    }
+    for item in items {
+        if tag(item)? == "declarations" {
+            flatten_declarations(&list(item)?[1..], out, depth + 1)?;
+        } else if !out.contains(item) {
+            out.push(item.clone());
+        }
+    }
+    Ok(())
+}
+#[derive(Debug, Clone, PartialEq)]
 enum Value {
     String(String),
     Integer(isize),
@@ -200,6 +160,7 @@ fn insert<T>(map: &mut BTreeMap<String, T>, key: &str, value: T, what: &str) -> 
 struct Context<'a> {
     origins: BTreeMap<String, (String, bool)>,
     packages: BTreeMap<String, (&'a str, &'a Value)>,
+    sources: BTreeMap<String, ruix_common::SourceSpec>,
     built: BTreeMap<String, Derivation>,
     active: BTreeSet<String>,
 }
@@ -224,9 +185,27 @@ impl Context<'_> {
             "derivation" => record(recipe, kind, 7),
             "derivation-v2" | "derivation-v3" => record(recipe, kind, 8),
             "derivation-v4" => record(recipe, kind, 9),
+            "builtin-derivation" => record(recipe, kind, 5),
             _ => Err(Error(format!("unknown derivation kind {kind}"))),
         }
         .map_err(|e| Error(format!("package {name}: {e}")))?;
+        // A builtin record is (tag builtin args inputs outputs); view it in the
+        // ordinary (tag builder path args env inputs outputs) layout.
+        let builtin_view;
+        let r: &[Value] = if kind == "builtin-derivation" {
+            builtin_view = vec![
+                r[0].clone(),
+                Value::String(ruix_common::BUILTIN_BUILDER.into()),
+                r[1].clone(),
+                r[2].clone(),
+                Value::List(vec![]),
+                r[3].clone(),
+                r[4].clone(),
+            ];
+            &builtin_view
+        } else {
+            r
+        };
         let mut env = BTreeMap::new();
         let mut inputs = BTreeMap::new();
         let mut outputs = BTreeMap::new();
@@ -485,7 +464,9 @@ fn add_origin(origins: &mut BTreeMap<String, (String, bool)>, v: &Value, kind: &
     )
 }
 fn plan_version(derivations: &[Derivation]) -> u32 {
-    if derivations.iter().any(|d| !d.phases.is_empty()) {
+    if derivations.iter().any(Derivation::is_builtin) {
+        5
+    } else if derivations.iter().any(|d| !d.phases.is_empty()) {
         4
     } else if derivations.iter().any(|d| d.network) {
         3
@@ -504,51 +485,52 @@ fn sorted_by_id(derivations: Vec<Derivation>) -> Result<Vec<Derivation>> {
     keyed.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(keyed.into_iter().map(|(_, d)| d).collect())
 }
+/// Evaluate a module given as text. Imports need a file path; use
+/// [`evaluate_file`] for modules that import libraries.
 pub fn evaluate(source: &str) -> Result<BuildPlan> {
-    if source.len() > 1024 * 1024 {
-        return Err(Error("module exceeds 1 MiB".into()));
-    }
-    let exprs =
-        Parser::parse_without_lowering(source).map_err(|e| Error(format!("Steel syntax: {e}")))?;
-    if exprs.len() != 1 {
-        return Err(Error("expected exactly one module expression".into()));
-    }
-    check_expression(&exprs[0], 0)?;
-    if !matches!(&exprs[0],ExprKind::List(l) if l.args.first().and_then(|x|x.atom_identifier()).is_some_and(|s|s.to_string()=="module"))
-    {
-        return Err(Error("top-level expression must be module".into()));
-    }
-    let mut engine = Engine::new_sandboxed();
-    engine
-        .run(CORE)
-        .map_err(|e| Error(format!("core contracts: {e}")))?;
-    let vals = engine
-        .run(source.to_owned())
-        .map_err(|e| Error(format!("Steel evaluation: {e}")))?;
-    let val = lower_value(
-        vals.last()
-            .ok_or_else(|| Error("module returned no value".into()))?,
-        0,
+    evaluate_entry(None, source)
+}
+pub fn evaluate_file(path: &Path) -> Result<BuildPlan> {
+    let s = std::fs::read_to_string(path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
+    evaluate_entry(Some(path), &s).map_err(|e| Error(format!("{}: {e}", path.display())))
+}
+/// Record a `source` declaration: an origin plus its fetch locations.
+fn add_source(ctx: &mut Context, v: &Value) -> Result<()> {
+    let x = record(v, "source", 5)?;
+    let name = string(&x[1])?;
+    let hash = string(&x[2])?;
+    add_origin(
+        &mut ctx.origins,
+        &Value::List(vec![
+            Value::String("origin".into()),
+            x[1].clone(),
+            x[2].clone(),
+        ]),
+        "origin",
     )?;
-    let declarations = list(&val)?;
-    if declarations.first().and_then(|v| string(v).ok()) != Some("module") {
-        return Err(Error("invalid module result".into()));
-    }
-    let mut ctx = Context {
-        origins: BTreeMap::new(),
-        packages: BTreeMap::new(),
-        built: BTreeMap::new(),
-        active: BTreeSet::new(),
-    };
+    let urls = list(&x[3])?
+        .iter()
+        .map(|u| string(u).map(str::to_owned))
+        .collect::<Result<Vec<_>>>()?;
+    insert(
+        &mut ctx.sources,
+        name,
+        ruix_common::SourceSpec {
+            sha256: hash.into(),
+            urls,
+            content: string(&x[4])?.into(),
+        },
+        "source",
+    )
+}
+/// Collect declarations into the context; returns the requested roots.
+fn collect<'a>(ctx: &mut Context<'a>, declarations: &'a [Value]) -> Result<Vec<(String, String)>> {
     let mut roots = Vec::new();
-    for v in &declarations[1..] {
-        let x = list(v)?;
-        let kind = x
-            .first()
-            .ok_or_else(|| Error("empty declaration".into()))
-            .and_then(string)?;
+    for v in declarations {
+        let kind = tag(v)?;
         match kind {
             "origin" | "origin-tree" => add_origin(&mut ctx.origins, v, kind)?,
+            "source" => add_source(ctx, v)?,
             "package" => {
                 let x = record(v, kind, 4)?;
                 insert(
@@ -565,40 +547,97 @@ pub fn evaluate(source: &str) -> Result<BuildPlan> {
             _ => return Err(Error(format!("unknown module declaration {kind}"))),
         }
     }
+    Ok(roots)
+}
+fn evaluate_entry(path: Option<&Path>, source: &str) -> Result<BuildPlan> {
+    let val = run_entry(path, source, "module")?;
+    let top = list(&val)?;
+    if top.first().and_then(|v| string(v).ok()) != Some("module") {
+        return Err(Error("invalid module result".into()));
+    }
+    let mut declarations = Vec::new();
+    flatten_declarations(&top[1..], &mut declarations, 0)?;
+    let mut ctx = Context {
+        origins: BTreeMap::new(),
+        packages: BTreeMap::new(),
+        sources: BTreeMap::new(),
+        built: BTreeMap::new(),
+        active: BTreeSet::new(),
+    };
+    let roots = collect(&mut ctx, &declarations)?;
     if roots.is_empty() {
         return Err(Error("module must declare at least one root".into()));
     }
+    // Every declared package is lowered and validated, so libraries cannot
+    // hide broken or cyclic definitions; the plan keeps the roots' closure.
+    let names: Vec<String> = ctx.packages.keys().cloned().collect();
+    for name in &names {
+        ctx.build(name)?;
+    }
+    let by_id: BTreeMap<String, Derivation> = ctx
+        .built
+        .values()
+        .map(|d| Ok((d.id().map_err(|e| Error(e.to_string()))?, d.clone())))
+        .collect::<Result<_>>()?;
     let mut references = Vec::new();
+    let mut keep = BTreeSet::new();
+    let mut stack = Vec::new();
     for (name, output) in roots {
         let d = ctx.build(&name)?;
         if !d.outputs.contains_key(&output) {
             return Err(Error(format!("root {name} has no output {output}")));
         }
-        references.push(OutputRef {
-            id: d.id().map_err(|e| Error(e.to_string()))?,
-            output,
-        });
+        let id = d.id().map_err(|e| Error(e.to_string()))?;
+        stack.push(id.clone());
+        references.push(OutputRef { id, output });
     }
-    // Validate even unselected declarations; reject unused packages to avoid
-    // silently ignoring bad or cyclic definitions.
-    if ctx.built.len() != ctx.packages.len() {
-        return Err(Error("module contains unreachable packages".into()));
+    while let Some(id) = stack.pop() {
+        if !keep.insert(id.clone()) {
+            continue;
+        }
+        if let Some(d) = by_id.get(&id) {
+            for input in d.inputs.values() {
+                if let Input::Derivation { id, .. } = input {
+                    stack.push(id.clone());
+                }
+            }
+        }
     }
-    let derivations = sorted_by_id(ctx.built.into_values().collect())?;
+    let derivations: Vec<Derivation> = by_id
+        .into_iter()
+        .filter(|(id, _)| keep.contains(id))
+        .map(|(_, d)| d)
+        .collect();
+    let used: BTreeSet<&str> = derivations
+        .iter()
+        .flat_map(|d| d.inputs.values())
+        .filter_map(|i| match i {
+            Input::Seed { name, .. } | Input::SeedTree { name, .. } => Some(name.as_str()),
+            Input::Derivation { .. } => None,
+        })
+        .collect();
+    let sources: BTreeMap<_, _> = ctx
+        .sources
+        .iter()
+        .filter(|(name, _)| used.contains(name.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let derivations = sorted_by_id(derivations)?;
     references.sort();
-    let version = plan_version(&derivations);
+    references.dedup();
+    let mut version = plan_version(&derivations);
+    if !sources.is_empty() {
+        version = version.max(5);
+    }
     let plan = BuildPlan {
         ir_version: version,
         derivations,
         roots: references,
+        sources,
     };
     plan.validate()
         .map_err(|e| Error(format!("invalid build plan: {e}")))?;
     Ok(plan)
-}
-pub fn evaluate_file(path: &Path) -> Result<BuildPlan> {
-    let s = std::fs::read_to_string(path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
-    evaluate(&s).map_err(|e| Error(format!("{}: {e}", path.display())))
 }
 
 /// Lower the restricted single-module system surface into the provisional manifest IR.
@@ -610,33 +649,7 @@ fn evaluate_system_inner(
     defer_dependencies: bool,
 ) -> Result<ruix_common::SystemManifest> {
     use ruix_common::{AccountSpec, ServiceSpec, SystemManifest};
-    if source.len() > 1024 * 1024 {
-        return Err(Error("module exceeds 1 MiB".into()));
-    }
-    let exprs =
-        Parser::parse_without_lowering(source).map_err(|e| Error(format!("Steel syntax: {e}")))?;
-    if exprs.len() != 1 {
-        return Err(Error(
-            "expected exactly one system module expression".into(),
-        ));
-    }
-    check_expression(&exprs[0], 0)?;
-    if !matches!(&exprs[0],ExprKind::List(l) if l.args.first().and_then(|x|x.atom_identifier()).is_some_and(|s|s.to_string()=="system"))
-    {
-        return Err(Error("top-level expression must be system".into()));
-    }
-    let mut engine = Engine::new_sandboxed();
-    engine
-        .run(CORE)
-        .map_err(|e| Error(format!("core contracts: {e}")))?;
-    let vals = engine
-        .run(source.to_owned())
-        .map_err(|e| Error(format!("Steel evaluation: {e}")))?;
-    let value = lower_value(
-        vals.last()
-            .ok_or_else(|| Error("system returned no value".into()))?,
-        0,
-    )?;
+    let value = run_entry(None, source, "system")?;
     let top = record(&value, "system", 7)?;
     let name = string(&top[1])?.to_owned();
     // Package definitions (and the origins they use) lower through the same
@@ -645,12 +658,16 @@ fn evaluate_system_inner(
     let mut ctx = Context {
         origins: BTreeMap::new(),
         packages: BTreeMap::new(),
+        sources: BTreeMap::new(),
         built: BTreeMap::new(),
         active: BTreeSet::new(),
     };
-    for p in list(&top[2])? {
+    let mut system_packages = Vec::new();
+    flatten_declarations(list(&top[2])?, &mut system_packages, 0)?;
+    for p in &system_packages {
         match tag(p)? {
             kind @ ("origin" | "origin-tree") => add_origin(&mut ctx.origins, p, kind)?,
+            "source" => add_source(&mut ctx, p)?,
             "package" => {
                 let fields = record(p, "package", 4)?;
                 insert(
@@ -699,6 +716,7 @@ fn evaluate_system_inner(
             ir_version: plan_version(&derivations),
             derivations,
             roots,
+            sources: Default::default(),
         }
         .validate()
         .map_err(|e| Error(format!("invalid system package: {e}")))?;
@@ -1643,4 +1661,233 @@ mod phase_tests {
             assert!(evaluate(&module(bad)).is_err(), "accepted {bad}");
         }
     }
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+    use std::path::PathBuf;
+    const SYS: &str = "x86_64-unknown-linux-gnu";
+    const HASH: &str = "f4fdda675de90ab034fd3467ef43cddff61b3d372f8e0e5c2d25d145f224226f";
+    fn write(dir: &Path, rel: &str, text: &str) -> PathBuf {
+        let path = dir.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+    fn err(source: &str) -> String {
+        evaluate(source).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn functions_lets_and_conditionals_lower_to_the_same_ir_as_literals() {
+        let literal = format!(
+            r#"(module (source "s" "{HASH}" "https://example.org/s.tar.gz" "source") (unpack "s-tree" "{SYS}" "s" "tar.gz") (root "s-tree" "out"))"#
+        );
+        let functional = format!(
+            r#"(define sys "{SYS}")
+               (define (tarball name) (string-append "https://example.org/" name ".tar.gz"))
+               (define (unpacked name)
+                 (let* ((tree (string-append name "-tree")) (fmt (if (= 1 1) "tar.gz" "tar")))
+                   (declarations (source name "{HASH}" (tarball name) "source")
+                                 (unpack tree sys name fmt))))
+               (module (unpacked "s") (unpacked "s") (root "s-tree" "out"))"#
+        );
+        let a = evaluate(&literal).unwrap();
+        let b = evaluate(&functional).unwrap();
+        assert_eq!(a, b);
+        assert_eq!(a.ir_version, 5);
+        assert_eq!(a.sources["s"].urls, ["https://example.org/s.tar.gz"]);
+        assert!(a.derivations[0].is_builtin());
+    }
+
+    #[test]
+    fn stateful_primitives_and_unsupported_forms_are_rejected_statically() {
+        for (source, expected) in [
+            (
+                r#"(module (open-input-file "/etc/passwd"))"#,
+                "unbound or unsupported identifier open-input-file",
+            ),
+            (
+                r#"(module (eval (list)))"#,
+                "unbound or unsupported identifier eval",
+            ),
+            (
+                r#"(define x 1) (set! x 2) (module)"#,
+                "only imports and definitions",
+            ),
+            (
+                r#"(define (f) (set! x 2)) (module)"#,
+                "unsupported form set!",
+            ),
+            (
+                r#"(define (f) (quote x)) (module)"#,
+                "unsupported form quote",
+            ),
+            (r#"(define list 1) (module)"#, "cannot redefine list"),
+            (r#"(define origin 1) (module)"#, "core definition origin"),
+            (r#"(define (f x x) x) (module)"#, "duplicate parameter"),
+            (
+                r#"(define (f) (g)) (module)"#,
+                "unbound or unsupported identifier g",
+            ),
+            (
+                r#"(module) (module)"#,
+                "only imports and definitions may precede",
+            ),
+            (
+                r#"(import "x.scm") (module)"#,
+                "imports require a module file path",
+            ),
+        ] {
+            let e = err(source);
+            assert!(e.contains(expected), "{source}: {e}");
+        }
+    }
+
+    #[test]
+    fn imports_resolve_relative_to_the_importing_file_once_each() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "lib/base.scm",
+            &format!(r#"(define base-system "{SYS}")"#),
+        );
+        write(
+            dir.path(),
+            "lib/chain.scm",
+            &format!(
+                r#"(import "base.scm")
+                   (define chain (declarations (source "s" "{HASH}" (list "https://a.example/s.tgz" "https://b.example/s.tgz") "source")
+                                               (unpack "s-tree" base-system "s" "tar.gz")))"#
+            ),
+        );
+        write(
+            dir.path(),
+            "lib/other.scm",
+            r#"(import "base.scm") (define other-system base-system)"#,
+        );
+        let entry = write(
+            dir.path(),
+            "chains/top.scm",
+            r#"(import "../lib/chain.scm") (import "../lib/other.scm") (module chain (root "s-tree" "out"))"#,
+        );
+        let plan = evaluate_file(&entry).unwrap();
+        assert_eq!(plan.sources["s"].urls.len(), 2);
+        // Both libraries import base.scm; it is evaluated once, so its
+        // definition does not collide with itself.
+        assert_eq!(plan.derivations.len(), 1);
+    }
+
+    #[test]
+    fn import_cycles_collisions_and_library_expressions_are_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "a.scm", r#"(import "b.scm") (define a 1)"#);
+        write(dir.path(), "b.scm", r#"(import "a.scm") (define b 1)"#);
+        let e = evaluate_file(&write(
+            dir.path(),
+            "top.scm",
+            r#"(import "a.scm") (module)"#,
+        ))
+        .unwrap_err();
+        assert!(e.to_string().contains("import cycle"), "{e}");
+
+        write(dir.path(), "c.scm", r#"(define same 1)"#);
+        write(dir.path(), "d.scm", r#"(define same 2)"#);
+        let e = evaluate_file(&write(
+            dir.path(),
+            "top2.scm",
+            r#"(import "c.scm") (import "d.scm") (module)"#,
+        ))
+        .unwrap_err();
+        assert!(e.to_string().contains("same is already defined"), "{e}");
+
+        write(dir.path(), "e.scm", r#"(define e 1) (list e)"#);
+        let e = evaluate_file(&write(
+            dir.path(),
+            "top3.scm",
+            r#"(import "e.scm") (module)"#,
+        ))
+        .unwrap_err();
+        assert!(
+            e.to_string().contains("only imports and definitions"),
+            "{e}"
+        );
+
+        let e = evaluate_file(&write(
+            dir.path(),
+            "top4.scm",
+            r#"(import "/etc/x.scm") (module)"#,
+        ))
+        .unwrap_err();
+        assert!(e.to_string().contains("relative .scm path"), "{e}");
+    }
+
+    #[test]
+    fn conflicting_duplicates_fail_but_unrooted_library_packages_are_validated_and_dropped() {
+        let e = err(&format!(
+            r#"(module (source "s" "{HASH}" "https://a.example/s" "source") (source "s" "{HASH}" "https://b.example/s" "source") (unpack "t" "{SYS}" "s" "tar"))"#
+        ));
+        assert!(e.contains("duplicate origin: s"), "{e}");
+        // An unrooted package is still lowered (and must be valid)...
+        let e = err(&format!(
+            r#"(module (source "s" "{HASH}" "https://a.example/s" "source") (unpack "t" "{SYS}" "s" "tar") (unpack "u" "{SYS}" "missing" "tar") (root "t" "out"))"#
+        ));
+        assert!(e.contains("missing origin"), "{e}");
+        // ...but only the roots' closure, and its sources, enter the plan.
+        let plan = evaluate(&format!(
+            r#"(module (source "s" "{HASH}" "https://a.example/s" "source") (source "v" "{HASH}" "https://a.example/v" "binary") (unpack "t" "{SYS}" "s" "tar") (unpack "u" "{SYS}" "v" "tar") (root "t" "out"))"#
+        ))
+        .unwrap();
+        assert_eq!(plan.derivations.len(), 1);
+        assert_eq!(plan.sources.keys().collect::<Vec<_>>(), ["s"]);
+    }
+
+    #[test]
+    fn builtin_unpack_validation() {
+        let e = err(&format!(
+            r#"(module (source "s" "{HASH}" "https://a.example/s" "source") (unpack "t" "{SYS}" "s" "zip") (root "t" "out"))"#
+        ));
+        assert!(e.contains("tar|tar.gz|tar.xz"), "{e}");
+        let e = err(&format!(
+            r#"(module (source "s" "{HASH}" "ftp://a.example/s" "source") (unpack "t" "{SYS}" "s" "tar") (root "t" "out"))"#
+        ));
+        assert!(e.contains("invalid URL"), "{e}");
+    }
+}
+
+/// Check a library file (imports and definitions only) and run it, so
+/// libraries no entry module imports yet are still validated.
+pub fn check_library(path: &Path) -> Result<()> {
+    let text =
+        std::fs::read_to_string(path).map_err(|e| Error(format!("{}: {e}", path.display())))?;
+    let core = language::core_names(CORE)?;
+    let files = language::load(Some(path), &text, FileKind::Library, &core)
+        .map_err(|e| Error(format!("{}: {e}", path.display())))?;
+    let mut engine = Engine::new_sandboxed();
+    engine
+        .run(CORE)
+        .map_err(|e| Error(format!("core contracts: {e}")))?;
+    for file in files {
+        engine
+            .run(file.source)
+            .map_err(|e| Error(format!("{}: Steel evaluation: {e}", path.display())))?;
+    }
+    Ok(())
+}
+
+/// Recipe hygiene for Phase 7: packages are referenced by name, so source
+/// text must not embed store paths or raw derivation IDs. Returns findings.
+pub fn lint_recipe_text(text: &str) -> Vec<String> {
+    let mut findings = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let code = line.split(';').next().unwrap_or("");
+        if code.contains("/ruix/store/") {
+            findings.push(format!("line {}: literal /ruix/store path", n + 1));
+        }
+        if code.contains("(derivation-input") {
+            findings.push(format!("line {}: raw derivation-input ID", n + 1));
+        }
+    }
+    findings
 }

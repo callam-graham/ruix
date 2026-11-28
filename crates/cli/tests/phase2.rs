@@ -140,11 +140,11 @@ fn invalid_graphs_and_host_access_fail_before_store_initialization() {
         ),
         (
             "(module (current-time))".to_string(),
-            "unsupported expression",
+            "unbound or unsupported identifier current-time",
         ),
         (
             "(module (require \"/etc/passwd\"))".to_string(),
-            "constructor name",
+            "unsupported form require",
         ),
     ];
     for (source, expected) in cases {
@@ -215,7 +215,7 @@ fn core_phase3_recipes_validate_deterministically_and_reject_malformed_variants(
         let failed = run(&["eval", malformed.to_str().unwrap()]);
         assert!(!failed.status.success(), "{recipe}");
         assert!(
-            text(&failed).contains("unsupported expression"),
+            text(&failed).contains("unbound or unsupported identifier current-time"),
             "{}",
             text(&failed)
         );
@@ -225,5 +225,8 @@ fn core_phase3_recipes_validate_deterministically_and_reject_malformed_variants(
         "--scheme",
         path(root.parent().unwrap()),
     ]));
-    assert!(String::from_utf8_lossy(&checked.stdout).contains("checked 8 package recipe(s)"));
+    assert!(
+        String::from_utf8_lossy(&checked.stdout)
+            .contains("checked 3 library file(s) and 9 recipe module(s)")
+    );
 }

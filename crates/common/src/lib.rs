@@ -15,7 +15,29 @@ pub struct BuildPlan {
     pub ir_version: u32,
     pub derivations: Vec<Derivation>,
     pub roots: Vec<OutputRef>,
+    /// IR v5: where the orchestrator may fetch each named seed. This is
+    /// metadata, not identity: seed store paths depend only on name and
+    /// SHA-256, so mirrors can change without rebuilding anything.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "unique_map"
+    )]
+    pub sources: BTreeMap<String, SourceSpec>,
 }
+/// A pinned upstream location for a seed, used by the orchestrator only.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SourceSpec {
+    pub sha256: String,
+    pub urls: Vec<String>,
+    /// `source` for upstream source archives, `binary` for prebuilt bytes.
+    pub content: String,
+}
+/// The reserved builder input naming orchestrator built-ins (IR v5).
+pub const BUILTIN_BUILDER: &str = "builtin";
+/// Built-ins run inside the trusted orchestrator and need no builder seed.
+pub const BUILTINS: &[&str] = &["unpack"];
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Derivation {
@@ -603,8 +625,14 @@ fn safe_path(s: &str) -> bool {
             .all(|c| !c.is_empty() && c != "." && c != ".." && !c.contains('\0'))
 }
 impl Derivation {
+    /// True when the orchestrator, not a sandboxed executable, produces the output.
+    pub fn is_builtin(&self) -> bool {
+        self.builder.input == BUILTIN_BUILDER
+    }
     pub fn id(&self) -> Result<String> {
-        let domain = if !self.phases.is_empty() {
+        let domain = if self.is_builtin() {
+            "ruix-derivation-v5\n"
+        } else if !self.phases.is_empty() {
             "ruix-derivation-v4\n"
         } else if self.network {
             "ruix-derivation-v3\n"
@@ -629,6 +657,40 @@ impl Derivation {
             self.name
         ))
     }
+    fn validate_builtin(&self) -> Result<()> {
+        if self.inputs.contains_key(BUILTIN_BUILDER) {
+            return Err(Error("input label builtin is reserved".into()));
+        }
+        if !BUILTINS.contains(&self.builder.path.as_str()) {
+            return Err(Error(format!("unknown builtin {}", self.builder.path)));
+        }
+        if self.network
+            || !self.mounts.is_empty()
+            || !self.phases.is_empty()
+            || !self.env.is_empty()
+        {
+            return Err(Error(
+                "builtins take no network, mounts, phases or environment".into(),
+            ));
+        }
+        // unpack: one input labelled source, one ordinary output out, and the
+        // archive format as the only argument.
+        let formats = ["tar", "tar.gz", "tar.xz"];
+        if self.inputs.len() != 1
+            || !self.inputs.contains_key("source")
+            || matches!(self.inputs.get("source"), Some(Input::SeedTree { .. }))
+            || self.outputs.len() != 1
+            || self.outputs.get("out") != Some(&Output::Ordinary)
+            || self.args.len() != 1
+            || !formats.contains(&self.args[0].as_str())
+        {
+            return Err(Error(
+                "builtin unpack takes input source, output out and a tar|tar.gz|tar.xz format"
+                    .into(),
+            ));
+        }
+        Ok(())
+    }
     fn validate(&self) -> Result<()> {
         if !name(&self.name)
             || self.system.is_empty()
@@ -636,6 +698,9 @@ impl Derivation {
             || self.system.contains('\0')
         {
             return Err(Error("invalid derivation name or system".into()));
+        }
+        if self.is_builtin() {
+            return self.validate_builtin();
         }
         if !self.inputs.contains_key(&self.builder.input) || !safe_path(&self.builder.path) {
             return Err(Error("invalid builder input or path".into()));
@@ -950,12 +1015,42 @@ impl Input {
 }
 impl BuildPlan {
     pub fn validate(&self) -> Result<()> {
-        if self.ir_version != 1
-            && self.ir_version != 2
-            && self.ir_version != 3
-            && self.ir_version != 4
-        {
+        if !(1..=5).contains(&self.ir_version) {
             return Err(Error("unsupported IR version".into()));
+        }
+        if self.ir_version < 5 && !self.sources.is_empty() {
+            return Err(Error("seed sources require IR version 5".into()));
+        }
+        let seeds: BTreeMap<&str, &str> = self
+            .derivations
+            .iter()
+            .flat_map(|d| d.inputs.values())
+            .filter_map(|input| match input {
+                Input::Seed { sha256, name } | Input::SeedTree { sha256, name } => {
+                    Some((name.as_str(), sha256.as_str()))
+                }
+                Input::Derivation { .. } => None,
+            })
+            .collect();
+        for (seed, source) in &self.sources {
+            if seeds.get(seed.as_str()) != Some(&source.sha256.as_str()) {
+                return Err(Error(format!(
+                    "source {seed} does not match a seed input of the plan"
+                )));
+            }
+            if source.urls.is_empty()
+                || source.urls.iter().any(|u| {
+                    !(u.starts_with("https://") || u.starts_with("http://"))
+                        || u.bytes().any(|b| b.is_ascii_control() || b == b' ')
+                })
+            {
+                return Err(Error(format!("source {seed}: invalid URL list")));
+            }
+            if source.content != "source" && source.content != "binary" {
+                return Err(Error(format!(
+                    "source {seed}: content must be source or binary"
+                )));
+            }
         }
         let mut all = BTreeMap::new();
         let mut previous = String::new();
@@ -968,6 +1063,9 @@ impl BuildPlan {
             }
             if self.ir_version < 4 && !d.phases.is_empty() {
                 return Err(Error("build phases require IR version 4".into()));
+            }
+            if self.ir_version < 5 && d.is_builtin() {
+                return Err(Error("builtin derivations require IR version 5".into()));
             }
             d.validate()
                 .map_err(|e| Error(format!("{}: {e}", d.name)))?;
@@ -1247,6 +1345,7 @@ mod tests {
             ir_version: 1,
             derivations: vec![d.clone()],
             roots: vec![root],
+            sources: Default::default(),
         };
         assert!(plan.validate().is_ok());
         let mut p = plan.clone();
@@ -1299,6 +1398,7 @@ mod tests {
             ir_version: 1,
             derivations: vec![with],
             roots: vec![root],
+            sources: Default::default(),
         };
         assert!(plan.validate().is_err());
         plan.ir_version = 2;

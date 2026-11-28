@@ -126,3 +126,27 @@
       (list (seed-input "fetcher" fetcher) (seed-input "resolver" resolver))
       (list (fixed-output "out" (string-field "source SHA-256" hash)))
       (list (runtime-mount "/etc/resolv.conf" "resolver" "self")))))
+
+;; ---------------------------------------------------------------------------
+;; IR v5 additions (frozen; see docs/ir-v5.md).
+;; `import` forms are resolved by the Rust loader before evaluation; at run
+;; time they are no-ops.
+(define (import path) #t)
+;; Splice a group of declarations (for example a library's package set) into
+;; a module. Nested groups flatten; identical repeated declarations merge.
+(define (declarations . items) (cons "declarations" items))
+;; A pinned upstream seed: an origin plus where the orchestrator may fetch it.
+;; urls is one string or a list; content is "source" or "binary". Only the
+;; name and hash enter derivation identity.
+(define (source name hash urls content)
+  (list "source" (string-field "source name" name) (string-field "source sha256" hash)
+        (if (string? urls) (list urls) (list-field "source urls" urls))
+        (string-field "source content" content)))
+;; Unpack an archive inside the trusted orchestrator (no unpacker seed).
+(define (builtin-derivation builtin args inputs outputs)
+  (list "builtin-derivation" (string-field "builtin" builtin) (list-field "arguments" args)
+        (list-field "inputs" inputs) (list-field "outputs" outputs)))
+(define (unpack name system source format)
+  (package name system
+    (builtin-derivation "unpack" (list (string-field "archive format" format))
+      (list (seed-input "source" source)) (list (ordinary-output "out")))))

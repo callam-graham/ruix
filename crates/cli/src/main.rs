@@ -612,8 +612,10 @@ fn run() -> Result<(), String> {
             }
             let root = PathBuf::from(opts.get("--scheme").map(String::as_str).unwrap_or("scheme"));
             let mut files = Vec::new();
-            for dir in ["packages", "services"] {
-                scheme_files(&root.join(dir), &mut files)?;
+            for dir in ["packages", "services", "chains"] {
+                if root.join(dir).is_dir() {
+                    scheme_files(&root.join(dir), &mut files)?;
+                }
             }
             files.sort();
             for f in &files {
@@ -628,14 +630,50 @@ fn run() -> Result<(), String> {
                 return Err(usage().into());
             }
             let root = PathBuf::from(opts.get("--scheme").map(String::as_str).unwrap_or("scheme"));
-            let mut files = Vec::new();
-            scheme_files(&root.join("packages"), &mut files)?;
-            files.sort();
-            for f in &files {
+            // packages/ holds the Phase 3-6 recipes, which still embed store
+            // paths and raw IDs from the Buildroot-era store: lint findings
+            // there are warnings. lib/ and chains/ must be clean.
+            let mut legacy = Vec::new();
+            scheme_files(&root.join("packages"), &mut legacy)?;
+            let mut libraries = Vec::new();
+            let mut chains = Vec::new();
+            for (dir, files) in [("lib", &mut libraries), ("chains", &mut chains)] {
+                if root.join(dir).is_dir() {
+                    scheme_files(&root.join(dir), files)?;
+                }
+            }
+            legacy.sort();
+            libraries.sort();
+            chains.sort();
+            let mut lint_errors = Vec::new();
+            for f in libraries.iter().chain(&chains).chain(&legacy) {
+                let text = fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
+                let findings = ruix_evaluator::lint_recipe_text(&text);
+                let strict = !legacy.contains(f);
+                for finding in findings {
+                    if strict {
+                        lint_errors.push(format!("{}: {finding}", f.display()));
+                    } else {
+                        eprintln!("warning: legacy recipe {}: {finding}", f.display());
+                    }
+                }
+            }
+            if !lint_errors.is_empty() {
+                return Err(format!("check-recipes: {}", lint_errors.join("\n")));
+            }
+            for f in &libraries {
+                ruix_evaluator::check_library(f).map_err(|e| format!("check-recipes: {e}"))?;
+                println!("checked library {}", f.display());
+            }
+            for f in chains.iter().chain(&legacy) {
                 ruix_evaluator::evaluate_file(f).map_err(|e| format!("check-recipes: {e}"))?;
                 println!("checked {}", f.display());
             }
-            println!("checked {} package recipe(s)", files.len());
+            println!(
+                "checked {} library file(s) and {} recipe module(s)",
+                libraries.len(),
+                chains.len() + legacy.len()
+            );
         }
         "eval" => {
             let (pos, _) = options(rest, &[])?;

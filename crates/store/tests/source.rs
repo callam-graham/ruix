@@ -328,6 +328,7 @@ fn network_derivations_require_and_verify_a_single_fixed_output() {
             id: d.id().unwrap(),
             output: "out".into(),
         }],
+        sources: Default::default(),
     };
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();

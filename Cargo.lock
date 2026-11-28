@@ -1483,6 +1483,7 @@ version = "0.1.0"
 dependencies = [
  "ruix-common",
  "steel-core",
+ "tempfile",
  "thiserror",
 ]
 

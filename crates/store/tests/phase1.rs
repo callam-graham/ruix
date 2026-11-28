@@ -69,6 +69,7 @@ fn plan(ds: &[Derivation], root: &Derivation) -> BuildPlan {
             id: root.id().unwrap(),
             output: "out".into(),
         }],
+        sources: Default::default(),
     }
 }
 #[test]

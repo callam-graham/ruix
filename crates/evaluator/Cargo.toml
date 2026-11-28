@@ -8,3 +8,6 @@ publish = false
 ruix-common = { path = "../common" }
 steel-core = "=0.8.3"
 thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
