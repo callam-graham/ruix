@@ -44,6 +44,29 @@ impl Store {
         for entry in fs::read_dir(self.root.join("staging"))? {
             remove_tree(&entry?.path())?;
         }
+        // A generation root whose object or row did not survive (a crash
+        // before the generation's transaction committed) is removed.
+        let roots = self.root.join("gc-roots");
+        if roots.is_dir() {
+            let mut generations = BTreeSet::new();
+            let mut q = self.db.prepare("SELECT id FROM generations")?;
+            for row in q.query_map([], |r| r.get::<_, String>(0))? {
+                generations.insert(row?);
+            }
+            for entry in fs::read_dir(&roots)? {
+                let entry = entry?;
+                if !entry.file_type()?.is_symlink() {
+                    continue;
+                }
+                // A registered generation keeps its root even when the link
+                // dangles (for example after the store directory moved);
+                // GC then reports it instead of silently unrooting it.
+                let id = entry.file_name().to_string_lossy().into_owned();
+                if id.starts_with('.') || !generations.contains(&id) {
+                    fs::remove_file(entry.path())?;
+                }
+            }
+        }
         Ok(())
     }
     pub fn output_metadata(&self, id: &str, name: &str) -> Result<Option<OutputMetadata>> {
@@ -123,6 +146,7 @@ impl Store {
 
     /// Validate the whole graph and every seed before executing anything.
     pub fn build(&mut self, plan: &BuildPlan, bwrap: &Path) -> Result<BuildReport> {
+        self.writable()?;
         plan.validate()?;
         let all: BTreeMap<String, &Derivation> = plan
             .derivations
@@ -164,10 +188,10 @@ impl Store {
         }
         let d = all[id];
         for input in d.inputs.values() {
-            if let Input::Derivation { id, .. } = input {
-                if all.contains_key(id) {
-                    self.build_one(id, all, done, report, bwrap)?;
-                }
+            if let Input::Derivation { id, .. } = input
+                && all.contains_key(id)
+            {
+                self.build_one(id, all, done, report, bwrap)?;
             }
         }
         for input in d.inputs.values() {
@@ -175,14 +199,12 @@ impl Store {
                 id: dependency,
                 output,
             } = input
+                && !all.contains_key(dependency)
+                && self.output_metadata(dependency, output)?.is_none()
             {
-                if !all.contains_key(dependency)
-                    && self.output_metadata(dependency, output)?.is_none()
-                {
-                    return Err(Error::Build(format!(
-                        "missing external input {dependency}/{output}"
-                    )));
-                }
+                return Err(Error::Build(format!(
+                    "missing external input {dependency}/{output}"
+                )));
             }
         }
         let mut existing = 0;
@@ -235,6 +257,17 @@ impl Store {
                         Error::Build(format!("missing built input {id}/{output}"))
                     })?;
                     let host = self.backing_path(&meta.path)?;
+                    // In-plan inputs were verified when reused or just built;
+                    // an external input is checked here before it is mounted.
+                    if !all.contains_key(id) {
+                        verify_read_only(&host)?;
+                        if content_hash(&host)? != meta.hash {
+                            return Err(Error::Build(format!(
+                                "registered input {} is corrupt",
+                                meta.path
+                            )));
+                        }
+                    }
                     (meta.path, host)
                 }
             };
@@ -259,7 +292,8 @@ impl Store {
         }
         let mut candidates: BTreeSet<String> = mounts.keys().cloned().collect();
         // Record references to all already-registered objects, including paths
-        // embedded in bytes without being a direct build input.
+        // embedded in bytes without being a direct build input, and bare
+        // hash parts (relative symlinks, $ORIGIN-relative RUNPATHs).
         for table in ["seeds", "outputs"] {
             let mut query = self.db.prepare(&format!("SELECT path FROM {table}"))?;
             for row in query.query_map([], |r| r.get::<_, String>(0))? {
@@ -269,6 +303,7 @@ impl Store {
         for name in d.outputs.keys() {
             candidates.insert(d.output_path(name)?);
         }
+        let scan_candidates = Candidates::new(&candidates);
         let expected: BTreeMap<String, String> = d
             .outputs
             .keys()
@@ -304,7 +339,7 @@ impl Store {
                 }
             }
             let mut refs = BTreeSet::new();
-            normalize_and_sync(&path, &candidates, &mut refs)?;
+            normalize_and_sync(&path, &scan_candidates, &mut refs)?;
             let hash = content_hash(&path)?;
             results.push((
                 logical.clone(),
@@ -334,6 +369,10 @@ impl Store {
                 fs::rename(path, &dest)?;
                 if directory {
                     fs::set_permissions(&dest, fs::Permissions::from_mode(0o555))?;
+                }
+                // The rename may touch a moved directory's timestamps.
+                set_epoch_mtime(&dest)?;
+                if directory {
                     File::open(&dest)?.sync_all()?;
                 }
             }
@@ -374,22 +413,20 @@ fn audit_output_elf(
         if meta.file_type().is_symlink() {
             if let Ok(target) = fs::canonicalize(path) {
                 files.push(target);
-            } else if let Ok(target) = fs::read_link(path) {
-                if let Some(target) = target.to_str() {
-                    if let Some((logical, host)) = inputs
-                        .iter()
-                        .filter(|(logical, _)| target.starts_with(logical.as_str()))
-                        .max_by_key(|(logical, _)| logical.len())
-                    {
-                        let relative = target
-                            .strip_prefix(logical)
-                            .unwrap_or("")
-                            .trim_start_matches('/');
-                        let resolved = host.join(relative);
-                        if resolved.is_file() {
-                            files.push(resolved);
-                        }
-                    }
+            } else if let Ok(target) = fs::read_link(path)
+                && let Some(target) = target.to_str()
+                && let Some((logical, host)) = inputs
+                    .iter()
+                    .filter(|(logical, _)| target.starts_with(logical.as_str()))
+                    .max_by_key(|(logical, _)| logical.len())
+            {
+                let relative = target
+                    .strip_prefix(logical)
+                    .unwrap_or("")
+                    .trim_start_matches('/');
+                let resolved = host.join(relative);
+                if resolved.is_file() {
+                    files.push(resolved);
                 }
             }
         } else if meta.is_dir() {
@@ -423,7 +460,16 @@ fn audit_output_elf(
         let source = if mount.path == "self" {
             base.clone()
         } else {
-            base.join(&mount.path)
+            // Like the builder's mounts, an audit-view mount must stay inside
+            // its declared input even when the input contains symlinks.
+            let joined = fs::canonicalize(base.join(&mount.path))?;
+            if !joined.starts_with(fs::canonicalize(base)?) {
+                return Err(Error::Build(format!(
+                    "runtime mount {dest} escapes input {}",
+                    mount.input
+                )));
+            }
+            joined
         };
         let target = view.path().join(dest.trim_start_matches('/'));
         if let Some(parent) = target.parent() {
@@ -472,7 +518,9 @@ fn audit_output_elf(
     Ok(())
 }
 
-fn remove_tree(path: &Path) -> Result<()> {
+/// Remove a store object without following symlinks; read-only directories
+/// are made writable first so unprivileged stores can delete 0555 trees.
+pub(crate) fn remove_tree(path: &Path) -> Result<()> {
     let meta = fs::symlink_metadata(path)?;
     if meta.is_dir() {
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
@@ -537,20 +585,14 @@ pub(super) fn content_hash(path: &Path) -> Result<String> {
 }
 fn normalize_and_sync(
     path: &Path,
-    candidates: &BTreeSet<String>,
+    candidates: &Candidates,
     refs: &mut BTreeSet<String>,
 ) -> Result<()> {
     let m = fs::symlink_metadata(path)?;
     let ty = m.file_type();
     if ty.is_file() {
         let mut f = File::open(path)?;
-        let keep = candidates
-            .iter()
-            .map(|c| c.len())
-            .max()
-            .unwrap_or(1)
-            .max(b"/ruix/store/".len() + 53)
-            .saturating_sub(1);
+        let keep = candidates.window();
         let mut tail = Vec::new();
         let mut buf = [0u8; 65536];
         loop {
@@ -572,12 +614,14 @@ fn normalize_and_sync(
                 0o444
             }),
         )?;
+        set_epoch_mtime(path)?;
         f.sync_all()?;
     } else if ty.is_dir() {
         for entry in fs::read_dir(path)? {
             normalize_and_sync(&entry?.path(), candidates, refs)?;
         }
         fs::set_permissions(path, fs::Permissions::from_mode(0o555))?;
+        set_epoch_mtime(path)?;
         File::open(path)?.sync_all()?;
     } else if ty.is_symlink() {
         scan(
@@ -585,6 +629,7 @@ fn normalize_and_sync(
             candidates,
             refs,
         )?;
+        set_epoch_mtime(path)?;
     } else {
         return Err(Error::Build(format!(
             "unsupported output type: {}",
@@ -593,19 +638,60 @@ fn normalize_and_sync(
     }
     Ok(())
 }
-fn scan(bytes: &[u8], candidates: &BTreeSet<String>, refs: &mut BTreeSet<String>) -> Result<()> {
-    const PREFIX: &[u8] = b"/ruix/store/";
-    const WIDTH: usize = PREFIX.len() + 52 + 1;
+/// Reference candidates: every known logical path, indexed by its 52-character
+/// base32 hash part.
+pub(crate) struct Candidates {
+    paths: BTreeSet<String>,
+    by_hash: BTreeMap<Vec<u8>, Vec<String>>,
+    longest: usize,
+}
+const HASH_LEN: usize = 52;
+const STORE_PREFIX: &[u8] = b"/ruix/store/";
+fn is_base32(b: u8) -> bool {
+    b.is_ascii_lowercase() || (b'2'..=b'7').contains(&b)
+}
+impl Candidates {
+    pub(crate) fn new(paths: &BTreeSet<String>) -> Self {
+        let mut by_hash: BTreeMap<Vec<u8>, Vec<String>> = BTreeMap::new();
+        for path in paths {
+            if let Some(component) = path.strip_prefix("/ruix/store/") {
+                let bytes = component.as_bytes();
+                if bytes.len() > HASH_LEN
+                    && bytes[HASH_LEN] == b'-'
+                    && bytes[..HASH_LEN].iter().all(|b| is_base32(*b))
+                {
+                    by_hash
+                        .entry(bytes[..HASH_LEN].to_vec())
+                        .or_default()
+                        .push(path.clone());
+                }
+            }
+        }
+        Self {
+            longest: paths.iter().map(String::len).max().unwrap_or(0),
+            paths: paths.clone(),
+            by_hash,
+        }
+    }
+    /// Bytes carried between read chunks so a match spanning a boundary is seen.
+    fn window(&self) -> usize {
+        self.longest.max(STORE_PREFIX.len() + HASH_LEN + 1)
+    }
+}
+fn scan(bytes: &[u8], candidates: &Candidates, refs: &mut BTreeSet<String>) -> Result<()> {
+    // Absolute logical references must name a registered object.
+    const WIDTH: usize = STORE_PREFIX.len() + HASH_LEN + 1;
     for window in bytes.windows(WIDTH) {
-        if !window.starts_with(PREFIX)
+        if !window.starts_with(STORE_PREFIX)
             || window[WIDTH - 1] != b'-'
-            || !window[PREFIX.len()..WIDTH - 1]
+            || !window[STORE_PREFIX.len()..WIDTH - 1]
                 .iter()
-                .all(|b| (b'a'..=b'z').contains(b) || (b'2'..=b'7').contains(b))
+                .all(|b| is_base32(*b))
         {
             continue;
         }
         let matched: Vec<_> = candidates
+            .paths
             .iter()
             .filter(|c| c.as_bytes().starts_with(window))
             .collect();
@@ -618,23 +704,185 @@ fn scan(bytes: &[u8], candidates: &BTreeSet<String>, refs: &mut BTreeSet<String>
             refs.insert(path.clone());
         }
     }
+    // Bare hash parts (as in Nix): any maximal base32 run whose last 52
+    // characters are a known object's hash, followed by '-'. This finds
+    // relative symlinks (`../<hash>-name`) and `$ORIGIN/../<hash>-name`
+    // RUNPATHs. Only hashes of known objects are matched.
+    let mut i = 0;
+    while i < bytes.len() {
+        if !is_base32(bytes[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < bytes.len() && is_base32(bytes[i]) {
+            i += 1;
+        }
+        if i - start >= HASH_LEN
+            && i < bytes.len()
+            && bytes[i] == b'-'
+            && let Some(paths) = candidates.by_hash.get(&bytes[i - HASH_LEN..i])
+        {
+            refs.extend(paths.iter().cloned());
+        }
+    }
     Ok(())
 }
 
+/// Check a registered output's file types and that no file or directory in
+/// it is writable. Content integrity is checked separately against the
+/// recorded output hash at every call site.
 fn verify_read_only(path: &Path) -> Result<()> {
-    // Content integrity is enforced by the recorded output hash at every
-    // call site; inputs are additionally bound --ro-bind inside every build
-    // sandbox, so builders cannot mutate published objects regardless of
-    // file modes. Unpack derivations intentionally publish source trees with
-    // writable modes (the unpack helper chmods u+w), so mode checks here
-    // would reject legitimate store objects.
     let metadata = fs::symlink_metadata(path)?;
     let kind = metadata.file_type();
-    if !kind.is_file() && !kind.is_dir() && !kind.is_symlink() {
+    if kind.is_symlink() {
+        return Ok(());
+    }
+    if !kind.is_file() && !kind.is_dir() {
         return Err(Error::Build(format!(
             "invalid registered output: {}",
             path.display()
         )));
     }
+    if metadata.permissions().mode() & 0o222 != 0 {
+        return Err(Error::Build(format!(
+            "registered output is writable: {}",
+            path.display()
+        )));
+    }
+    if kind.is_dir() {
+        for entry in fs::read_dir(path)? {
+            verify_read_only(&entry?.path())?;
+        }
+    }
     Ok(())
+}
+
+/// Set a path's modification time to the epoch-plus-one-second used for
+/// published objects, without following symlinks.
+pub(crate) fn set_epoch_mtime(path: &Path) -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| Error::Build(format!("path contains NUL: {}", path.display())))?;
+    let times = [
+        libc::timespec {
+            tv_sec: 1,
+            tv_nsec: 0,
+        },
+        libc::timespec {
+            tv_sec: 1,
+            tv_nsec: 0,
+        },
+    ];
+    // SAFETY: `c` is a valid NUL-terminated path and `times` has two entries.
+    let rc = unsafe {
+        libc::utimensat(
+            libc::AT_FDCWD,
+            c.as_ptr(),
+            times.as_ptr(),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if rc != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    const DEP: &str = "/ruix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-dep";
+    const OTHER: &str = "/ruix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-other";
+
+    fn candidates() -> Candidates {
+        Candidates::new(&BTreeSet::from([DEP.to_string(), OTHER.to_string()]))
+    }
+
+    #[test]
+    fn relative_symlinks_and_origin_runpaths_are_recorded_as_references() {
+        let t = tempfile::tempdir().unwrap();
+        let out = t.path().join("out");
+        fs::create_dir_all(out.join("lib")).unwrap();
+        let dep_component = DEP.trim_start_matches("/ruix/store/");
+        std::os::unix::fs::symlink(
+            format!("../../{dep_component}/lib/libz.so"),
+            out.join("lib/libz.so"),
+        )
+        .unwrap();
+        let other_component = OTHER.trim_start_matches("/ruix/store/");
+        fs::write(
+            out.join("bin"),
+            format!("\x7fELF\0RUNPATH=$ORIGIN/../../{other_component}/lib\0"),
+        )
+        .unwrap();
+        let mut refs = BTreeSet::new();
+        normalize_and_sync(&out, &candidates(), &mut refs).unwrap();
+        assert_eq!(refs, BTreeSet::from([DEP.to_string(), OTHER.to_string()]));
+    }
+
+    #[test]
+    fn hash_like_text_without_a_known_object_is_not_a_reference() {
+        let mut refs = BTreeSet::new();
+        let unknown = format!("{}-thing", "c".repeat(52));
+        scan(unknown.as_bytes(), &candidates(), &mut refs).unwrap();
+        assert!(refs.is_empty());
+        // A known hash ending a longer base32 run still matches: extra
+        // references only retain more objects, which is the safe direction.
+        let embedded = format!("x{}", DEP.trim_start_matches("/ruix/store/"));
+        scan(embedded.as_bytes(), &candidates(), &mut refs).unwrap();
+        assert_eq!(refs, BTreeSet::from([DEP.to_string()]));
+        refs.clear();
+        // Absolute references to unregistered hashes remain an error.
+        let absolute = format!("/ruix/store/{unknown}");
+        assert!(scan(absolute.as_bytes(), &candidates(), &mut refs).is_err());
+    }
+
+    #[test]
+    fn references_spanning_read_chunks_are_found() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("big");
+        let mut bytes = vec![b'\0'; 65536 - 20];
+        bytes.extend_from_slice(b"../");
+        bytes.extend_from_slice(DEP.trim_start_matches("/ruix/store/").as_bytes());
+        fs::write(&file, &bytes).unwrap();
+        let mut refs = BTreeSet::new();
+        normalize_and_sync(&file, &candidates(), &mut refs).unwrap();
+        assert_eq!(refs, BTreeSet::from([DEP.to_string()]));
+    }
+
+    #[test]
+    fn published_trees_have_normalized_modes_and_mtimes() {
+        let t = tempfile::tempdir().unwrap();
+        let out = t.path().join("out");
+        fs::create_dir_all(out.join("share")).unwrap();
+        fs::write(out.join("share/data"), b"data").unwrap();
+        fs::write(out.join("tool"), b"#!").unwrap();
+        fs::set_permissions(out.join("tool"), fs::Permissions::from_mode(0o750)).unwrap();
+        std::os::unix::fs::symlink("share/data", out.join("link")).unwrap();
+        normalize_and_sync(&out, &candidates(), &mut BTreeSet::new()).unwrap();
+        for (path, mode) in [
+            (out.clone(), Some(0o555)),
+            (out.join("share"), Some(0o555)),
+            (out.join("share/data"), Some(0o444)),
+            (out.join("tool"), Some(0o555)),
+            (out.join("link"), None),
+        ] {
+            let meta = fs::symlink_metadata(&path).unwrap();
+            assert_eq!(meta.mtime(), 1, "{}", path.display());
+            if let Some(mode) = mode {
+                assert_eq!(
+                    meta.permissions().mode() & 0o777,
+                    mode,
+                    "{}",
+                    path.display()
+                );
+            }
+        }
+        verify_read_only(&out).unwrap();
+        fs::set_permissions(out.join("share"), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(verify_read_only(&out).is_err(), "writable nested directory");
+    }
 }

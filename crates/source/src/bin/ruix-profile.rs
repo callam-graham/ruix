@@ -13,7 +13,7 @@ fn run() -> Result<(), String> {
         return Err("expected destination and input-label pairs".into());
     }
     fs::create_dir(&out).map_err(|e| e.to_string())?;
-    for pair in args.chunks_exact(2) {
+    for pair in args.as_chunks::<2>().0 {
         let destination = Path::new(&pair[0]);
         if destination.as_os_str().is_empty()
             || !destination

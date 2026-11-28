@@ -1,5 +1,5 @@
 //! Verified source imports.
-use super::{Error, OriginKind, Result, SeedOrigin, Store, validate_seed_fields};
+use super::{Error, OriginKind, Result, SeedContent, SeedOrigin, Store, validate_seed_fields};
 use ruix_common::Input;
 use std::{
     io::{self, Read},
@@ -12,6 +12,23 @@ impl Store {
     /// Fetch a verified source into the existing single-file seed store.
     /// Network access occurs here, never in an ordinary derivation sandbox.
     pub fn fetch_source(&mut self, url: &str, expected: &str, name: &str) -> Result<String> {
+        self.fetch_source_with(url, expected, name, SeedContent::Unknown)
+    }
+
+    /// [`Store::fetch_source`] with a declared content kind for the bytes.
+    ///
+    /// A `fetched` origin is recorded only after bytes downloaded from `url`
+    /// verified against `expected`. Bytes already registered from elsewhere
+    /// (e.g. a host import) are downloaded again to establish the URL; only
+    /// an earlier verified download from the same URL skips the network.
+    pub fn fetch_source_with(
+        &mut self,
+        url: &str,
+        expected: &str,
+        name: &str,
+        content: SeedContent,
+    ) -> Result<String> {
+        self.writable()?;
         validate_seed_fields(expected, name)?;
         let parsed =
             reqwest::Url::parse(url).map_err(|e| Error::Source(format!("invalid URL: {e}")))?;
@@ -30,11 +47,15 @@ impl Store {
         let origin = SeedOrigin {
             kind: OriginKind::Fetched,
             location: parsed.to_string(),
+            content,
         };
-        if self.verify_seed(&seed).is_ok() {
-            // Bytes already present (e.g. host-imported) still gain the URL origin.
-            let logical = seed.seed_path()?;
-            self.record_seed_origin(&logical, &origin)?;
+        let logical = seed.seed_path()?;
+        if self.verify_seed(&seed).is_ok() && self.has_fetched_origin(&logical, &origin.location)? {
+            if content != SeedContent::Unknown {
+                let tx = self.db.transaction()?;
+                super::inventory::record_seed_origin(&tx, &logical, &origin)?;
+                tx.commit()?;
+            }
             return Ok(logical);
         }
         let client = reqwest::blocking::Client::builder()
@@ -55,6 +76,6 @@ impl Store {
             return Err(Error::Source("source exceeds download limit".into()));
         }
         temp.as_file().sync_all()?;
-        self.import_seed_from(temp.path(), expected, name, &origin)
+        self.import_seed_from(temp.path(), expected, name, std::slice::from_ref(&origin))
     }
 }

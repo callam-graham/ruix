@@ -2,7 +2,7 @@
 use fs2::FileExt;
 use ruix_common::Input;
 use ruix_common::SystemManifest;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OpenFlags, params};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
@@ -12,10 +12,15 @@ use std::{
 };
 use thiserror::Error;
 mod build;
+mod gc;
 mod inventory;
 mod source;
 pub use build::{BuildReport, OutputMetadata};
-pub use inventory::{OriginKind, Provenance, SeedOrigin, SeedRecord, classify_origin};
+pub use gc::{GcOptions, GcRoot};
+pub use inventory::{
+    OriginKind, Provenance, SeedContent, SeedOrigin, SeedRecord, classify_origin,
+    normalize_host_path,
+};
 pub use ruix_source::{ArchiveFormat, unpack_archive};
 
 #[derive(Debug, Error)]
@@ -34,16 +39,28 @@ pub enum Error {
     Build(String),
     #[error("invalid seed: {0}")]
     InvalidSeed(String),
+    #[error("store was opened read-only")]
+    ReadOnly,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 pub struct Store {
     root: PathBuf,
     db: Connection,
-    _lock: File,
+    /// Exclusive process lock; absent for read-only inspection handles.
+    _lock: Option<File>,
+    read_only: bool,
 }
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS seeds (path TEXT PRIMARY KEY, sha256 TEXT NOT NULL, name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS seed_origins (path TEXT NOT NULL REFERENCES seeds(path), kind TEXT NOT NULL, location TEXT NOT NULL, content TEXT NOT NULL DEFAULT 'unknown', PRIMARY KEY(path,kind,location));
+CREATE TABLE IF NOT EXISTS outputs (derivation TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, hash TEXT NOT NULL, refs TEXT NOT NULL, PRIMARY KEY(derivation,name));
+CREATE TABLE IF NOT EXISTS generations (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, provenance TEXT NOT NULL, refs TEXT);
+";
+
 impl Store {
     /// The backing directory is private to this store; logical paths stay /ruix/store.
-    /// An exclusive process lock serializes import and (eventually) builds.
+    /// An exclusive process lock serializes imports, builds and collection.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         fs::create_dir_all(path.as_ref())?;
         let root = fs::canonicalize(path)?;
@@ -72,20 +89,95 @@ impl Store {
         fs::create_dir_all(root.join("store"))?;
         fs::create_dir_all(root.join("staging"))?;
         let db = Connection::open(root.join("metadata.sqlite"))?;
-        db.execute_batch("PRAGMA foreign_keys = ON; CREATE TABLE IF NOT EXISTS seeds (path TEXT PRIMARY KEY, sha256 TEXT NOT NULL, name TEXT NOT NULL);")?;
-        // Additive provenance table: stores created before it have seeds with
-        // no recorded origin, which the inventory reports as unrecorded.
-        db.execute_batch("CREATE TABLE IF NOT EXISTS seed_origins (path TEXT NOT NULL REFERENCES seeds(path), kind TEXT NOT NULL, location TEXT NOT NULL, PRIMARY KEY(path,kind,location));")?;
-        db.execute_batch("CREATE TABLE IF NOT EXISTS outputs (derivation TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, hash TEXT NOT NULL, refs TEXT NOT NULL, PRIMARY KEY(derivation,name));")?;
-        db.execute_batch("CREATE TABLE IF NOT EXISTS generations (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, provenance TEXT NOT NULL);")?;
+        db.execute_batch("PRAGMA foreign_keys = ON;")?;
+        db.execute_batch(SCHEMA)?;
         let store = Self {
             root,
             db,
-            _lock: lock,
+            _lock: Some(lock),
+            read_only: false,
         };
+        // Additive migrations for stores created by earlier versions.
+        if !store.has_column("seed_origins", "content")? {
+            store.db.execute_batch(
+                "ALTER TABLE seed_origins ADD COLUMN content TEXT NOT NULL DEFAULT 'unknown';",
+            )?;
+        }
+        if !store.has_column("generations", "refs")? {
+            store
+                .db
+                .execute_batch("ALTER TABLE generations ADD COLUMN refs TEXT;")?;
+        }
         store.recover()?;
         Ok(store)
     }
+
+    /// Open an existing store for inspection only. Nothing is created,
+    /// migrated or recovered, and no store lock is taken, so this works while
+    /// another process holds the exclusive lock during a long build. The
+    /// database is opened read-only; a store without a database (or without
+    /// some tables) reads as empty. Mutating operations return
+    /// [`Error::ReadOnly`].
+    pub fn open_read_only(path: impl AsRef<Path>) -> Result<Self> {
+        let root = fs::canonicalize(path.as_ref())?;
+        let marker = root.join(".ruix-store-v1");
+        match fs::read(&marker) {
+            Ok(bytes) if bytes == b"ruix-store-v1\n" => {}
+            Ok(_) => return Err(Error::Build("invalid store marker".into())),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                return Err(Error::Build(format!(
+                    "{} is not a ruix store",
+                    root.display()
+                )));
+            }
+            Err(e) => return Err(e.into()),
+        }
+        let database = root.join("metadata.sqlite");
+        let db = if database.is_file() {
+            Connection::open_with_flags(
+                &database,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )?
+        } else {
+            Connection::open_in_memory()?
+        };
+        db.busy_timeout(std::time::Duration::from_secs(10))?;
+        Ok(Self {
+            root,
+            db,
+            _lock: None,
+            read_only: true,
+        })
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+    pub(crate) fn writable(&self) -> Result<()> {
+        if self.read_only {
+            Err(Error::ReadOnly)
+        } else {
+            Ok(())
+        }
+    }
+    pub(crate) fn has_table(&self, table: &str) -> Result<bool> {
+        Ok(self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1)",
+            params![table],
+            |r| r.get(0),
+        )?)
+    }
+    pub(crate) fn has_column(&self, table: &str, column: &str) -> Result<bool> {
+        if !self.has_table(table)? {
+            return Ok(false);
+        }
+        let mut stmt = self.db.prepare(&format!("PRAGMA table_info({table})"))?;
+        let names = stmt
+            .query_map([], |r| r.get::<_, String>(1))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(names.iter().any(|n| n == column))
+    }
+
     pub fn backing_path(&self, logical: &str) -> Result<PathBuf> {
         let component = logical
             .strip_prefix("/ruix/store/")
@@ -97,33 +189,50 @@ impl Store {
         Ok(self.root.join("store").join(component))
     }
     /// Copy and verify bytes before publishing. A failed verification never registers a seed.
-    /// The absolute (symlink-unresolved) host path is recorded as the seed's origin.
+    /// The lexically normalized absolute host path is recorded as the seed's
+    /// origin, plus the canonical (symlink-resolved) path when it differs.
     pub fn import_seed(
         &mut self,
         source: impl AsRef<Path>,
         expected: &str,
         name: &str,
     ) -> Result<String> {
-        let location = std::path::absolute(source.as_ref())?
-            .to_string_lossy()
-            .into_owned();
-        self.import_seed_from(
-            source.as_ref(),
-            expected,
-            name,
-            &SeedOrigin {
+        self.import_seed_with(source, expected, name, SeedContent::Unknown)
+    }
+
+    /// [`Store::import_seed`] with a declared content kind for the bytes.
+    pub fn import_seed_with(
+        &mut self,
+        source: impl AsRef<Path>,
+        expected: &str,
+        name: &str,
+        content: SeedContent,
+    ) -> Result<String> {
+        let normalized = normalize_host_path(source.as_ref())?;
+        let mut origins = vec![SeedOrigin {
+            kind: OriginKind::HostPath,
+            location: normalized.to_string_lossy().into_owned(),
+            content,
+        }];
+        if let Ok(canonical) = fs::canonicalize(source.as_ref())
+            && canonical != normalized
+        {
+            origins.push(SeedOrigin {
                 kind: OriginKind::HostPath,
-                location,
-            },
-        )
+                location: canonical.to_string_lossy().into_owned(),
+                content,
+            });
+        }
+        self.import_seed_from(source.as_ref(), expected, name, &origins)
     }
     pub(crate) fn import_seed_from(
         &mut self,
         source: &Path,
         expected: &str,
         name: &str,
-        origin: &SeedOrigin,
+        origins: &[SeedOrigin],
     ) -> Result<String> {
+        self.writable()?;
         validate_seed_fields(expected, name)?;
         let seed = Input::Seed {
             sha256: expected.into(),
@@ -156,7 +265,7 @@ impl Store {
         temp.as_file()
             .set_permissions(fs::Permissions::from_mode(0o555))?;
         temp.as_file().sync_all()?;
-        if target.exists() {
+        if fs::symlink_metadata(&target).is_ok() {
             let actual = hash_file(&target)?;
             if actual != expected {
                 return Err(Error::HashMismatch {
@@ -168,11 +277,17 @@ impl Store {
             temp.persist_noclobber(&target).map_err(|e| e.error)?;
             File::open(self.root.join("store"))?.sync_all()?;
         }
-        self.db.execute(
+        // The seed row and its origins commit together, so a crash cannot
+        // leave a registered seed without the origin of this import.
+        let tx = self.db.transaction()?;
+        tx.execute(
             "INSERT OR IGNORE INTO seeds(path,sha256,name) VALUES (?1,?2,?3)",
             params![logical, expected, name],
         )?;
-        self.record_seed_origin(&logical, origin)?;
+        for origin in origins {
+            inventory::record_seed_origin(&tx, &logical, origin)?;
+        }
+        tx.commit()?;
         Ok(logical)
     }
     pub fn verify_seed(&self, seed: &Input) -> Result<PathBuf> {
@@ -186,11 +301,12 @@ impl Store {
             _ => return Err(Error::InvalidSeed("expected seed reference".into())),
         };
         let logical = seed.seed_path()?;
-        let registered: bool = self.db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM seeds WHERE path=?1 AND sha256=?2 AND name=?3)",
-            params![logical, expected, name],
-            |r| r.get(0),
-        )?;
+        let registered: bool = self.has_table("seeds")?
+            && self.db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM seeds WHERE path=?1 AND sha256=?2 AND name=?3)",
+                params![logical, expected, name],
+                |r| r.get(0),
+            )?;
         if !registered {
             return Err(Error::InvalidSeed(format!("unregistered seed {logical}")));
         }
@@ -221,12 +337,19 @@ impl Store {
     }
 
     /// Store a generation with the resolved runtime store paths for its package
-    /// identifiers. These references are kept beside the immutable manifest.
+    /// identifiers. These references are kept beside the immutable manifest
+    /// and in the database, which GC cross-checks.
+    ///
+    /// The object is assembled in staging and renamed into the store; the
+    /// database row and the GC-root link are committed together (the link is
+    /// created inside the open transaction), so after a crash either both
+    /// exist or `recover()` removes the leftovers.
     pub fn create_generation_with_roots(
         &mut self,
         manifest: &SystemManifest,
         package_roots: &std::collections::BTreeMap<String, String>,
     ) -> Result<Generation> {
+        self.writable()?;
         manifest.validate().map_err(Error::Contract)?;
         if package_roots
             .keys()
@@ -245,16 +368,28 @@ impl Store {
         let name = format!("{}-generation", manifest.name);
         let path = format!("/ruix/store/{}-{name}", &id[..20]);
         let backing = self.backing_path(&path)?;
-        if !backing.exists() {
-            fs::create_dir(&backing)?;
-            fs::write(backing.join("manifest.json"), &bytes)?;
-            let roots = serde_json::to_vec(&references)
-                .map_err(|e| Error::Build(format!("encode generation roots: {e}")))?;
-            fs::write(backing.join("references.json"), roots)?;
-            File::open(backing.join("manifest.json"))?.sync_all()?;
-            File::open(backing.join("references.json"))?.sync_all()?;
+        let encoded_refs = serde_json::to_vec(&references)
+            .map_err(|e| Error::Build(format!("encode generation roots: {e}")))?;
+        if fs::symlink_metadata(&backing).is_err() {
+            let staged = tempfile::Builder::new()
+                .prefix("generation-")
+                .tempdir_in(self.root.join("staging"))?;
+            let object = staged.path().join("object");
+            fs::create_dir(&object)?;
+            for (file, contents) in [
+                ("manifest.json", &bytes),
+                ("references.json", &encoded_refs),
+            ] {
+                let target = object.join(file);
+                fs::write(&target, contents)?;
+                fs::set_permissions(&target, fs::Permissions::from_mode(0o444))?;
+                File::open(&target)?.sync_all()?;
+            }
+            File::open(&object)?.sync_all()?;
+            fs::rename(&object, &backing)?;
+            fs::set_permissions(&backing, fs::Permissions::from_mode(0o555))?;
             File::open(&backing)?.sync_all()?;
-            File::open(backing.parent().unwrap())?.sync_all()?;
+            File::open(self.root.join("store"))?.sync_all()?;
         } else {
             let existing_refs: Vec<String> =
                 serde_json::from_slice(&fs::read(backing.join("references.json"))?)
@@ -270,18 +405,42 @@ impl Store {
             .map_err(|e| Error::Build(e.to_string()))?
             .as_secs()
             .to_string();
-        self.db.execute("INSERT OR IGNORE INTO generations(id,name,path,created_at,provenance) VALUES (?1,?2,?3,?4,?5)", params![id, name, path, created_at, provenance])?;
+        let refs_text = String::from_utf8(encoded_refs).map_err(|e| Error::Build(e.to_string()))?;
         let roots = self.root.join("gc-roots");
         fs::create_dir_all(&roots)?;
         let root = roots.join(&id);
-        if !root.exists() {
-            create_symlink(&backing, &root)?;
-            File::open(&roots)?.sync_all()?;
+        let tx = self.db.transaction()?;
+        tx.execute("INSERT OR IGNORE INTO generations(id,name,path,created_at,provenance,refs) VALUES (?1,?2,?3,?4,?5,?6)", params![id, name, path, created_at, provenance, refs_text])?;
+        // Fill in references for a row recorded by an older ruix.
+        tx.execute(
+            "UPDATE generations SET refs=?2 WHERE id=?1 AND refs IS NULL",
+            params![id, refs_text],
+        )?;
+        match fs::symlink_metadata(&root) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                if fs::read_link(&root)? != backing {
+                    replace_symlink(&backing, &root)?;
+                }
+            }
+            Ok(_) => {
+                return Err(Error::Build(format!(
+                    "generation root {id} is not a symlink"
+                )));
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                create_symlink(&backing, &root)?;
+                File::open(&roots)?.sync_all()?;
+            }
+            Err(e) => return Err(e.into()),
         }
+        tx.commit()?;
         Ok(Generation { id, name, path })
     }
 
     pub fn generations(&self) -> Result<Vec<Generation>> {
+        if !self.has_table("generations")? {
+            return Ok(Vec::new());
+        }
         let mut stmt = self
             .db
             .prepare("SELECT id,name,path FROM generations ORDER BY id")?;
@@ -298,6 +457,7 @@ impl Store {
 
     /// Stop retaining a generation. Its objects are removed by the next GC pass.
     pub fn unroot_generation(&mut self, id: &str) -> Result<()> {
+        self.writable()?;
         if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(Error::Build("invalid generation id".into()));
         }
@@ -318,85 +478,6 @@ impl Store {
         }
         File::open(self.root.join("gc-roots"))?.sync_all()?;
         Ok(())
-    }
-
-    /// Collect published derivation outputs outside every retained generation
-    /// closure. Generation roots are the symlinks created by create_generation.
-    pub fn gc(&mut self) -> Result<Vec<String>> {
-        let mut live = std::collections::BTreeSet::new();
-        let mut rooted_generations = std::collections::BTreeSet::new();
-        let roots = self.root.join("gc-roots");
-        if roots.exists() {
-            for entry in fs::read_dir(&roots)? {
-                let entry = entry?;
-                let id = entry.file_name().to_string_lossy().into_owned();
-                if !entry.file_type()?.is_symlink() {
-                    return Err(Error::Build(format!(
-                        "generation root {id} is not a symlink"
-                    )));
-                }
-                let generation_path = fs::canonicalize(entry.path())?;
-                if !generation_path.starts_with(self.root.join("store")) {
-                    return Err(Error::Build(format!(
-                        "generation root {id} escapes the store"
-                    )));
-                }
-                let manifest_bytes = fs::read(generation_path.join("manifest.json"))?;
-                let manifest: SystemManifest =
-                    serde_json::from_slice(&manifest_bytes).map_err(|e| {
-                        Error::Build(format!("invalid rooted generation manifest: {e}"))
-                    })?;
-                manifest.validate()?;
-                rooted_generations.insert(id);
-                let references_path = generation_path.join("references.json");
-                let references: Vec<String> = serde_json::from_slice(&fs::read(references_path)?)
-                    .map_err(|e| {
-                    Error::Build(format!("invalid rooted generation references: {e}"))
-                })?;
-                live.extend(references);
-            }
-        }
-        let roots: Vec<_> = live.into_iter().collect();
-        let reachable: std::collections::BTreeSet<_> = self.closure(&roots)?.into_iter().collect();
-        let mut stmt = self.db.prepare("SELECT path FROM outputs ORDER BY path")?;
-        let paths = stmt
-            .query_map([], |r| r.get::<_, String>(0))?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        drop(stmt);
-        let mut collected = Vec::new();
-        for logical in paths {
-            if reachable.contains(&logical) {
-                continue;
-            }
-            let path = self.backing_path(&logical)?;
-            if path.is_dir() {
-                fs::remove_dir_all(&path)?;
-            } else {
-                fs::remove_file(&path)?;
-            }
-            self.db
-                .execute("DELETE FROM outputs WHERE path=?1", params![logical])?;
-            collected.push(logical);
-        }
-        let generations = self.generations()?;
-        for generation in generations {
-            if rooted_generations.contains(&generation.id) {
-                continue;
-            }
-            let path = self.backing_path(&generation.path)?;
-            if path.exists() {
-                fs::remove_dir_all(path)?;
-            }
-            self.db.execute(
-                "DELETE FROM generations WHERE id=?1",
-                params![generation.id],
-            )?;
-            collected.push(generation.path);
-        }
-        if !collected.is_empty() {
-            File::open(self.root.join("store"))?.sync_all()?;
-        }
-        Ok(collected)
     }
 
     /// Atomically replace profile symlink; /run/current-system resolves through
@@ -433,8 +514,22 @@ impl Store {
         let profile = root.join("profile");
         let run_link = root.join("run/current-system");
         replace_symlink(&object, &profile)?;
-        if !run_link.exists() {
-            create_symlink(Path::new("../profile"), &run_link)?;
+        let wanted = Path::new("../profile");
+        match fs::symlink_metadata(&run_link) {
+            // A dangling or stale link is replaced atomically.
+            Ok(meta) if meta.file_type().is_symlink() => {
+                if fs::read_link(&run_link)? != wanted {
+                    replace_symlink(wanted, &run_link)?;
+                }
+            }
+            Ok(_) => {
+                return Err(Error::Build(format!(
+                    "{} exists and is not a symlink",
+                    run_link.display()
+                )));
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => create_symlink(wanted, &run_link)?,
+            Err(e) => return Err(e.into()),
         }
         File::open(root)?.sync_all()?;
         Ok(())
@@ -452,33 +547,43 @@ fn create_symlink(target: &Path, link: &Path) -> Result<()> {
     std::os::unix::fs::symlink(target, link)?;
     Ok(())
 }
+/// Replace `link` atomically with a symlink to `target` (temporary link plus rename).
 fn replace_symlink(target: &Path, link: &Path) -> Result<()> {
     let parent = link
         .parent()
-        .ok_or_else(|| Error::Build("profile has no parent".into()))?;
+        .ok_or_else(|| Error::Build("link has no parent".into()))?;
     fs::create_dir_all(parent)?;
-    let tmp = parent.join(format!(".profile-{}", std::process::id()));
+    let file_name = link
+        .file_name()
+        .ok_or_else(|| Error::Build("link has no name".into()))?
+        .to_string_lossy();
+    let tmp = parent.join(format!(".{file_name}.tmp-{}", std::process::id()));
     let _ = fs::remove_file(&tmp);
     create_symlink(target, &tmp)?;
     fs::rename(&tmp, link)?;
     File::open(parent)?.sync_all()?;
     Ok(())
 }
-fn validate_seed_fields(expected: &str, name: &str) -> Result<()> {
+pub(crate) fn validate_seed_fields(expected: &str, name: &str) -> Result<()> {
     if expected.len() != 64
         || !expected
             .bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        || name.is_empty()
-        || name.len() > 80
-        || !name.as_bytes()[0].is_ascii_alphanumeric()
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"+-_.".contains(&b))
+        || !valid_name(name)
     {
         return Err(Error::InvalidSeed("invalid digest or name".into()));
     }
     Ok(())
+}
+/// Store object and root names: 1-80 bytes of `[A-Za-z0-9+_.-]`, starting
+/// alphanumeric.
+pub(crate) fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 80
+        && name.as_bytes()[0].is_ascii_alphanumeric()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+-_.".contains(&b))
 }
 fn hash_file(path: &Path) -> Result<String> {
     if !fs::symlink_metadata(path)?.file_type().is_file() {
@@ -568,20 +673,17 @@ mod tests {
         assert_eq!(record.sha256, digest);
         assert_eq!(
             record.origins,
-            vec![SeedOrigin {
-                kind: OriginKind::HostPath,
-                location: source.to_string_lossy().into_owned(),
-            }]
+            vec![SeedOrigin::new(
+                OriginKind::HostPath,
+                fs::canonicalize(&source).unwrap().to_string_lossy()
+            )]
         );
         assert_eq!(record.provenance(), Provenance::LocalFile);
         // A pinned fetch of the same bytes outranks the host copy.
         store
             .record_seed_origin(
                 &logical,
-                &SeedOrigin {
-                    kind: OriginKind::Fetched,
-                    location: "https://example.invalid/helper".into(),
-                },
+                &SeedOrigin::new(OriginKind::Fetched, "https://example.invalid/helper"),
             )
             .unwrap();
         let record = store.seed_record(&logical).unwrap().unwrap();
@@ -598,11 +700,11 @@ mod tests {
                 Provenance::LocalFile,
             ),
             ("/usrlocal/thing", Provenance::LocalFile),
+            ("/usr/../home/u/evil", Provenance::LocalFile),
+            ("/home/u/../../usr/bin/make", Provenance::HostSystem),
+            ("relative/usr/bin/make", Provenance::LocalFile),
         ] {
-            let origin = SeedOrigin {
-                kind: OriginKind::HostPath,
-                location: location.into(),
-            };
+            let origin = SeedOrigin::new(OriginKind::HostPath, location);
             assert_eq!(classify_origin(&origin), expected, "{location}");
         }
         let legacy = SeedRecord {
@@ -716,5 +818,346 @@ mod tests {
             store.backing_path(&first.path).unwrap().exists(),
             "recover() deleted a generation backing directory"
         );
+    }
+
+    fn publish_file(store: &mut Store, key: &str, bytes: &[u8], refs: &[String]) -> String {
+        let logical = format!("/ruix/store/{key}");
+        let path = store.backing_path(&logical).unwrap();
+        fs::write(&path, bytes).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        register(store, key, &logical, refs)
+    }
+    fn register(store: &mut Store, key: &str, logical: &str, refs: &[String]) -> String {
+        let path = store.backing_path(logical).unwrap();
+        let digest = build::content_hash(&path).unwrap();
+        store
+            .db
+            .execute(
+                "INSERT INTO outputs(derivation,name,path,hash,refs) VALUES (?1,'out',?2,?3,?4)",
+                params![key, logical, digest, serde_json::to_string(refs).unwrap()],
+            )
+            .unwrap();
+        logical.to_string()
+    }
+    /// A read-only directory output: 0555 directories, 0444 files.
+    fn publish_tree(store: &mut Store, key: &str) -> String {
+        let logical = format!("/ruix/store/{key}");
+        let path = store.backing_path(&logical).unwrap();
+        fs::create_dir_all(path.join("lib/nested")).unwrap();
+        fs::write(path.join("lib/nested/file"), b"x").unwrap();
+        std::os::unix::fs::symlink("nested/file", path.join("lib/link")).unwrap();
+        fs::set_permissions(
+            path.join("lib/nested/file"),
+            fs::Permissions::from_mode(0o444),
+        )
+        .unwrap();
+        for p in [path.join("lib/nested"), path.join("lib"), path.clone()] {
+            fs::set_permissions(p, fs::Permissions::from_mode(0o555)).unwrap();
+        }
+        register(store, key, &logical, &[])
+    }
+
+    #[test]
+    fn gc_refuses_a_rootless_store_and_dry_run_changes_nothing() {
+        let t = tempfile::tempdir().unwrap();
+        let mut store = Store::open(t.path().join("backing")).unwrap();
+        let object = publish_file(&mut store, "stage1", b"bootstrap stage", &[]);
+        let err = store.gc().unwrap_err().to_string();
+        assert!(err.contains("no generation or user roots"), "{err}");
+        assert_eq!(store.gc_plan().unwrap(), vec![object.clone()]);
+        assert_eq!(
+            store
+                .gc_with(GcOptions {
+                    dry_run: true,
+                    allow_no_roots: false
+                })
+                .unwrap(),
+            vec![object.clone()]
+        );
+        assert!(store.backing_path(&object).unwrap().exists());
+        assert!(store.output_metadata("stage1", "out").unwrap().is_some());
+        assert_eq!(
+            store
+                .gc_with(GcOptions {
+                    dry_run: false,
+                    allow_no_roots: true
+                })
+                .unwrap(),
+            vec![object.clone()]
+        );
+        assert!(!store.backing_path(&object).unwrap().exists());
+    }
+
+    #[test]
+    fn gc_removes_read_only_directory_outputs_without_privileges() {
+        let t = tempfile::tempdir().unwrap();
+        let mut store = Store::open(t.path().join("backing")).unwrap();
+        let keep = publish_file(&mut store, "keep", b"kept", &[]);
+        let tree = publish_tree(&mut store, "tree");
+        store.add_root("keep", &keep).unwrap();
+        assert_eq!(store.gc().unwrap(), vec![tree.clone()]);
+        assert!(fs::symlink_metadata(store.backing_path(&tree).unwrap()).is_err());
+        assert!(store.backing_path(&keep).unwrap().exists());
+    }
+
+    #[test]
+    fn user_roots_retain_their_closure_until_removed() {
+        let t = tempfile::tempdir().unwrap();
+        let mut store = Store::open(t.path().join("backing")).unwrap();
+        let dep = publish_file(&mut store, "dep", b"dependency", &[]);
+        let top = publish_file(&mut store, "top", b"top", std::slice::from_ref(&dep));
+        let junk = publish_file(&mut store, "junk", b"junk", &[]);
+        assert!(store.add_root("bad/name", &top).is_err());
+        assert!(store.add_root("x", "/ruix/store/unregistered").is_err());
+        let root = store.add_root("rust-stage1", &top).unwrap();
+        assert_eq!(store.list_roots().unwrap(), vec![root.clone()]);
+        // Replacing a root of the same name is atomic and idempotent.
+        assert_eq!(store.add_root("rust-stage1", &top).unwrap(), root);
+        assert_eq!(store.gc().unwrap(), vec![junk]);
+        assert!(store.backing_path(&dep).unwrap().exists());
+        store.remove_root("rust-stage1").unwrap();
+        assert!(store.remove_root("rust-stage1").is_err());
+        assert!(store.list_roots().unwrap().is_empty());
+        assert!(store.gc().is_err(), "rootless store again");
+        assert_eq!(
+            store
+                .gc_with(GcOptions {
+                    dry_run: false,
+                    allow_no_roots: true
+                })
+                .unwrap(),
+            vec![dep, top]
+        );
+    }
+
+    #[test]
+    fn a_user_root_on_a_generation_retains_it() {
+        let t = tempfile::tempdir().unwrap();
+        let mut store = Store::open(t.path().join("backing")).unwrap();
+        let a = publish_file(&mut store, "a", b"a", &[]);
+        let mut m = manifest("root-gen");
+        m.packages = BTreeSet::from(["pkg".into()]);
+        let generation = store
+            .create_generation_with_roots(&m, &BTreeMap::from([("pkg".into(), a.clone())]))
+            .unwrap();
+        store.add_root("pinned", &generation.path).unwrap();
+        store.unroot_generation(&generation.id).unwrap();
+        assert!(store.gc().unwrap().is_empty());
+        assert_eq!(store.generations().unwrap(), vec![generation.clone()]);
+        // Generation objects are read-only and still collectable.
+        store.remove_root("pinned").unwrap();
+        assert_eq!(
+            store
+                .gc_with(GcOptions {
+                    dry_run: false,
+                    allow_no_roots: true
+                })
+                .unwrap(),
+            vec![a, generation.path.clone()]
+        );
+        assert!(fs::symlink_metadata(store.backing_path(&generation.path).unwrap()).is_err());
+    }
+
+    #[test]
+    fn interrupted_gc_leaves_only_unregistered_files_that_recover_removes() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("backing");
+        let mut store = Store::open(&path).unwrap();
+        let tree = publish_tree(&mut store, "tree");
+        // GC committed the row deletion, then the process died mid-removal.
+        store
+            .db
+            .execute("DELETE FROM outputs WHERE path=?1", params![tree])
+            .unwrap();
+        let backing = store.backing_path(&tree).unwrap();
+        drop(store);
+        assert!(backing.exists());
+        let store = Store::open(&path).unwrap();
+        assert!(fs::symlink_metadata(&backing).is_err());
+        assert!(store.output_metadata("tree", "out").unwrap().is_none());
+    }
+
+    #[test]
+    fn gc_rejects_tampered_generation_references() {
+        let t = tempfile::tempdir().unwrap();
+        let mut store = Store::open(t.path().join("backing")).unwrap();
+        let a = publish_file(&mut store, "a", b"a", &[]);
+        let b = publish_file(&mut store, "b", b"b", &[]);
+        let mut m = manifest("tamper");
+        m.packages = BTreeSet::from(["pkg".into()]);
+        let generation = store
+            .create_generation_with_roots(&m, &BTreeMap::from([("pkg".into(), a.clone())]))
+            .unwrap();
+        let backing = store.backing_path(&generation.path).unwrap();
+        assert_eq!(
+            fs::metadata(backing.join("references.json"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o444
+        );
+        fs::set_permissions(&backing, fs::Permissions::from_mode(0o755)).unwrap();
+        let refs = backing.join("references.json");
+        fs::set_permissions(&refs, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::write(
+            &refs,
+            serde_json::to_vec(&vec![a.clone(), b.clone()]).unwrap(),
+        )
+        .unwrap();
+        let err = store.gc().unwrap_err().to_string();
+        assert!(
+            err.contains("differs from the recorded references"),
+            "{err}"
+        );
+        assert!(store.backing_path(&b).unwrap().exists());
+    }
+
+    #[test]
+    fn recover_removes_roots_of_uncommitted_generations_and_select_replaces_stale_links() {
+        let t = tempfile::tempdir().unwrap();
+        let path = t.path().join("backing");
+        let mut store = Store::open(&path).unwrap();
+        let generation = store.create_generation(&manifest("kept")).unwrap();
+        drop(store);
+        // A crash after linking but before the generation row committed.
+        let stray = path.join("gc-roots").join("abcdef");
+        std::os::unix::fs::symlink(path.join("store/missing-generation"), &stray).unwrap();
+        let store = Store::open(&path).unwrap();
+        assert!(fs::symlink_metadata(&stray).is_err());
+        assert!(path.join("gc-roots").join(&generation.id).is_symlink());
+        // A dangling run/current-system link is replaced, not an EEXIST error.
+        let root = t.path().join("system");
+        fs::create_dir_all(root.join("run")).unwrap();
+        std::os::unix::fs::symlink("/nonexistent", root.join("run/current-system")).unwrap();
+        store.select_generation(&generation.id, &root).unwrap();
+        assert_eq!(
+            fs::read_link(root.join("run/current-system")).unwrap(),
+            Path::new("../profile")
+        );
+    }
+
+    #[test]
+    fn host_paths_are_normalized_before_recording() {
+        assert_eq!(
+            normalize_host_path(Path::new("/usr/../home/x/./y")).unwrap(),
+            Path::new("/home/x/y")
+        );
+        assert_eq!(
+            normalize_host_path(Path::new("/../../etc")).unwrap(),
+            Path::new("/etc")
+        );
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("a/b");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(t.path().join("a/seed"), b"seed").unwrap();
+        let digest = ruix_common::sha256(b"seed");
+        let mut store = Store::open(t.path().join("backing")).unwrap();
+        let logical = store
+            .import_seed(dir.join("../seed"), &digest, "seed")
+            .unwrap();
+        let record = store.seed_record(&logical).unwrap().unwrap();
+        let canonical = fs::canonicalize(t.path().join("a/seed")).unwrap();
+        assert!(
+            record.origins.iter().all(|o| !o.location.contains("/../")),
+            "{:?}",
+            record.origins
+        );
+        assert!(
+            record
+                .origins
+                .iter()
+                .any(|o| Path::new(&o.location) == canonical)
+        );
+    }
+
+    #[test]
+    fn declared_content_is_recorded_and_conflicts_are_rejected() {
+        let t = tempfile::tempdir().unwrap();
+        let source = t.path().join("tarball");
+        fs::write(&source, b"source archive").unwrap();
+        let digest = ruix_common::sha256(b"source archive");
+        let mut store = Store::open(t.path().join("backing")).unwrap();
+        let logical = store
+            .import_seed_with(&source, &digest, "src.tar", SeedContent::Source)
+            .unwrap();
+        // An undeclared re-import keeps the declaration.
+        store.import_seed(&source, &digest, "src.tar").unwrap();
+        let record = store.seed_record(&logical).unwrap().unwrap();
+        assert_eq!(record.content(), SeedContent::Source);
+        assert!(!record.is_fetched_source(), "host copy, not fetched");
+        assert!(
+            store
+                .import_seed_with(&source, &digest, "src.tar", SeedContent::Binary)
+                .is_err()
+        );
+        assert_eq!(
+            store.seed_record(&logical).unwrap().unwrap().content(),
+            SeedContent::Source
+        );
+    }
+
+    #[test]
+    fn read_only_open_creates_nothing_and_ignores_the_store_lock() {
+        let t = tempfile::tempdir().unwrap();
+        let missing = t.path().join("missing");
+        assert!(Store::open_read_only(&missing).is_err());
+        assert!(!missing.exists());
+        let not_a_store = t.path().join("plain");
+        fs::create_dir(&not_a_store).unwrap();
+        assert!(Store::open_read_only(&not_a_store).is_err());
+        assert_eq!(fs::read_dir(&not_a_store).unwrap().count(), 0);
+
+        let path = t.path().join("backing");
+        let source = t.path().join("seed");
+        fs::write(&source, b"seed bytes").unwrap();
+        let digest = ruix_common::sha256(b"seed bytes");
+        let mut writer = Store::open(&path).unwrap();
+        writer.import_seed(&source, &digest, "seed").unwrap();
+        publish_file(&mut writer, "obj", b"obj", &[]);
+        let listing = |p: &Path| {
+            let mut names: Vec<_> = fs::read_dir(p)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        let before = listing(&path);
+        // The writer still holds the exclusive lock.
+        let mut reader = Store::open_read_only(&path).unwrap();
+        assert!(reader.is_read_only());
+        assert_eq!(reader.seed_records().unwrap().len(), 1);
+        assert_eq!(
+            reader.gc_plan().unwrap(),
+            vec!["/ruix/store/obj".to_string()]
+        );
+        assert!(matches!(
+            reader.import_seed(&source, &digest, "other"),
+            Err(Error::ReadOnly)
+        ));
+        assert!(matches!(
+            reader.gc_with(GcOptions {
+                dry_run: false,
+                allow_no_roots: true
+            }),
+            Err(Error::ReadOnly)
+        ));
+        assert!(matches!(
+            reader.add_root("x", "/ruix/store/obj"),
+            Err(Error::ReadOnly)
+        ));
+        assert_eq!(listing(&path), before);
+        drop(writer);
+
+        // A store whose database predates every table reads as empty.
+        let bare = t.path().join("bare");
+        fs::create_dir(&bare).unwrap();
+        fs::write(bare.join(".ruix-store-v1"), b"ruix-store-v1\n").unwrap();
+        let reader = Store::open_read_only(&bare).unwrap();
+        assert!(reader.seed_records().unwrap().is_empty());
+        assert!(reader.generations().unwrap().is_empty());
+        assert!(reader.gc_plan().unwrap().is_empty());
+        assert_eq!(listing(&bare).len(), 1);
     }
 }

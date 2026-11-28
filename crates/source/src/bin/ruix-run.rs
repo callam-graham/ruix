@@ -90,8 +90,17 @@ fn run() -> Result<(), String> {
             return Err("tool library path must be relative normal components".into());
         }
         let path = Path::new(&tool).join(relative_lib);
-        let existing = env::var("LD_LIBRARY_PATH").unwrap_or_default();
-        command.env("LD_LIBRARY_PATH", format!("{}:{existing}", path.display()));
+        // Empty components make the loader search the working directory.
+        let mut value = path.display().to_string();
+        for existing in env::var("LD_LIBRARY_PATH")
+            .unwrap_or_default()
+            .split(':')
+            .filter(|c| !c.is_empty())
+        {
+            value.push(':');
+            value.push_str(existing);
+        }
+        command.env("LD_LIBRARY_PATH", value);
     }
     let result = command
         .output()

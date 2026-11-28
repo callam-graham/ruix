@@ -65,6 +65,44 @@ fn fetch_requires_verified_bytes_and_reuses_registered_content() {
             .is_err()
     );
 }
+#[test]
+fn fetch_over_host_imported_bytes_records_a_url_only_after_a_verified_download() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path().join("store")).unwrap();
+    let host = root.path().join("host-copy");
+    fs::write(&host, b"pinned bytes").unwrap();
+    let digest = sha256(b"pinned bytes");
+    let logical = store.import_seed(&host, &digest, "pinned").unwrap();
+    // The URL serves different bytes: no fetched origin may be recorded.
+    let (url, server) = serve(b"something else", "200 OK");
+    assert!(store.fetch_source(&url, &digest, "pinned").is_err());
+    server.join().unwrap();
+    let record = store.seed_record(&logical).unwrap().unwrap();
+    assert_eq!(record.provenance(), ruix_store::Provenance::LocalFile);
+    assert!(
+        record
+            .origins
+            .iter()
+            .all(|o| o.kind != ruix_store::OriginKind::Fetched)
+    );
+    // The URL serves the pinned bytes: now the download is recorded.
+    let (url, server) = serve(b"pinned bytes", "200 OK");
+    assert_eq!(
+        store
+            .fetch_source_with(&url, &digest, "pinned", ruix_store::SeedContent::Source)
+            .unwrap(),
+        logical
+    );
+    server.join().unwrap();
+    let record = store.seed_record(&logical).unwrap().unwrap();
+    assert_eq!(record.provenance(), ruix_store::Provenance::Fetched);
+    assert!(record.is_fetched_source());
+    // A repeat fetch of the same verified URL needs no network.
+    assert_eq!(
+        store.fetch_source(&url, &digest, "pinned").unwrap(),
+        logical
+    );
+}
 fn archive(path: &Path, link: bool, traversal: bool) {
     let file = fs::File::create(path).unwrap();
     let mut tar = tar::Builder::new(file);
@@ -294,7 +332,7 @@ fn network_derivations_require_and_verify_a_single_fixed_output() {
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let mut request = [0; 256];
-        stream.read(&mut request).unwrap();
+        let _ = stream.read(&mut request).unwrap();
         stream
             .write_all(b"HTTP/1.0 200 OK\r\n\r\nverified")
             .unwrap();
