@@ -1,20 +1,30 @@
 //! Runtime service supervision. The runtime graph below is lowered from the
 //! `ServiceSpec::requires` edges in a manifest; it is distinct from Steel's
 //! composition graph, which merges packages, accounts, files, and services.
+//!
+//! Child reaping has a single owner. In [`ReapMode::AllChildren`] (PID 1) the
+//! supervisor is the only caller of `waitpid(-1)`; every reaped PID is
+//! dispatched to the managed service whose leader it was, or recorded as an
+//! adopted orphan. Process handles never wait for themselves, so a managed
+//! leader's status cannot be consumed by another code path.
 
 use ruix_common::{ServiceSpec, SystemManifest};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::{self, File},
+    ffi::CString,
+    fs::{self, File, OpenOptions},
     io::{self, BufRead, BufReader, Read, Write},
-    os::unix::process::CommandExt,
+    os::fd::{AsRawFd, FromRawFd, OwnedFd},
     os::unix::{
-        fs::PermissionsExt,
+        ffi::OsStrExt,
+        fs::{DirBuilderExt, FileTypeExt, PermissionsExt},
         net::{UnixListener, UnixStream},
+        process::{CommandExt, ExitStatusExt},
     },
-    path::{Path, PathBuf},
-    process::{Child, Command, ExitStatus, Stdio},
+    path::{Component, Path, PathBuf},
+    process::{Command, ExitStatus, Stdio},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
@@ -22,6 +32,10 @@ use thiserror::Error;
 
 static SIGCHLD_PENDING: AtomicBool = AtomicBool::new(false);
 static SHUTDOWN_PENDING: AtomicBool = AtomicBool::new(false);
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Longest accepted control command, including its newline.
+pub const MAX_CONTROL_LINE: usize = 4096;
 
 extern "C" fn sigchld_handler(_: libc::c_int) {
     SIGCHLD_PENDING.store(true, Ordering::Release);
@@ -31,7 +45,9 @@ extern "C" fn sigterm_handler(_: libc::c_int) {
     SHUTDOWN_PENDING.store(true, Ordering::Release);
 }
 
-/// Configure init-style signals: SIGINT is ignored and SIGTERM requests orderly shutdown.
+/// Configure init-style signals: SIGINT is ignored and SIGTERM requests
+/// orderly shutdown. Services do not inherit these dispositions; the spawner
+/// resets every signal to its default before `execve`.
 pub fn install_pid1_signal_handlers() -> io::Result<()> {
     unsafe {
         if libc::signal(libc::SIGINT, libc::SIG_IGN) == libc::SIG_ERR {
@@ -56,28 +72,6 @@ pub fn children_changed() -> bool {
     SIGCHLD_PENDING.load(Ordering::Acquire)
 }
 
-/// Drain children adopted by PID 1 after managed service leaders have been
-/// polled. Returns every PID reaped in this pass.
-pub fn reap_adopted_children() -> io::Result<Vec<libc::pid_t>> {
-    let mut reaped = Vec::new();
-    loop {
-        let mut status = 0;
-        let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
-        if pid > 0 {
-            reaped.push(pid);
-        } else if pid == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::ECHILD) {
-            break;
-        } else {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
-    }
-    Ok(reaped)
-}
-
 /// Install the minimal SIGCHLD notification used by a PID 1 event loop.
 /// The handler only sets an atomic flag; waitpid/reaping remains in Rust code.
 pub fn install_sigchld_handler() -> io::Result<()> {
@@ -96,6 +90,8 @@ pub enum SupervisorError {
     Manifest(String),
     #[error("service {service} failed to start: {reason}")]
     Startup { service: String, reason: String },
+    #[error("service {service} failed to stop: {reason}")]
+    Stop { service: String, reason: String },
     #[error("service graph contains a cycle")]
     Cycle,
     #[error("process operation failed: {0}")]
@@ -107,7 +103,13 @@ pub enum ServiceState {
     Stopped,
     Starting,
     Running,
-    StoppedFailed { reason: String },
+    /// SIGTERM was sent and the supervisor is waiting for the leader to exit.
+    Stopping,
+    /// The leader exited; a restart is scheduled after the current backoff.
+    RestartPending,
+    StoppedFailed {
+        reason: String,
+    },
     GaveUp,
 }
 
@@ -116,15 +118,79 @@ pub struct ServiceSnapshot {
     pub state: ServiceState,
     pub restart_count: u32,
     pub failure: Option<String>,
+    /// Leader PID (and process-group id) while a process is managed.
+    pub pid: Option<libc::pid_t>,
 }
 pub type StateSnapshot = BTreeMap<String, ServiceSnapshot>;
 
-/// Implementations own process handles and must reap a child when `try_wait`
-/// returns its exit status.
+/// Which children the supervisor reaps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReapMode {
+    /// PID 1 (or a subreaper): `waitpid(-1)` reaps every child; unmanaged
+    /// PIDs are recorded as adopted. Nothing else in the process may wait.
+    AllChildren,
+    /// Embedded use (tests, tools): only managed leader PIDs are waited for.
+    ManagedOnly,
+}
+
+/// Timing and reaping policy. Defaults suit an embedded supervisor;
+/// [`SupervisorConfig::pid1`] selects whole-process reaping.
+#[derive(Clone, Debug)]
+pub struct SupervisorConfig {
+    pub reap: ReapMode,
+    /// IR v1 has no readiness protocol: surviving this window is startup success.
+    pub startup_observation: Duration,
+    /// Time between SIGTERM and SIGKILL when stopping a service.
+    pub stop_grace: Duration,
+    /// Time between SIGTERM and SIGKILL for group members left behind by an
+    /// exited leader.
+    pub group_cleanup_grace: Duration,
+    pub restart_backoff_initial: Duration,
+    pub restart_backoff_max: Duration,
+    /// A service that stays up this long has its restart budget reset.
+    pub stability_window: Duration,
+}
+
+impl Default for SupervisorConfig {
+    fn default() -> Self {
+        Self {
+            reap: ReapMode::ManagedOnly,
+            startup_observation: Duration::from_millis(20),
+            stop_grace: Duration::from_secs(10),
+            group_cleanup_grace: Duration::from_millis(100),
+            restart_backoff_initial: Duration::from_millis(100),
+            restart_backoff_max: Duration::from_secs(5),
+            stability_window: Duration::from_secs(60),
+        }
+    }
+}
+
+impl SupervisorConfig {
+    pub fn pid1() -> Self {
+        Self {
+            reap: ReapMode::AllChildren,
+            ..Self::default()
+        }
+    }
+}
+
+/// A supervised process handle. OS-process handles are never waited on by
+/// the handle itself: the supervisor's reaper owns `waitpid`.
 pub trait ManagedProcess: Send {
-    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>>;
-    fn terminate(&mut self) -> io::Result<()>;
-    fn wait(&mut self) -> io::Result<ExitStatus>;
+    /// Leader PID, which is also the process-group id. `None` for test
+    /// doubles that report exits through [`ManagedProcess::poll_exit`].
+    fn pid(&self) -> Option<libc::pid_t>;
+    /// Exit reporting for handles without an OS PID.
+    fn poll_exit(&mut self) -> io::Result<Option<ExitStatus>> {
+        Ok(None)
+    }
+    /// Signal every process in the service's process group; an already-empty
+    /// group is not an error.
+    fn signal_group(&mut self, signal: libc::c_int) -> io::Result<()>;
+    /// Whether any member (including zombies) of the group may still exist.
+    fn group_alive(&mut self) -> bool {
+        false
+    }
 }
 
 /// Injectable process boundary used to exercise the engine outside PID 1.
@@ -135,6 +201,27 @@ pub trait ProcessSpawner: Send {
         service: &ServiceSpec,
         log_path: &Path,
     ) -> io::Result<Box<dyn ManagedProcess>>;
+}
+
+/// Restore default dispositions and an empty signal mask in the child before
+/// `execve`. Ignored dispositions (PID 1 ignores SIGINT) and blocked masks
+/// otherwise survive exec. Only async-signal-safe calls are used.
+fn reset_child_signals() -> io::Result<()> {
+    unsafe {
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut set);
+        if libc::pthread_sigmask(libc::SIG_SETMASK, &set, std::ptr::null_mut()) != 0 {
+            return Err(io::Error::other("reset signal mask"));
+        }
+        for signal in 1..=64 {
+            if signal == libc::SIGKILL || signal == libc::SIGSTOP {
+                continue;
+            }
+            // Signals reserved by the C library return EINVAL; ignore them.
+            libc::signal(signal, libc::SIG_DFL);
+        }
+    }
+    Ok(())
 }
 
 #[derive(Default)]
@@ -149,49 +236,71 @@ impl ProcessSpawner for CommandSpawner {
         if let Some(parent) = log_path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let stdout = File::create(log_path)?;
+        // Append: a restart must not erase the output explaining the crash.
+        let stdout = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_path)?;
         let stderr = stdout.try_clone()?;
         let mut cmd = Command::new(&spec.command[0]);
         cmd.args(&spec.command[1..])
             .envs(&spec.environment)
+            .stdin(Stdio::null())
             .stdout(Stdio::from(stdout))
             .stderr(Stdio::from(stderr));
         // Each service owns a process group. Descendants inherit the group, so
         // stop/failure cleanup cannot leave daemonized workers behind.
         cmd.process_group(0);
-        let child = cmd.spawn()?;
-        let pgid = child.id() as libc::pid_t;
-        Ok(Box::new(ChildProcess { child, pgid }))
-    }
-}
-struct ChildProcess {
-    child: Child,
-    pgid: libc::pid_t,
-}
-impl ManagedProcess for ChildProcess {
-    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
-        self.child.try_wait()
-    }
-    fn terminate(&mut self) -> io::Result<()> {
-        // Give an init-style stop hook a short bounded window, then kill the
-        // whole group even when a service ignores SIGTERM.
-        if unsafe { libc::kill(-self.pgid, libc::SIGTERM) } == -1 {
-            let error = io::Error::last_os_error();
-            if error.raw_os_error() != Some(libc::ESRCH) {
-                return Err(error);
-            }
+        unsafe {
+            cmd.pre_exec(reset_child_signals);
         }
-        thread::sleep(Duration::from_millis(30));
-        if unsafe { libc::kill(-self.pgid, libc::SIGKILL) } == -1 {
+        // The std `Child` is dropped without waiting; the supervisor reaps.
+        let child = cmd.spawn()?;
+        Ok(Box::new(ChildProcess {
+            pgid: child.id() as libc::pid_t,
+            group_gone: false,
+        }))
+    }
+}
+
+struct ChildProcess {
+    pgid: libc::pid_t,
+    group_gone: bool,
+}
+
+impl ManagedProcess for ChildProcess {
+    fn pid(&self) -> Option<libc::pid_t> {
+        Some(self.pgid)
+    }
+    fn signal_group(&mut self, signal: libc::c_int) -> io::Result<()> {
+        // Once the group has been observed empty its id may be reused, so it
+        // is never signalled again.
+        if self.group_gone {
+            return Ok(());
+        }
+        if unsafe { libc::kill(-self.pgid, signal) } == -1 {
             let error = io::Error::last_os_error();
-            if error.raw_os_error() != Some(libc::ESRCH) {
-                return Err(error);
+            if error.raw_os_error() == Some(libc::ESRCH) {
+                self.group_gone = true;
+                return Ok(());
             }
+            return Err(error);
         }
         Ok(())
     }
-    fn wait(&mut self) -> io::Result<ExitStatus> {
-        self.child.wait()
+    fn group_alive(&mut self) -> bool {
+        if self.group_gone {
+            return false;
+        }
+        if unsafe { libc::kill(-self.pgid, 0) } == 0 {
+            return true;
+        }
+        if io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+            self.group_gone = true;
+            false
+        } else {
+            true
+        }
     }
 }
 
@@ -201,12 +310,46 @@ struct RuntimeService {
     restart_count: u32,
     failure: Option<String>,
     process: Option<Box<dyn ManagedProcess>>,
+    started_at: Option<Instant>,
+    next_restart_at: Option<Instant>,
+    backoff: Duration,
 }
+
+/// Outcome of [`Supervisor::start_all`]. Independent services start even when
+/// another service fails; only dependents of a failed service are skipped.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StartReport {
+    pub started: Vec<String>,
+    pub failed: Vec<(String, String)>,
+    pub skipped: Vec<(String, String)>,
+}
+
+impl StartReport {
+    pub fn is_success(&self) -> bool {
+        self.failed.is_empty() && self.skipped.is_empty()
+    }
+    pub fn into_result(self) -> Result<(), SupervisorError> {
+        match self.failed.into_iter().chain(self.skipped).next() {
+            None => Ok(()),
+            Some((service, reason)) => Err(SupervisorError::Startup { service, reason }),
+        }
+    }
+}
+
+/// Result of one supervision pass.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TickReport {
+    /// Unmanaged (adopted) PIDs reaped since the previous report.
+    pub adopted: Vec<libc::pid_t>,
+}
+
 pub struct Supervisor<S: ProcessSpawner = CommandSpawner> {
     services: BTreeMap<String, RuntimeService>,
     order: Vec<String>,
     log_root: PathBuf,
     spawner: S,
+    config: SupervisorConfig,
+    adopted: Vec<libc::pid_t>,
 }
 
 impl Supervisor<CommandSpawner> {
@@ -217,6 +360,7 @@ impl Supervisor<CommandSpawner> {
         Self::from_manifest_with_spawner(manifest, log_root, CommandSpawner)
     }
 }
+
 impl<S: ProcessSpawner> Supervisor<S> {
     pub fn from_manifest_with_spawner(
         manifest: &SystemManifest,
@@ -229,6 +373,7 @@ impl<S: ProcessSpawner> Supervisor<S> {
         // This graph contains only lowered runtime `requires` edges. Steel
         // composition has already produced the manifest and is not traversed here.
         let order = topological_order(&manifest.services)?;
+        let config = SupervisorConfig::default();
         let services = manifest
             .services
             .iter()
@@ -241,6 +386,9 @@ impl<S: ProcessSpawner> Supervisor<S> {
                         restart_count: 0,
                         failure: None,
                         process: None,
+                        started_at: None,
+                        next_restart_at: None,
+                        backoff: config.restart_backoff_initial,
                     },
                 )
             })
@@ -250,10 +398,32 @@ impl<S: ProcessSpawner> Supervisor<S> {
             order,
             log_root: log_root.into(),
             spawner,
+            config,
+            adopted: Vec::new(),
         })
     }
-    pub fn start_all(&mut self) -> Result<(), SupervisorError> {
+
+    pub fn with_config(mut self, config: SupervisorConfig) -> Self {
+        for svc in self.services.values_mut() {
+            svc.backoff = config.restart_backoff_initial;
+        }
+        self.config = config;
+        self
+    }
+
+    pub fn config(&self) -> &SupervisorConfig {
+        &self.config
+    }
+
+    /// Start every service in dependency order. A failure is recorded and
+    /// the remaining independent services are still started.
+    pub fn start_all(&mut self) -> StartReport {
+        let mut report = StartReport::default();
         for id in self.order.clone() {
+            if matches!(self.services[&id].state, ServiceState::Running) {
+                report.started.push(id);
+                continue;
+            }
             let blocked = self.services[&id]
                 .spec
                 .requires
@@ -262,130 +432,308 @@ impl<S: ProcessSpawner> Supervisor<S> {
                 .cloned();
             if let Some(dep) = blocked {
                 let reason = format!("prerequisite {dep} did not start");
-                let svc = self.services.get_mut(&id).unwrap();
+                let svc = self.service_mut(&id);
                 svc.state = ServiceState::Stopped;
                 svc.failure = Some(reason.clone());
-                return Err(SupervisorError::Startup {
-                    service: id,
-                    reason,
-                });
+                report.skipped.push((id, reason));
+                continue;
             }
-            if let Err(error) = self.start_one(&id) {
-                return Err(error);
+            match self.start_one(&id) {
+                Ok(()) => report.started.push(id),
+                Err(SupervisorError::Startup { reason, .. }) => report.failed.push((id, reason)),
+                Err(other) => report.failed.push((id, other.to_string())),
             }
         }
-        Ok(())
+        report
     }
+
+    fn service_mut(&mut self, id: &str) -> &mut RuntimeService {
+        self.services
+            .get_mut(id)
+            .expect("service ids come from the validated manifest")
+    }
+
+    fn startup_failure(&mut self, id: &str, reason: String) -> SupervisorError {
+        let svc = self.service_mut(id);
+        svc.state = ServiceState::StoppedFailed {
+            reason: reason.clone(),
+        };
+        svc.failure = Some(reason.clone());
+        svc.started_at = None;
+        SupervisorError::Startup {
+            service: id.into(),
+            reason,
+        }
+    }
+
     fn start_one(&mut self, id: &str) -> Result<(), SupervisorError> {
-        let svc = self.services.get_mut(id).unwrap();
-        svc.state = ServiceState::Starting;
-        svc.failure = None;
         let path = self.log_root.join(format!("{id}.log"));
-        match self.spawner.spawn(id, &svc.spec, &path) {
-            Ok(mut process) => match observe_startup(&mut *process) {
-                Ok(None) => {
-                    svc.process = Some(process);
-                    svc.state = ServiceState::Running;
-                    Ok(())
+        let spec = {
+            let svc = self.service_mut(id);
+            svc.state = ServiceState::Starting;
+            svc.next_restart_at = None;
+            svc.failure = None;
+            svc.spec.clone()
+        };
+        let process = match self.spawner.spawn(id, &spec, &path) {
+            Ok(process) => process,
+            Err(e) => return Err(self.startup_failure(id, e.to_string())),
+        };
+        let now = Instant::now();
+        {
+            let svc = self.service_mut(id);
+            svc.process = Some(process);
+            svc.started_at = Some(now);
+        }
+        let until = now + self.config.startup_observation;
+        loop {
+            let mut own = None;
+            for (exited, status) in self.collect_exits() {
+                if exited == id {
+                    own = Some(status);
+                } else {
+                    self.handle_exit(&exited, status);
                 }
-                Ok(Some(status)) => {
-                    // The leader may have exited after forking workers. Clean
-                    // its process group even though startup itself failed.
-                    let _ = process.terminate();
-                    let _ = process.wait();
-                    let reason = format!("exited during startup ({status})");
-                    svc.state = ServiceState::StoppedFailed {
-                        reason: reason.clone(),
-                    };
-                    svc.failure = Some(reason.clone());
-                    Err(SupervisorError::Startup {
-                        service: id.into(),
-                        reason,
-                    })
+            }
+            if let Some(status) = own {
+                // The leader may have exited after forking workers. Clean
+                // its process group even though startup itself failed.
+                if let Some(mut process) = self.service_mut(id).process.take() {
+                    cleanup_group(&mut *process, self.config.group_cleanup_grace);
                 }
-                Err(e) => {
-                    let _ = process.terminate();
-                    let _ = process.wait();
-                    let reason = e.to_string();
-                    svc.state = ServiceState::StoppedFailed {
-                        reason: reason.clone(),
-                    };
-                    svc.failure = Some(reason.clone());
-                    Err(SupervisorError::Startup {
-                        service: id.into(),
-                        reason,
-                    })
+                return Err(self.startup_failure(
+                    id,
+                    format!("exited during startup ({})", describe_status(status)),
+                ));
+            }
+            if Instant::now() >= until {
+                self.service_mut(id).state = ServiceState::Running;
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    fn service_for_pid(&self, pid: libc::pid_t) -> Option<String> {
+        self.services
+            .iter()
+            .find(|(_, s)| s.process.as_ref().and_then(|p| p.pid()) == Some(pid))
+            .map(|(id, _)| id.clone())
+    }
+
+    /// Reap exited children. Returns managed exits; adopted PIDs are queued
+    /// for the next [`TickReport`]. A `None` status means the status was
+    /// unavailable (for example ECHILD after another waiter took it).
+    fn collect_exits(&mut self) -> Vec<(String, Option<ExitStatus>)> {
+        let mut exits = Vec::new();
+        for (id, svc) in &mut self.services {
+            if let Some(process) = svc.process.as_mut()
+                && process.pid().is_none()
+            {
+                match process.poll_exit() {
+                    Ok(Some(status)) => exits.push((id.clone(), Some(status))),
+                    Ok(None) => {}
+                    Err(error) => {
+                        eprintln!("ruix-supervisor: poll {id}: {error}");
+                        exits.push((id.clone(), None));
+                    }
+                }
+            }
+        }
+        match self.config.reap {
+            ReapMode::AllChildren => loop {
+                let mut status = 0;
+                let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
+                if pid > 0 {
+                    let status = ExitStatus::from_raw(status);
+                    match self.service_for_pid(pid) {
+                        Some(id) => exits.push((id, Some(status))),
+                        None => self.adopted.push(pid),
+                    }
+                } else if pid == 0 {
+                    break;
+                } else {
+                    let error = io::Error::last_os_error();
+                    match error.raw_os_error() {
+                        Some(libc::EINTR) => continue,
+                        Some(libc::ECHILD) => break,
+                        _ => {
+                            eprintln!("ruix-supervisor: waitpid: {error}");
+                            break;
+                        }
+                    }
                 }
             },
-            Err(e) => {
-                let reason = e.to_string();
+            ReapMode::ManagedOnly => {
+                for (id, svc) in &self.services {
+                    let Some(pid) = svc.process.as_ref().and_then(|p| p.pid()) else {
+                        continue;
+                    };
+                    loop {
+                        let mut status = 0;
+                        let result = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
+                        if result > 0 {
+                            exits.push((id.clone(), Some(ExitStatus::from_raw(status))));
+                        } else if result < 0 {
+                            let error = io::Error::last_os_error();
+                            if error.raw_os_error() == Some(libc::EINTR) {
+                                continue;
+                            }
+                            // ECHILD: the status was taken elsewhere. The
+                            // leader is gone either way; record it as exited.
+                            eprintln!("ruix-supervisor: waitpid {id} ({pid}): {error}");
+                            exits.push((id.clone(), None));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        exits
+    }
+
+    /// Record a managed leader's exit: clean its process group, then either
+    /// finish a stop or apply the restart policy.
+    fn handle_exit(&mut self, id: &str, status: Option<ExitStatus>) {
+        let grace = self.config.group_cleanup_grace;
+        let svc = self.service_mut(id);
+        let Some(mut process) = svc.process.take() else {
+            return;
+        };
+        cleanup_group(&mut *process, grace);
+        drop(process);
+        let svc = self.service_mut(id);
+        svc.started_at = None;
+        match svc.state {
+            ServiceState::Stopping | ServiceState::Stopped => svc.state = ServiceState::Stopped,
+            _ => {
+                let reason = format!("process exited ({})", describe_status(status));
+                svc.failure = Some(reason);
+                self.schedule_restart(id);
+            }
+        }
+    }
+
+    fn schedule_restart(&mut self, id: &str) {
+        let max = self.config.restart_backoff_max;
+        let svc = self.service_mut(id);
+        if svc.restart_count < svc.spec.restart_limit {
+            svc.restart_count += 1;
+            svc.state = ServiceState::RestartPending;
+            svc.next_restart_at = Some(Instant::now() + svc.backoff);
+            svc.backoff = (svc.backoff * 2).min(max);
+        } else {
+            svc.state = ServiceState::GaveUp;
+            svc.next_restart_at = None;
+        }
+    }
+
+    /// One non-blocking supervision pass (apart from bounded startup
+    /// observation of due restarts): reap and dispatch exits, reset the
+    /// restart budget of stable services, and run due restarts.
+    pub fn tick(&mut self) -> TickReport {
+        SIGCHLD_PENDING.store(false, Ordering::Release);
+        for (id, status) in self.collect_exits() {
+            self.handle_exit(&id, status);
+        }
+        let now = Instant::now();
+        let window = self.config.stability_window;
+        let initial = self.config.restart_backoff_initial;
+        for svc in self.services.values_mut() {
+            if svc.state == ServiceState::Running
+                && svc
+                    .started_at
+                    .is_some_and(|t| now.duration_since(t) >= window)
+            {
+                svc.restart_count = 0;
+                svc.backoff = initial;
+            }
+        }
+        for id in self.order.clone() {
+            let svc = &self.services[&id];
+            if svc.state == ServiceState::RestartPending
+                && svc.next_restart_at.is_none_or(|t| t <= now)
+                && self.start_one(&id).is_err()
+            {
+                self.schedule_restart(&id);
+            }
+        }
+        TickReport {
+            adopted: std::mem::take(&mut self.adopted),
+        }
+    }
+
+    /// Wait up to `timeout` for SIGCHLD, then run one [`Supervisor::tick`].
+    pub fn wait_and_tick(&mut self, timeout: Duration) -> TickReport {
+        let until = Instant::now() + timeout;
+        while !SIGCHLD_PENDING.load(Ordering::Acquire) && Instant::now() < until {
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.tick()
+    }
+
+    /// Gracefully stop one service: SIGTERM to the group, wait up to
+    /// `stop_grace` for the leader, then SIGKILL.
+    fn stop_one(&mut self, id: &str) -> Result<(), SupervisorError> {
+        let grace = self.config.stop_grace;
+        let svc = self.service_mut(id);
+        svc.next_restart_at = None;
+        let Some(process) = svc.process.as_mut() else {
+            svc.state = ServiceState::Stopped;
+            return Ok(());
+        };
+        svc.state = ServiceState::Stopping;
+        if let Err(error) = process.signal_group(libc::SIGTERM) {
+            eprintln!("ruix-supervisor: SIGTERM {id}: {error}");
+        }
+        let deadline = Instant::now() + grace;
+        let hard_deadline = deadline + Duration::from_secs(5);
+        let mut killed = false;
+        loop {
+            for (exited, status) in self.collect_exits() {
+                self.handle_exit(&exited, status);
+            }
+            if self.services[id].process.is_none() {
+                return Ok(());
+            }
+            let now = Instant::now();
+            if !killed && now >= deadline {
+                killed = true;
+                if let Some(process) = self.service_mut(id).process.as_mut()
+                    && let Err(error) = process.signal_group(libc::SIGKILL)
+                {
+                    eprintln!("ruix-supervisor: SIGKILL {id}: {error}");
+                }
+            }
+            if now >= hard_deadline {
+                let reason = "leader did not exit after SIGKILL".to_string();
+                let svc = self.service_mut(id);
                 svc.state = ServiceState::StoppedFailed {
                     reason: reason.clone(),
                 };
                 svc.failure = Some(reason.clone());
-                Err(SupervisorError::Startup {
+                return Err(SupervisorError::Stop {
                     service: id.into(),
                     reason,
-                })
+                });
             }
-        }
-    }
-    /// Poll every child (the PID 1 SIGCHLD path calls this after receiving the signal).
-    /// `Child::try_wait` performs waitpid and reaps exited children.
-    pub fn reap_children(&mut self) -> Result<(), SupervisorError> {
-        SIGCHLD_PENDING.store(false, Ordering::Release);
-        let ids = self.order.clone();
-        for id in ids {
-            let exited = if let Some(p) = self.services.get_mut(&id).unwrap().process.as_mut() {
-                p.try_wait()?
-            } else {
-                None
-            };
-            if let Some(status) = exited {
-                let svc = self.services.get_mut(&id).unwrap();
-                svc.process = None;
-                let reason = format!("process exited ({status})");
-                svc.failure = Some(reason.clone());
-                if svc.restart_count < svc.spec.restart_limit {
-                    svc.restart_count += 1;
-                    match self.start_one(&id) {
-                        Ok(()) => {}
-                        Err(SupervisorError::Startup { reason, .. }) => {
-                            let svc = self.services.get_mut(&id).unwrap();
-                            svc.failure = Some(reason);
-                            if svc.restart_count >= svc.spec.restart_limit {
-                                svc.state = ServiceState::GaveUp;
-                            }
-                        }
-                        Err(e) => return Err(e),
-                    }
-                } else {
-                    svc.state = ServiceState::GaveUp;
-                }
-            }
-        }
-        Ok(())
-    }
-    /// Wait for SIGCHLD notifications and reap all exited children. A finite
-    /// timeout lets a surrounding PID 1 loop also process other events.
-    pub fn wait_and_reap(&mut self, timeout: Duration) -> Result<(), SupervisorError> {
-        let until = Instant::now() + timeout;
-        while !SIGCHLD_PENDING.swap(false, Ordering::AcqRel) && Instant::now() < until {
             thread::sleep(Duration::from_millis(5));
         }
-        self.reap_children()
     }
+
+    /// Stop every service in reverse dependency order. Every service is
+    /// attempted; the first error is returned after all have been processed.
     pub fn shutdown(&mut self) -> Result<(), SupervisorError> {
+        let mut first = None;
         for id in self.order.clone().into_iter().rev() {
-            let svc = self.services.get_mut(&id).unwrap();
-            if let Some(mut p) = svc.process.take() {
-                p.terminate()?;
-                p.wait()?;
+            if let Err(error) = self.stop_one(&id) {
+                eprintln!("ruix-supervisor: {error}");
+                first.get_or_insert(error);
             }
-            svc.state = ServiceState::Stopped;
         }
-        Ok(())
+        first.map_or(Ok(()), Err)
     }
+
     pub fn start(&mut self, id: &str) -> Result<(), SupervisorError> {
         if !self.services.contains_key(id) {
             return Err(SupervisorError::Manifest(format!("unknown service {id}")));
@@ -400,6 +748,7 @@ impl<S: ProcessSpawner> Supervisor<S> {
                 }
             }
         }
+        let initial = self.config.restart_backoff_initial;
         for name in self.order.clone() {
             if needed.contains(&name)
                 && !matches!(self.services[&name].state, ServiceState::Running)
@@ -415,11 +764,16 @@ impl<S: ProcessSpawner> Supervisor<S> {
                         reason: format!("prerequisite {dep} is not running"),
                     });
                 }
+                // A manual start grants a fresh restart budget.
+                let svc = self.service_mut(&name);
+                svc.restart_count = 0;
+                svc.backoff = initial;
                 self.start_one(&name)?;
             }
         }
         Ok(())
     }
+
     pub fn stop(&mut self, id: &str) -> Result<(), SupervisorError> {
         if !self.services.contains_key(id) {
             return Err(SupervisorError::Manifest(format!("unknown service {id}")));
@@ -439,18 +793,17 @@ impl<S: ProcessSpawner> Supervisor<S> {
                 }
             }
         }
+        let mut first = None;
         for name in self.order.clone().into_iter().rev() {
-            if affected.contains(&name) {
-                let svc = self.services.get_mut(&name).unwrap();
-                if let Some(mut process) = svc.process.take() {
-                    process.terminate()?;
-                    process.wait()?;
-                }
-                svc.state = ServiceState::Stopped;
+            if affected.contains(&name)
+                && let Err(error) = self.stop_one(&name)
+            {
+                first.get_or_insert(error);
             }
         }
-        Ok(())
+        first.map_or(Ok(()), Err)
     }
+
     pub fn snapshot(&self) -> StateSnapshot {
         self.services
             .iter()
@@ -461,6 +814,7 @@ impl<S: ProcessSpawner> Supervisor<S> {
                         state: s.state.clone(),
                         restart_count: s.restart_count,
                         failure: s.failure.clone(),
+                        pid: s.process.as_ref().and_then(|p| p.pid()),
                     },
                 )
             })
@@ -468,36 +822,137 @@ impl<S: ProcessSpawner> Supervisor<S> {
     }
 }
 
-/// Start a mode-0600 Unix control socket. Each connection carries one newline-terminated command.
-/// Commands are `status`, `start <name>`, and `stop <name>`; the server handles one line per connection.
+fn describe_status(status: Option<ExitStatus>) -> String {
+    match status {
+        Some(status) => status.to_string(),
+        None => "status unavailable".into(),
+    }
+}
+
+/// After a leader exits, terminate group members it left behind: SIGTERM,
+/// a bounded grace period, then SIGKILL. Exited-but-unreaped members keep the
+/// group id allocated, so it cannot be reused while this runs.
+fn cleanup_group(process: &mut dyn ManagedProcess, grace: Duration) {
+    if !process.group_alive() {
+        return;
+    }
+    let _ = process.signal_group(libc::SIGTERM);
+    let until = Instant::now() + grace;
+    while process.group_alive() && Instant::now() < until {
+        thread::sleep(Duration::from_millis(5));
+    }
+    if process.group_alive() {
+        let _ = process.signal_group(libc::SIGKILL);
+    }
+}
+
+/// Bind `path` so the socket is mode 0600 before it becomes reachable: the
+/// socket is bound inside a fresh 0700 directory, chmodded, then renamed into
+/// place. An existing non-socket at `path` is never replaced.
+fn bind_private_socket(path: &Path) -> io::Result<UnixListener> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "socket path has no name"))?;
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_socket() => fs::remove_file(path)?,
+        Ok(_) => {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("refusing to replace non-socket {}", path.display()),
+            ));
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let private = parent.join(format!(
+        ".{}.{}-{}.tmp",
+        name.to_string_lossy(),
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::DirBuilder::new().mode(0o700).create(&private)?;
+    let staged = private.join("sock");
+    let result = (|| {
+        let listener = UnixListener::bind(&staged)?;
+        fs::set_permissions(&staged, fs::Permissions::from_mode(0o600))?;
+        fs::rename(&staged, path)?;
+        Ok(listener)
+    })();
+    let _ = fs::remove_file(&staged);
+    let _ = fs::remove_dir(&private);
+    result
+}
+
+/// Serve the mode-0600 Unix control socket. Each connection carries one
+/// newline-terminated command (`status`, `start <name>`, `stop <name>`).
+/// Only returns on a bind failure; accept errors are logged and retried.
 pub fn serve_control<S: ProcessSpawner + 'static>(
     path: impl AsRef<Path>,
-    supervisor: std::sync::Arc<std::sync::Mutex<Supervisor<S>>>,
+    supervisor: Arc<Mutex<Supervisor<S>>>,
 ) -> io::Result<()> {
-    let path = path.as_ref();
-    if path.exists() {
-        fs::remove_file(path)?;
-    }
-    let listener = UnixListener::bind(path)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-    for stream in listener.incoming() {
-        match stream {
-            Ok(stream) => handle_control(stream, &supervisor),
-            Err(e) => return Err(e),
+    let listener = bind_private_socket(path.as_ref())?;
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => handle_control(stream, &supervisor),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => {
+                eprintln!("ruix-supervisor: control accept: {e}");
+                thread::sleep(Duration::from_millis(100));
+            }
         }
     }
-    Ok(())
+}
+
+fn authorize_peer(stream: &UnixStream) -> Result<(), String> {
+    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let rc = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            &mut cred as *mut libc::ucred as *mut libc::c_void,
+            &mut len,
+        )
+    };
+    if rc != 0 {
+        return Err(format!(
+            "cannot read peer credentials: {}",
+            io::Error::last_os_error()
+        ));
+    }
+    let euid = unsafe { libc::geteuid() };
+    if cred.uid == 0 || cred.uid == euid {
+        Ok(())
+    } else {
+        Err(format!("peer uid {} is not authorized", cred.uid))
+    }
+}
+
+fn read_command(stream: &UnixStream) -> Result<String, String> {
+    let mut buf = Vec::new();
+    BufReader::new(stream.take(MAX_CONTROL_LINE as u64))
+        .read_until(b'\n', &mut buf)
+        .map_err(|e| e.to_string())?;
+    if buf.last() != Some(&b'\n') && buf.len() >= MAX_CONTROL_LINE {
+        return Err("command too long".into());
+    }
+    String::from_utf8(buf).map_err(|_| "command is not UTF-8".to_string())
 }
 
 fn handle_control<S: ProcessSpawner>(
     mut stream: UnixStream,
-    supervisor: &std::sync::Arc<std::sync::Mutex<Supervisor<S>>>,
+    supervisor: &Arc<Mutex<Supervisor<S>>>,
 ) {
-    let mut line = String::new();
-    let result = BufReader::new(&stream)
-        .read_line(&mut line)
-        .map_err(|e| e.to_string())
-        .and_then(|_| {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let result = authorize_peer(&stream)
+        .and_then(|_| read_command(&stream))
+        .and_then(|line| {
             let command = line.trim_end_matches(['\r', '\n']);
             let mut parts = command.split_whitespace();
             let verb = parts.next().unwrap_or("");
@@ -505,9 +960,7 @@ fn handle_control<S: ProcessSpawner>(
             if parts.next().is_some() {
                 return Err("malformed command".into());
             }
-            let mut sup = supervisor
-                .lock()
-                .map_err(|_| "supervisor lock poisoned".to_string())?;
+            let mut sup = supervisor.lock().unwrap_or_else(|e| e.into_inner());
             match (verb, arg) {
                 ("status", None) => {
                     let snapshot = sup.snapshot();
@@ -538,6 +991,11 @@ fn handle_control<S: ProcessSpawner>(
         });
     let response = result.unwrap_or_else(|e| format!("error: {e}\n"));
     let _ = stream.write_all(response.as_bytes());
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    // Drain (bounded) unread input so closing does not reset the connection
+    // before the client reads the response.
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(200)));
+    let _ = io::copy(&mut (&stream).take(1 << 20), &mut io::sink());
 }
 
 /// Small synchronous client used by `ruix ctl` and tests.
@@ -550,19 +1008,141 @@ pub fn control(socket: impl AsRef<Path>, command: &str) -> io::Result<String> {
     Ok(response)
 }
 
-// IR v1 has no readiness protocol. Treat surviving a short, bounded observation
-// period as startup success; an early exit is a recorded startup failure.
-fn observe_startup(process: &mut dyn ManagedProcess) -> io::Result<Option<ExitStatus>> {
-    let until = Instant::now() + Duration::from_millis(20);
-    loop {
-        if let Some(status) = process.try_wait()? {
-            return Ok(Some(status));
-        }
-        if Instant::now() >= until {
-            return Ok(None);
-        }
-        thread::sleep(Duration::from_millis(1));
+/// Write every manifest static file under `root`. Paths are absolute in the
+/// root filesystem (`/etc/hosts` is written to `<root>/etc/hosts`). Returns
+/// one message per file that could not be written; other files are still
+/// written.
+pub fn apply_static_files(root: &Path, files: &BTreeMap<String, String>) -> Vec<String> {
+    files
+        .iter()
+        .filter_map(|(path, contents)| {
+            write_static_file(root, path, contents.as_bytes())
+                .err()
+                .map(|e| format!("static file {path}: {e}"))
+        })
+        .collect()
+}
+
+fn cstring(name: &std::ffi::OsStr) -> io::Result<CString> {
+    CString::new(name.as_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path contains NUL"))
+}
+
+fn openat_dir(dir: &OwnedFd, name: &CString) -> io::Result<OwnedFd> {
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
     }
+}
+
+/// Atomically write one static file without following symlinks in any path
+/// component: directories are walked with `openat(O_NOFOLLOW|O_DIRECTORY)`,
+/// contents go to a fresh temporary file that is fsynced and renamed over the
+/// target. A symlink at the final name is replaced, never followed.
+pub fn write_static_file(root: &Path, path: &str, contents: &[u8]) -> io::Result<()> {
+    let invalid = |msg: String| io::Error::new(io::ErrorKind::InvalidInput, msg);
+    let relative = Path::new(
+        path.strip_prefix('/')
+            .ok_or_else(|| invalid(format!("not absolute: {path}")))?,
+    );
+    let mut components = Vec::new();
+    for component in relative.components() {
+        match component {
+            Component::Normal(name) => components.push(name.to_os_string()),
+            _ => return Err(invalid(format!("unsafe path: {path}"))),
+        }
+    }
+    let Some(file_name) = components.pop() else {
+        return Err(invalid(format!("empty path: {path}")));
+    };
+    let root_c = cstring(root.as_os_str())?;
+    let fd = unsafe {
+        libc::open(
+            root_c.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut dir = unsafe { OwnedFd::from_raw_fd(fd) };
+    for component in &components {
+        let name = cstring(component)?;
+        dir = match openat_dir(&dir, &name) {
+            Ok(next) => next,
+            Err(e) if e.raw_os_error() == Some(libc::ENOENT) => {
+                if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o755) } != 0 {
+                    let error = io::Error::last_os_error();
+                    if error.raw_os_error() != Some(libc::EEXIST) {
+                        return Err(error);
+                    }
+                }
+                openat_dir(&dir, &name)?
+            }
+            Err(e) if matches!(e.raw_os_error(), Some(libc::ELOOP) | Some(libc::ENOTDIR)) => {
+                return Err(invalid(format!(
+                    "{} is a symlink or not a directory",
+                    component.to_string_lossy()
+                )));
+            }
+            Err(e) => return Err(e),
+        };
+    }
+    let target = cstring(&file_name)?;
+    let temp = CString::new(format!(
+        ".{}.ruix-tmp-{}-{}",
+        file_name.to_string_lossy(),
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ))
+    .map_err(|_| invalid("temporary name contains NUL".into()))?;
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            temp.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o644 as libc::c_uint,
+        )
+    };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut file = unsafe { File::from_raw_fd(fd) };
+    let written = (|| {
+        file.write_all(contents)?;
+        file.set_permissions(fs::Permissions::from_mode(0o644))?;
+        file.sync_all()
+    })();
+    drop(file);
+    let renamed = written.and_then(|_| {
+        if unsafe {
+            libc::renameat(
+                dir.as_raw_fd(),
+                temp.as_ptr(),
+                dir.as_raw_fd(),
+                target.as_ptr(),
+            )
+        } != 0
+        {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    });
+    if let Err(error) = renamed {
+        unsafe { libc::unlinkat(dir.as_raw_fd(), temp.as_ptr(), 0) };
+        return Err(error);
+    }
+    unsafe { libc::fsync(dir.as_raw_fd()) };
+    Ok(())
 }
 
 fn topological_order(
@@ -597,239 +1177,4 @@ fn topological_order(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ruix_common::{AccountSpec, ActivationAction};
-    use std::{
-        collections::BTreeSet,
-        sync::{Arc, Mutex},
-        thread,
-        time::Duration,
-    };
-
-    fn spec(command: &[&str], requires: &[&str], restart_limit: u32) -> ServiceSpec {
-        ServiceSpec {
-            command: command.iter().map(|s| s.to_string()).collect(),
-            environment: BTreeMap::new(),
-            requires: requires
-                .iter()
-                .map(|s| s.to_string())
-                .collect::<BTreeSet<_>>(),
-            user: "root".into(),
-            group: "root".into(),
-            restart_limit,
-        }
-    }
-    fn manifest(services: &[(&str, ServiceSpec)]) -> SystemManifest {
-        SystemManifest {
-            ir_version: 1,
-            name: "test".into(),
-            packages: BTreeSet::new(),
-            accounts: BTreeMap::<String, AccountSpec>::new(),
-            static_files: BTreeMap::new(),
-            activation: Vec::<ActivationAction>::new(),
-            services: services
-                .iter()
-                .map(|(id, s)| ((*id).to_string(), s.clone()))
-                .collect(),
-            provenance: BTreeMap::new(),
-        }
-    }
-    #[test]
-    fn starts_in_dependency_order_and_captures_logs() {
-        let root = tempfile::tempdir().unwrap();
-        let seq = root.path().join("sequence");
-        let script = format!("echo $ID >> {}; echo captured-$ID; sleep 1", seq.display());
-        let mut a = spec(&["/bin/sh", "-c", &script], &[], 0);
-        a.environment.insert("ID".into(), "a".into());
-        let mut b = spec(&["/bin/sh", "-c", &script], &["a"], 0);
-        b.environment.insert("ID".into(), "b".into());
-        let mut sup =
-            Supervisor::from_manifest(&manifest(&[("b", b), ("a", a)]), root.path().join("logs"))
-                .unwrap();
-        sup.start_all().unwrap();
-        sup.shutdown().unwrap();
-        assert_eq!(fs::read_to_string(seq).unwrap(), "a\nb\n");
-        assert!(
-            fs::read_to_string(root.path().join("logs/a.log"))
-                .unwrap()
-                .contains("captured-a")
-        );
-        assert!(
-            fs::read_to_string(root.path().join("logs/b.log"))
-                .unwrap()
-                .contains("captured-b")
-        );
-        assert!(
-            sup.snapshot()
-                .values()
-                .all(|s| s.state == ServiceState::Stopped)
-        );
-    }
-    #[test]
-    fn startup_failure_blocks_dependents_and_records_failure() {
-        let root = tempfile::tempdir().unwrap();
-        let marker = root.path().join("dependent");
-        let dependent = format!("touch {}", marker.display());
-        let mut sup = Supervisor::from_manifest(
-            &manifest(&[
-                ("bad", spec(&["/bin/false"], &[], 0)),
-                (
-                    "dependent",
-                    spec(&["/bin/sh", "-c", &dependent], &["bad"], 0),
-                ),
-            ]),
-            root.path(),
-        )
-        .unwrap();
-        assert!(sup.start_all().is_err());
-        assert!(!marker.exists());
-        let snap = sup.snapshot();
-        assert!(matches!(
-            snap["bad"].state,
-            ServiceState::StoppedFailed { .. }
-        ));
-        assert_eq!(snap["dependent"].state, ServiceState::Stopped);
-        assert_eq!(snap["dependent"].restart_count, 0);
-    }
-
-    #[test]
-    fn control_socket_serves_status_start_stop_and_rejects_bad_commands() {
-        let root = tempfile::tempdir().unwrap();
-        let socket = root.path().join("control.sock");
-        let sup = Supervisor::from_manifest(
-            &manifest(&[("worker", spec(&["/bin/sleep", "10"], &[], 0))]),
-            root.path(),
-        )
-        .unwrap();
-        let shared = Arc::new(Mutex::new(sup));
-        let server_path = socket.clone();
-        let server_sup = shared.clone();
-        thread::spawn(move || serve_control(server_path, server_sup).unwrap());
-        for _ in 0..100 {
-            if socket.exists() {
-                break;
-            }
-            thread::sleep(Duration::from_millis(2));
-        }
-        assert_eq!(
-            fs::metadata(&socket).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-        assert!(
-            control(&socket, "status")
-                .unwrap()
-                .contains("worker Stopped")
-        );
-        assert_eq!(control(&socket, "start worker").unwrap(), "ok\n");
-        assert!(
-            control(&socket, "status")
-                .unwrap()
-                .contains("worker Running")
-        );
-        assert_eq!(control(&socket, "stop worker").unwrap(), "ok\n");
-        assert!(
-            control(&socket, "start")
-                .unwrap()
-                .starts_with("error: malformed command")
-        );
-        assert!(
-            control(&socket, "status extra")
-                .unwrap()
-                .starts_with("error: malformed command")
-        );
-    }
-    #[derive(Clone)]
-    struct Recorder(Arc<Mutex<Vec<String>>>);
-    struct Fake(Arc<Mutex<Vec<String>>>, String);
-    impl ManagedProcess for Fake {
-        fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
-            Ok(None)
-        }
-        fn terminate(&mut self) -> io::Result<()> {
-            self.0.lock().unwrap().push(self.1.clone());
-            Ok(())
-        }
-        fn wait(&mut self) -> io::Result<ExitStatus> {
-            Ok(Command::new("/bin/true").status()?)
-        }
-    }
-    impl ProcessSpawner for Recorder {
-        fn spawn(
-            &mut self,
-            id: &str,
-            _: &ServiceSpec,
-            _: &Path,
-        ) -> io::Result<Box<dyn ManagedProcess>> {
-            Ok(Box::new(Fake(self.0.clone(), id.to_string())))
-        }
-    }
-    #[test]
-    fn shutdown_is_reverse_dependency_order() {
-        let seen = Arc::new(Mutex::new(Vec::new()));
-        let mut sup = Supervisor::from_manifest_with_spawner(
-            &manifest(&[
-                ("a", spec(&["x"], &[], 0)),
-                ("b", spec(&["x"], &["a"], 0)),
-                ("c", spec(&["x"], &["b"], 0)),
-            ]),
-            "/tmp",
-            Recorder(seen.clone()),
-        )
-        .unwrap();
-        sup.start_all().unwrap();
-        sup.shutdown().unwrap();
-        assert_eq!(*seen.lock().unwrap(), vec!["c", "b", "a"]);
-    }
-    #[test]
-    fn crashed_process_restarts_to_limit_then_gives_up() {
-        let root = tempfile::tempdir().unwrap();
-        let mut sup = Supervisor::from_manifest(
-            &manifest(&[(
-                "crash",
-                spec(&["/bin/sh", "-c", "sleep 0.02; exit 1"], &[], 2),
-            )]),
-            root.path(),
-        )
-        .unwrap();
-        sup.start_all().unwrap();
-        for _ in 0..5 {
-            thread::sleep(Duration::from_millis(35));
-            sup.reap_children().unwrap();
-            if sup.snapshot()["crash"].state == ServiceState::GaveUp {
-                break;
-            }
-        }
-        assert_eq!(sup.snapshot()["crash"].state, ServiceState::GaveUp);
-        assert_eq!(sup.snapshot()["crash"].restart_count, 2);
-    }
-
-    #[test]
-    fn stop_kills_descendants_in_the_service_process_group() {
-        let root = tempfile::tempdir().unwrap();
-        let pid_file = root.path().join("worker.pid");
-        let command = format!("sleep 30 & echo $! > {}; wait", pid_file.display());
-        let mut sup = Supervisor::from_manifest(
-            &manifest(&[("tree", spec(&["/bin/sh", "-c", &command], &[], 0))]),
-            root.path(),
-        )
-        .unwrap();
-        sup.start_all().unwrap();
-        let pid: i32 = fs::read_to_string(pid_file)
-            .unwrap()
-            .trim()
-            .parse()
-            .unwrap();
-        sup.stop("tree").unwrap();
-        // A killed descendant can briefly remain a zombie while the host
-        // namespace's init adopts/reaps it. It must no longer be executing.
-        for _ in 0..100 {
-            let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-            if stat.is_empty() || stat.split_whitespace().nth(2) == Some("Z") {
-                return;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-        panic!("service descendant {pid} survived process-group stop");
-    }
-}
+mod tests;

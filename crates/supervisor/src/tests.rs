@@ -1,0 +1,609 @@
+use super::*;
+use ruix_common::{AccountSpec, ActivationAction};
+use std::{
+    collections::BTreeSet,
+    os::unix::fs::symlink,
+    sync::{Arc, Mutex},
+    thread,
+    time::Duration,
+};
+
+fn spec(command: &[&str], requires: &[&str], restart_limit: u32) -> ServiceSpec {
+    ServiceSpec {
+        command: command.iter().map(|s| s.to_string()).collect(),
+        environment: BTreeMap::new(),
+        requires: requires
+            .iter()
+            .map(|s| s.to_string())
+            .collect::<BTreeSet<_>>(),
+        user: "root".into(),
+        group: "root".into(),
+        restart_limit,
+    }
+}
+
+fn sh(script: &str, requires: &[&str], restart_limit: u32) -> ServiceSpec {
+    spec(&["/bin/sh", "-c", script], requires, restart_limit)
+}
+
+fn manifest(services: &[(&str, ServiceSpec)]) -> SystemManifest {
+    SystemManifest {
+        ir_version: 1,
+        name: "test".into(),
+        packages: BTreeSet::new(),
+        accounts: BTreeMap::<String, AccountSpec>::new(),
+        static_files: BTreeMap::new(),
+        activation: Vec::<ActivationAction>::new(),
+        services: services
+            .iter()
+            .map(|(id, s)| ((*id).to_string(), s.clone()))
+            .collect(),
+        provenance: BTreeMap::new(),
+    }
+}
+
+fn fast() -> SupervisorConfig {
+    SupervisorConfig {
+        reap: ReapMode::ManagedOnly,
+        startup_observation: Duration::from_millis(20),
+        stop_grace: Duration::from_millis(300),
+        group_cleanup_grace: Duration::from_millis(50),
+        restart_backoff_initial: Duration::from_millis(20),
+        restart_backoff_max: Duration::from_millis(200),
+        stability_window: Duration::from_secs(60),
+    }
+}
+
+fn supervisor(services: &[(&str, ServiceSpec)], root: &Path) -> Supervisor {
+    Supervisor::from_manifest(&manifest(services), root.join("logs"))
+        .unwrap()
+        .with_config(fast())
+}
+
+fn tick_until(sup: &mut Supervisor, limit: Duration, mut done: impl FnMut(&Supervisor) -> bool) {
+    let until = Instant::now() + limit;
+    while Instant::now() < until {
+        sup.tick();
+        if done(sup) {
+            return;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    panic!("condition not reached; snapshot {:?}", sup.snapshot());
+}
+
+fn wait_for_file(path: &Path) -> String {
+    for _ in 0..400 {
+        if let Ok(s) = fs::read_to_string(path)
+            && s.ends_with('\n')
+        {
+            return s;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    panic!("{} never appeared", path.display());
+}
+
+fn assert_not_running(pid: i32) {
+    // A killed process can briefly remain a zombie until its reaper runs.
+    for _ in 0..200 {
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        if stat.is_empty()
+            || stat.rsplit(')').next().unwrap().split_whitespace().next() == Some("Z")
+        {
+            return;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    panic!("process {pid} survived");
+}
+
+#[test]
+fn starts_in_dependency_order_and_captures_logs() {
+    let root = tempfile::tempdir().unwrap();
+    let seq = root.path().join("sequence");
+    let script = format!("echo $ID >> {}; echo captured-$ID; sleep 1", seq.display());
+    let mut a = sh(&script, &[], 0);
+    a.environment.insert("ID".into(), "a".into());
+    let mut b = sh(&script, &["a"], 0);
+    b.environment.insert("ID".into(), "b".into());
+    let mut sup = supervisor(&[("b", b), ("a", a)], root.path());
+    sup.start_all().into_result().unwrap();
+    sup.shutdown().unwrap();
+    assert_eq!(fs::read_to_string(seq).unwrap(), "a\nb\n");
+    for id in ["a", "b"] {
+        let log = fs::read_to_string(root.path().join(format!("logs/{id}.log"))).unwrap();
+        assert!(log.contains(&format!("captured-{id}")));
+    }
+    assert!(
+        sup.snapshot()
+            .values()
+            .all(|s| s.state == ServiceState::Stopped)
+    );
+}
+
+#[test]
+fn startup_failure_blocks_dependents_and_records_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let marker = root.path().join("dependent");
+    let dependent = format!("touch {}", marker.display());
+    let mut sup = supervisor(
+        &[
+            ("bad", spec(&["/bin/false"], &[], 0)),
+            ("dependent", sh(&dependent, &["bad"], 0)),
+        ],
+        root.path(),
+    );
+    assert!(!sup.start_all().is_success());
+    assert!(!marker.exists());
+    let snap = sup.snapshot();
+    assert!(matches!(
+        snap["bad"].state,
+        ServiceState::StoppedFailed { .. }
+    ));
+    assert_eq!(snap["dependent"].state, ServiceState::Stopped);
+    assert_eq!(snap["dependent"].restart_count, 0);
+}
+
+#[test]
+fn start_all_continues_past_an_independent_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let mut sup = supervisor(
+        &[
+            ("bad", spec(&["/bin/false"], &[], 0)),
+            ("dependent", spec(&["/bin/sleep", "5"], &["bad"], 0)),
+            ("independent", spec(&["/bin/sleep", "5"], &[], 0)),
+        ],
+        root.path(),
+    );
+    let report = sup.start_all();
+    assert_eq!(report.started, vec!["independent".to_string()]);
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].0, "bad");
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].0, "dependent");
+    assert_eq!(sup.snapshot()["independent"].state, ServiceState::Running);
+    sup.shutdown().unwrap();
+}
+
+#[test]
+fn control_socket_serves_status_start_stop_and_rejects_bad_commands() {
+    let root = tempfile::tempdir().unwrap();
+    let socket = root.path().join("control.sock");
+    let sup = supervisor(
+        &[("worker", spec(&["/bin/sleep", "10"], &[], 0))],
+        root.path(),
+    );
+    let shared = Arc::new(Mutex::new(sup));
+    let server_path = socket.clone();
+    let server_sup = shared.clone();
+    thread::spawn(move || serve_control(server_path, server_sup).unwrap());
+    for _ in 0..200 {
+        if socket.exists() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(
+        fs::metadata(&socket).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    // The private staging directory is gone once the socket is published.
+    let leftovers: Vec<_> = fs::read_dir(root.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty());
+    assert!(
+        control(&socket, "status")
+            .unwrap()
+            .contains("worker Stopped")
+    );
+    assert_eq!(control(&socket, "start worker").unwrap(), "ok\n");
+    assert!(
+        control(&socket, "status")
+            .unwrap()
+            .contains("worker Running")
+    );
+    assert_eq!(control(&socket, "stop worker").unwrap(), "ok\n");
+    assert!(
+        control(&socket, "start")
+            .unwrap()
+            .starts_with("error: malformed command")
+    );
+    assert!(
+        control(&socket, "status extra")
+            .unwrap()
+            .starts_with("error: malformed command")
+    );
+    // Oversized, newline-free input is rejected without unbounded buffering.
+    let mut stream = UnixStream::connect(&socket).unwrap();
+    let _ = stream.write_all(&vec![b'a'; MAX_CONTROL_LINE + 1000]);
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert_eq!(response, "error: command too long\n");
+    // The server keeps serving after the rejected client.
+    assert!(control(&socket, "status").unwrap().contains("worker"));
+}
+
+#[test]
+fn control_socket_refuses_to_replace_a_non_socket() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("ctl.sock");
+    fs::write(&path, "data").unwrap();
+    let sup = Arc::new(Mutex::new(supervisor(&[], root.path())));
+    assert!(serve_control(&path, sup).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "data");
+}
+
+#[derive(Clone)]
+struct Recorder(Arc<Mutex<Vec<String>>>);
+struct Fake {
+    seen: Arc<Mutex<Vec<String>>>,
+    id: String,
+    exited: bool,
+}
+impl ManagedProcess for Fake {
+    fn pid(&self) -> Option<libc::pid_t> {
+        None
+    }
+    fn poll_exit(&mut self) -> io::Result<Option<ExitStatus>> {
+        Ok(self.exited.then(|| ExitStatus::from_raw(0)))
+    }
+    fn signal_group(&mut self, _: libc::c_int) -> io::Result<()> {
+        if !self.exited {
+            self.seen.lock().unwrap().push(self.id.clone());
+            self.exited = true;
+        }
+        Ok(())
+    }
+}
+impl ProcessSpawner for Recorder {
+    fn spawn(
+        &mut self,
+        id: &str,
+        _: &ServiceSpec,
+        _: &Path,
+    ) -> io::Result<Box<dyn ManagedProcess>> {
+        Ok(Box::new(Fake {
+            seen: self.0.clone(),
+            id: id.to_string(),
+            exited: false,
+        }))
+    }
+}
+
+#[test]
+fn shutdown_is_reverse_dependency_order() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let mut sup = Supervisor::from_manifest_with_spawner(
+        &manifest(&[
+            ("a", spec(&["x"], &[], 0)),
+            ("b", spec(&["x"], &["a"], 0)),
+            ("c", spec(&["x"], &["b"], 0)),
+        ]),
+        "/tmp",
+        Recorder(seen.clone()),
+    )
+    .unwrap()
+    .with_config(fast());
+    sup.start_all().into_result().unwrap();
+    sup.shutdown().unwrap();
+    assert_eq!(*seen.lock().unwrap(), vec!["c", "b", "a"]);
+}
+
+#[test]
+fn crashed_process_restarts_to_limit_then_gives_up() {
+    let root = tempfile::tempdir().unwrap();
+    let mut sup = supervisor(&[("crash", sh("sleep 0.05; exit 1", &[], 2))], root.path());
+    sup.start_all().into_result().unwrap();
+    tick_until(&mut sup, Duration::from_secs(3), |s| {
+        s.snapshot()["crash"].state == ServiceState::GaveUp
+    });
+    assert_eq!(sup.snapshot()["crash"].restart_count, 2);
+}
+
+#[test]
+fn failed_restart_is_retried_with_backoff_instead_of_stranded() {
+    let root = tempfile::tempdir().unwrap();
+    let counter = root.path().join("count");
+    // The first run survives startup and crashes; every restart then fails
+    // inside the startup observation window.
+    let script = format!(
+        "n=$(cat {c} 2>/dev/null || echo 0); echo $((n+1)) > {c}; \
+         if [ \"$n\" -ge 1 ]; then exit 1; fi; sleep 0.1; exit 1",
+        c = counter.display()
+    );
+    let mut sup = Supervisor::from_manifest(
+        &manifest(&[("flaky", sh(&script, &[], 3))]),
+        root.path().join("logs"),
+    )
+    .unwrap()
+    .with_config(SupervisorConfig {
+        restart_backoff_initial: Duration::from_millis(30),
+        restart_backoff_max: Duration::from_secs(1),
+        ..fast()
+    });
+    let started = Instant::now();
+    sup.start_all().into_result().unwrap();
+    tick_until(&mut sup, Duration::from_secs(5), |s| {
+        s.snapshot()["flaky"].state == ServiceState::GaveUp
+    });
+    let elapsed = started.elapsed();
+    let snap = &sup.snapshot()["flaky"];
+    assert_eq!(snap.restart_count, 3);
+    assert!(
+        snap.failure
+            .as_deref()
+            .unwrap()
+            .contains("exited during startup")
+    );
+    assert_eq!(fs::read_to_string(&counter).unwrap().trim(), "4");
+    // 100 ms first run, then 30 + 60 + 120 ms of backoff.
+    assert!(elapsed >= Duration::from_millis(300), "{elapsed:?}");
+}
+
+#[test]
+fn restart_budget_resets_after_stability_window() {
+    let root = tempfile::tempdir().unwrap();
+    let counter = root.path().join("count");
+    let script = format!(
+        "n=$(cat {c} 2>/dev/null || echo 0); echo $((n+1)) > {c}; \
+         if [ \"$n\" -eq 0 ]; then sleep 0.05; exit 1; fi; exec sleep 5",
+        c = counter.display()
+    );
+    let mut sup = Supervisor::from_manifest(
+        &manifest(&[("svc", sh(&script, &[], 1))]),
+        root.path().join("logs"),
+    )
+    .unwrap()
+    .with_config(SupervisorConfig {
+        stability_window: Duration::from_millis(150),
+        ..fast()
+    });
+    sup.start_all().into_result().unwrap();
+    tick_until(&mut sup, Duration::from_secs(3), |s| {
+        let snap = &s.snapshot()["svc"];
+        snap.state == ServiceState::Running && snap.restart_count == 1
+    });
+    thread::sleep(Duration::from_millis(200));
+    sup.tick();
+    assert_eq!(sup.snapshot()["svc"].restart_count, 0);
+    sup.shutdown().unwrap();
+}
+
+#[test]
+fn leader_crash_kills_its_process_group() {
+    let root = tempfile::tempdir().unwrap();
+    let pid_file = root.path().join("worker.pid");
+    let script = format!(
+        "sleep 30 & echo $! > {}; sleep 0.1; exit 1",
+        pid_file.display()
+    );
+    let mut sup = supervisor(&[("tree", sh(&script, &[], 0))], root.path());
+    sup.start_all().into_result().unwrap();
+    let worker: i32 = wait_for_file(&pid_file).trim().parse().unwrap();
+    tick_until(&mut sup, Duration::from_secs(3), |s| {
+        s.snapshot()["tree"].state == ServiceState::GaveUp
+    });
+    assert_not_running(worker);
+}
+
+#[test]
+fn stealing_a_managed_status_is_recorded_not_fatal() {
+    let root = tempfile::tempdir().unwrap();
+    let mut sup = supervisor(&[("svc", spec(&["/bin/sleep", "5"], &[], 0))], root.path());
+    sup.start_all().into_result().unwrap();
+    let pid = sup.snapshot()["svc"].pid.unwrap();
+    unsafe {
+        libc::kill(pid, libc::SIGKILL);
+        let mut status = 0;
+        assert_eq!(libc::waitpid(pid, &mut status, 0), pid);
+    }
+    sup.tick();
+    let snap = &sup.snapshot()["svc"];
+    assert_eq!(snap.state, ServiceState::GaveUp);
+    assert!(
+        snap.failure
+            .as_deref()
+            .unwrap()
+            .contains("status unavailable")
+    );
+    assert_eq!(snap.pid, None);
+    sup.tick();
+}
+
+#[test]
+fn logs_append_across_restarts() {
+    let root = tempfile::tempdir().unwrap();
+    let mut sup = supervisor(
+        &[("svc", sh("echo run; exec sleep 5", &[], 0))],
+        root.path(),
+    );
+    sup.start_all().into_result().unwrap();
+    sup.stop("svc").unwrap();
+    sup.start("svc").unwrap();
+    sup.stop("svc").unwrap();
+    let log = fs::read_to_string(root.path().join("logs/svc.log")).unwrap();
+    assert_eq!(log, "run\nrun\n");
+}
+
+#[test]
+fn children_get_default_signals_and_null_stdin() {
+    let root = tempfile::tempdir().unwrap();
+    let mut sup = supervisor(
+        &[(
+            "svc",
+            sh(
+                "grep -E '^Sig(Ign|Blk)' /proc/self/status; readlink /proc/self/fd/0; exec sleep 5",
+                &[],
+                0,
+            ),
+        )],
+        root.path(),
+    );
+    // PID 1 ignores SIGINT; a service must not inherit that disposition.
+    let previous = unsafe { libc::signal(libc::SIGINT, libc::SIG_IGN) };
+    let report = sup.start_all();
+    unsafe { libc::signal(libc::SIGINT, previous) };
+    report.into_result().unwrap();
+    let log = wait_for_file(&root.path().join("logs/svc.log"));
+    sup.shutdown().unwrap();
+    assert!(log.contains("SigIgn:\t0000000000000000"), "{log}");
+    assert!(log.contains("SigBlk:\t0000000000000000"), "{log}");
+    assert!(log.contains("/dev/null"), "{log}");
+}
+
+#[test]
+fn stop_escalates_to_sigkill_after_grace() {
+    let root = tempfile::tempdir().unwrap();
+    let mut sup = supervisor(
+        &[(
+            "stubborn",
+            sh("trap '' TERM; while :; do sleep 0.01; done", &[], 0),
+        )],
+        root.path(),
+    );
+    sup.start_all().into_result().unwrap();
+    let started = Instant::now();
+    sup.stop("stubborn").unwrap();
+    let elapsed = started.elapsed();
+    assert!(elapsed >= Duration::from_millis(300), "{elapsed:?}");
+    assert_eq!(sup.snapshot()["stubborn"].state, ServiceState::Stopped);
+}
+
+#[test]
+fn stop_kills_descendants_in_the_service_process_group() {
+    let root = tempfile::tempdir().unwrap();
+    let pid_file = root.path().join("worker.pid");
+    let command = format!("sleep 30 & echo $! > {}; wait", pid_file.display());
+    let mut sup = supervisor(&[("tree", sh(&command, &[], 0))], root.path());
+    sup.start_all().into_result().unwrap();
+    let pid: i32 = wait_for_file(&pid_file).trim().parse().unwrap();
+    sup.stop("tree").unwrap();
+    assert_not_running(pid);
+}
+
+/// Runs `all_children_reaper_body` in a dedicated process: `waitpid(-1)`
+/// would otherwise reap children belonging to concurrently running tests.
+#[test]
+fn single_reaper_dispatches_managed_exits_and_records_adopted_orphans() {
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::all_children_reaper_body",
+            "--ignored",
+            "--test-threads=1",
+        ])
+        .env("RUIX_SUPERVISOR_REAPER_CHILD", "1")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+#[ignore = "run in its own process by single_reaper_dispatches_managed_exits_and_records_adopted_orphans"]
+fn all_children_reaper_body() {
+    assert!(std::env::var_os("RUIX_SUPERVISOR_REAPER_CHILD").is_some());
+    // Become a subreaper so orphans are re-parented here, as with PID 1.
+    assert_eq!(
+        unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) },
+        0
+    );
+    let root = tempfile::tempdir().unwrap();
+    let mut sup = Supervisor::from_manifest(
+        &manifest(&[
+            ("quick", sh("sleep 0.1; exit 3", &[], 0)),
+            ("orphaner", sh("(sleep 0.2 &); exec sleep 5", &[], 0)),
+        ]),
+        root.path().join("logs"),
+    )
+    .unwrap()
+    .with_config(SupervisorConfig {
+        reap: ReapMode::AllChildren,
+        ..fast()
+    });
+    sup.start_all().into_result().unwrap();
+    let quick = sup.snapshot()["quick"].pid.unwrap();
+    let orphaner = sup.snapshot()["orphaner"].pid.unwrap();
+    let mut adopted = Vec::new();
+    let until = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < until {
+        adopted.extend(sup.tick().adopted);
+        if sup.snapshot()["quick"].state == ServiceState::GaveUp && !adopted.is_empty() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    let snap = sup.snapshot();
+    assert_eq!(snap["quick"].state, ServiceState::GaveUp);
+    // The real status reached the managed service: it was not stolen.
+    assert!(
+        snap["quick"]
+            .failure
+            .as_deref()
+            .unwrap()
+            .contains("exit status: 3"),
+        "{snap:?}"
+    );
+    assert!(!adopted.is_empty());
+    assert!(!adopted.contains(&quick) && !adopted.contains(&orphaner));
+    assert_eq!(snap["orphaner"].state, ServiceState::Running);
+    sup.shutdown().unwrap();
+    assert_eq!(sup.snapshot()["orphaner"].state, ServiceState::Stopped);
+}
+
+#[test]
+fn static_files_are_written_atomically_without_following_symlinks() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    write_static_file(root.path(), "/etc/ruix/hosts", b"one").unwrap();
+    write_static_file(root.path(), "/etc/ruix/hosts", b"two").unwrap();
+    let target = root.path().join("etc/ruix/hosts");
+    assert_eq!(fs::read_to_string(&target).unwrap(), "two");
+    assert_eq!(
+        fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
+    let names: Vec<_> = fs::read_dir(root.path().join("etc/ruix"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(names, vec![std::ffi::OsString::from("hosts")]);
+
+    // A symlinked directory component is refused.
+    symlink(outside.path(), root.path().join("link")).unwrap();
+    assert!(write_static_file(root.path(), "/link/file", b"x").is_err());
+    assert!(!outside.path().join("file").exists());
+
+    // A symlink at the final name is replaced, not followed.
+    let victim = outside.path().join("victim");
+    fs::write(&victim, "keep").unwrap();
+    symlink(&victim, root.path().join("etc/target")).unwrap();
+    write_static_file(root.path(), "/etc/target", b"new").unwrap();
+    assert_eq!(fs::read_to_string(&victim).unwrap(), "keep");
+    assert!(
+        fs::symlink_metadata(root.path().join("etc/target"))
+            .unwrap()
+            .is_file()
+    );
+
+    for bad in ["relative", "/", "/etc/../x"] {
+        assert!(write_static_file(root.path(), bad, b"x").is_err(), "{bad}");
+    }
+    let errors = apply_static_files(
+        root.path(),
+        &BTreeMap::from([
+            ("/link/a".to_string(), "x".to_string()),
+            ("/ok".to_string(), "y".to_string()),
+        ]),
+    );
+    assert_eq!(errors.len(), 1);
+    assert_eq!(fs::read_to_string(root.path().join("ok")).unwrap(), "y");
+}

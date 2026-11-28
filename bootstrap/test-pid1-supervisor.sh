@@ -7,7 +7,15 @@ fi
 command -v unshare >/dev/null || { echo "unshare is required" >&2; exit 77; }
 [[ -x target/debug/ruix-init ]] || { echo "build target/debug/ruix-init first" >&2; exit 2; }
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+pid=
+cleanup() {
+  if [[ -n "$pid" ]]; then
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
 export RUIX_PID1_TMP="$tmp"
 python3 - "$tmp/manifest.json" <<'PY'
 import json, sys
@@ -31,8 +39,6 @@ PY
 unshare -Urpf --mount-proc -- "$PWD/target/debug/ruix-init" "$tmp/manifest.json" \
   --socket "$tmp/ctl.sock" --logs "$tmp/logs" &
 pid=$!
-cleanup() { kill -TERM "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
-trap cleanup EXIT
 for _ in $(seq 1 100); do [[ -S "$tmp/ctl.sock" ]] && break; sleep 0.05; done
 [[ -S "$tmp/ctl.sock" ]] || { echo "PID 1 control socket did not appear" >&2; exit 1; }
 status() { target/debug/ruix ctl --socket "$tmp/ctl.sock" status; }
@@ -71,7 +77,11 @@ grep -q 'app Running ' <<<"$s"
 ns_init=$(cat "/proc/$pid/task/$pid/children")
 [[ -n "$ns_init" ]] || { echo "cannot identify namespace PID 1" >&2; exit 1; }
 kill -TERM "$ns_init"
-wait "$pid"
+# After shutdown, namespace PID 1 powers off with reboot(RB_POWER_OFF), which
+# terminates the PID namespace's init as if by SIGINT; unshare reports 130.
+status=0
+wait "$pid" || status=$?
 pid=
+[[ $status -eq 0 || $status -eq 130 ]] || { echo "ruix-init exited with status $status" >&2; exit 1; }
 [[ $(tail -n 2 "$tmp/order" | tr '\n' ' ') == "app-stop base-stop " ]]
 echo "PID 1 namespace supervisor demonstration passed"
