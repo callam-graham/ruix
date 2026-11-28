@@ -339,6 +339,24 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 7 — 2026-11-27 (review fixes, engine prerequisites, R2.1 stage0-posix):**
+  Fixed the code review's findings across the workspace on branch
+  `phase7-review-fixes`: PID 1 reaping and never-exit behaviour, rooted and
+  crash-safe GC (`ruix gc --dry-run`, `ruix root`), builder host-side
+  symlink containment and per-phase sandboxes, account-field injection,
+  per-generation image roots, and gate scripts without host-specific paths.
+  Landed the Phase 7 engine prerequisites: a pure Steel recipe language with
+  imports (`crates/evaluator/src/language.rs`), the frozen IR v5
+  ([`docs/ir-v5.md`](docs/ir-v5.md): plan `sources` and the orchestrator
+  `unpack` builtin), single-entry chain builds that fetch pinned sources, and
+  a recipe lint. Built stage0-posix 1.9.1 from its 229-byte hex0 seed and
+  618-byte kaem seed with `ruix build scheme/chains/stage0.scm`, plus a
+  functional check derivation; two fresh stores produce bit-identical
+  outputs. Gate record: `docs/phase7-bootstrap.md` and
+  `docs/phase7-records/r2-stage0-posix/`. This host has no Buildroot-era
+  store, so the Phase 3–6 recipes evaluate but were not rebuilt, and the
+  Phase 5 QEMU gate was not rerun after the image-layout changes.
+
 - **Phase 6 continuation — 2026-11-27 (pinned Python runtime supplied; Rust source build reached bootstrap compile):** Added the CPython 3.13.9 x86-64 GNU `install_only` archive from python-build-standalone release `20251014` to `bootstrap/seed-manifest.toml`: `https://github.com/astral-sh/python-build-standalone/releases/download/20251014/cpython-3.13.9+20251014-x86_64-unknown-linux-gnu-install_only.tar.gz`, SHA-256 `b4b0204658930337c85c321b49ed2585fe544097a72bc76dcf0b77e49fff8473`. The GitHub release asset listing publishes this digest; its adjacent `.sha256` URL returns 404, so `/tmp/python-runtime.sha256` was created from the published release digest and `sha256sum -c` verified the downloaded archive (`OK`). The archive was imported as `python-runtime` into `/home/hermes/ruix-bootstrap/source-store`; its unpacked tree is 389 MiB and includes `python/bin/python3` and the standard library. `scheme/packages/rust.scm` unpacks it and links the interpreter as `tools/python3`, with BusyBox awk available alongside it. A Rust-specific GNU runtime bundle includes the pinned host `libutil.so.1` required by this Python build; bundle SHA-256 is `e36b71ffa8f818aaf1169a867b70904c43a2b3f94f816a55f4a3c8e359d6b36e`. The compile phase uses `PYTHONHASHSEED=0`; the phase sandbox now has bubblewrap's minimal `/dev` so Python's multiprocessing can access `/dev/urandom`. `x.py` is invoked from the declared immutable source input and uses `--build-dir /tmp/build/rust`, avoiding a writable duplicate of the 4.2 GiB unpacked source tree.
 
   The monitored background rerun, `RUIX_BOOTSTRAP_DIR=/home/hermes/ruix-bootstrap CARGO_BUILD_JOBS=1 bash bootstrap/prepare-rust-rebuild.sh`, passed component installation and Python startup, then started Rust bootstrap Cargo. It stopped in about 3 seconds of bootstrap compile with `error: linker 'cc' not found` while compiling `proc-macro2`; the log reports `Build completed unsuccessfully in 0:00:03`. This was not a full Rust stage1 compile. No store object containing `bin/rustc` or `bin/cargo` was published, so no Rust/Cargo source rebuild gate is claimed. Free space stayed at 2.6 GiB, above the 2 GiB stop threshold. The next prerequisite is a declared host C compiler/linker (and confirmation that x.py forwards the requested one-job setting to Cargo) before another build attempt.
@@ -505,7 +523,8 @@ this record after each gate with the demonstration commands/results and remainin
 limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 
 - **Current state:** Phases 0–5 are complete; Phase 6 (self-hosting toolchains)
-  is in progress. Phase 4
+  remains open, and Phase 7 (source bootstrap) is in progress at R2 (stage0-posix
+  built; GNU Mes next). Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,

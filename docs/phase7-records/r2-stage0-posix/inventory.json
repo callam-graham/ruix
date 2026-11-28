@@ -1,0 +1,28 @@
+{
+  "counts": {
+    "fetched": 1,
+    "host-system": 0,
+    "local-file": 0,
+    "unrecorded": 0,
+    "unregistered": 0
+  },
+  "format": "ruix-seed-inventory-v1",
+  "seeds": [
+    {
+      "content": "source",
+      "fetched_source": true,
+      "host_provided": false,
+      "name": "stage0-posix-1.9.1.tar.gz",
+      "origins": [
+        {
+          "content": "source",
+          "kind": "fetched",
+          "location": "https://github.com/oriansj/stage0-posix/releases/download/Release_1.9.1/stage0-posix-1.9.1.tar.gz"
+        }
+      ],
+      "path": "/ruix/store/duwyw2jgpyb4ts7tv7zmr2o7mvp5ch47oxlkmi25wrjbglni76lq-stage0-posix-1.9.1.tar.gz",
+      "provenance": "fetched",
+      "sha256": "f4fdda675de90ab034fd3467ef43cddff61b3d372f8e0e5c2d25d145f224226f"
+    }
+  ]
+}

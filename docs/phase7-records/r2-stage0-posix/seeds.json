@@ -1,0 +1,48 @@
+{
+  "closure_derivations": 3,
+  "counts": {
+    "fetched": 1,
+    "host-system": 0,
+    "local-file": 0,
+    "unrecorded": 0,
+    "unregistered": 0
+  },
+  "derivations": [
+    "stage0-posix-check",
+    "stage0-posix"
+  ],
+  "external_inputs": [],
+  "format": "ruix-seeds-v1",
+  "roots": [
+    {
+      "id": "048fff7485cfa55e378c8f6639db34d6bdfd2c4ffba6ce688b856952219396cf",
+      "name": "stage0-posix-check",
+      "output": "out"
+    },
+    {
+      "id": "1c0c87b7255e56ae00af0844369df5133f336c363ff430860844e32c28e81f5b",
+      "name": "stage0-posix",
+      "output": "out"
+    }
+  ],
+  "seeds": [
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "stage0-posix-1.9.1.tar.gz",
+      "origins": [
+        {
+          "content": "source",
+          "kind": "fetched",
+          "location": "https://github.com/oriansj/stage0-posix/releases/download/Release_1.9.1/stage0-posix-1.9.1.tar.gz"
+        }
+      ],
+      "path": "/ruix/store/duwyw2jgpyb4ts7tv7zmr2o7mvp5ch47oxlkmi25wrjbglni76lq-stage0-posix-1.9.1.tar.gz",
+      "provenance": "fetched",
+      "sha256": "f4fdda675de90ab034fd3467ef43cddff61b3d372f8e0e5c2d25d145f224226f",
+      "used_by": [
+        "stage0-posix-source"
+      ]
+    }
+  ]
+}

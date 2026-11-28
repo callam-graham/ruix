@@ -32,14 +32,28 @@ reports a module's transitive seed closure with recorded provenance, and
 `ruix seeds --inventory [--json]` lists every registered seed; the store
 records seed origins (`fetch-source` URL or `import-seed` host path) in
 `seed_origins`. Record before/after `ruix seeds --json` documents for each
-Phase 7 reduction gate. Phase 5 image choice:
+Phase 7 reduction gate. Build plans are frozen at [IR v5](docs/ir-v5.md):
+recipes are pure Steel libraries (`scheme/lib/`) and entry modules
+(`scheme/chains/`) with `(import "...")`, plan `sources` that `ruix build`
+fetches itself, and the orchestrator `unpack` builtin. `ruix check-recipes`
+rejects literal store paths and raw derivation IDs outside the legacy
+`scheme/packages/`. R2 has started from stage0-posix:
+`ruix build scheme/chains/stage0.scm`, checked by
+`bootstrap/test-source-chain.sh` (two-store reproducibility plus a
+fetched-source-only seed closure; needs network). `ruix gc` refuses a store
+with no generation or `ruix root` roots unless `--allow-no-roots`, and
+supports `--dry-run`. Phase 5 image choice:
 Syslinux with SeaBIOS (legacy BIOS), using an MBR, FAT boot partition, and ext4
 root. Image assembly installs Syslinux with mtools and `/usr/lib/SYSLINUX/mbr.bin`;
 it uses `mke2fs -d` and does not mount loop devices. `bootstrap/test-qemu-boot.sh`
 builds and boots two generations in one image, tests host SSH, selects gen1
 with `ruix image select`, and checks mutable-data survival; run it with a fresh
 `RUIX_QEMU_IMAGE` path and sufficient temporary space. QEMU uses TCG when
-`/dev/kvm` is absent. `ruix-init` applies selected-manifest static files at boot;
+`/dev/kvm` is absent. Each image generation has its own root view under
+`/ruix/generations/<id>` (accounts, `/etc` files, profile); the initramfs
+installs the selected view and `ruix-init` applies its static files at boot.
+The gate script takes its store, kernel, BusyBox and shim from `RUIX_*`
+variables and has not been rerun since this layout change;
 mutable `/var/data` remains shared across generation rollbacks. Follow the phase
 gates and update the plan's progress record and this file as scope or commands
 change.

@@ -9,37 +9,73 @@ is measured.
 
 ## Status
 
-The current slice is **P7-1, measurement and inventory**. It is code, docs and
-tests only. No bootstrap builds were run and no seeds were replaced.
-
 | Slice | Content | State |
 |---|---|---|
-| P7-1 | `ruix seeds` closure report, `--json`, `--inventory`, recorded seed origins | Implemented (this slice) |
-| — | Remaining engine prerequisites (below) | Open |
-| R1–R6 | Trust-reduction ladder | Not started |
+| P7-1 | `ruix seeds` closure report, `--json`, `--inventory`, recorded seed origins | Done |
+| P7-2 | Engine prerequisites: pure Steel language with imports, IR v5 freeze, single-entry chain builds, recipe lint | Done ([IR v5](ir-v5.md)) |
+| R2.1 | stage0-posix 1.9.1 from its hex0 seed, plus a functional check derivation | Done (gate record below) |
+| R2.2+ | GNU Mes, TinyCC, musl, GCC on top of stage0 | Next |
+| R1, R3–R6 | Remaining ladder steps | Not started |
 
-Phase 6 is also unfinished: Rust/Cargo, binutils and GCC stage 2, and the
-support tools are still open. The review recommends finishing Phase 6 using
-musl only (review §3 and §4).
+This host no longer has the Buildroot-era Phase 6 store, so the R2 chain is
+being built from the stage0 seed upward instead of replacing seeds inside the
+Phase 6 closure. The Phase 3–6 recipes in `scheme/packages/` still evaluate
+but can't be rebuilt here; R2 supersedes their Buildroot SDK seed. Phase 6
+remains open (Rust/Cargo, binutils and GCC stage 2, the support tools).
 
 ## Engine work needed before the ladder
 
 From review §4 ("Engine work needed first"):
 
-- [ ] Steel imports and pure functions, using a curated pure prelude instead of
-  the constructor allowlist.
-- [ ] Packages referenced by name. Recipes must not contain raw derivation IDs or
-  `/ruix/store/...` literals (see `rust.scm`'s `derivation-input` IDs).
-- [ ] A single entry point that builds a whole chain, replacing the ordered
-  `bootstrap/prepare-*.sh` scripts.
-- [ ] Freeze IR v5, because every IR change rebuilds the whole chain.
+- [x] Steel imports and pure functions, using a curated pure prelude instead of
+  the constructor allowlist (P7-2, `crates/evaluator/src/language.rs`).
+- [x] Packages referenced by name. `ruix check-recipes` rejects raw derivation
+  IDs and `/ruix/store/...` literals in `scheme/lib/` and `scheme/chains/`.
+  The legacy `scheme/packages/` recipes are reported as warnings (26 findings);
+  they are retired by R1/R2 rather than rewritten, because they can't be
+  rebuilt without the old store.
+- [x] A single entry point that builds a whole chain: `ruix build
+  scheme/chains/<chain>.scm` fetches declared sources itself and builds every
+  stage. New chains need no `prepare-*.sh` script.
+- [x] Freeze IR v5 ([`docs/ir-v5.md`](ir-v5.md)).
 - [x] `ruix seeds <module.scm>` prints the transitive seed closure (P7-1).
 - [x] A machine-readable trust inventory of every registered seed, including
-  the `ruix-*-build` helpers (P7-1: `ruix seeds --inventory --json`).
+  the `ruix-*-build` helpers (P7-1: `ruix seeds --inventory --json`). Seed
+  origins now record a declared `source`/`binary` content kind.
   - Still open: host image tools (`mke2fs`, `mtools`, `syslinux`, `debugfs`)
     are invoked directly by `ruix image` and are not store seeds, so the
     inventory cannot see them yet. They remain in the R6 scope.
-- [ ] Every functional check committed as a script or a test derivation.
+- [x] Functional checks committed as test derivations: `stage0-posix-check`
+  compiles and runs a C program with the built toolchain, and
+  `bootstrap/test-source-chain.sh` rebuilds a chain in two fresh stores.
+
+## R2.1 gate record: stage0-posix (2026-11-27)
+
+- **Source:** `stage0-posix-1.9.1.tar.gz`, SHA-256
+  `f4fdda675de90ab034fd3467ef43cddff61b3d372f8e0e5c2d25d145f224226f`, from the
+  upstream GitHub release. Its detached signature verified as a good signature
+  from Andrius Štikonas (key `EDC380C0F1D53EF8D1A647F10C0331D5228A3B62`,
+  fetched from keyserver.ubuntu.com into a throwaway keyring; the key is not
+  otherwise certified).
+- **Trusted executable bytes:** `hex0-seed` (229 bytes) and
+  `kaem-optional-seed` (618 bytes) inside that archive. Nothing from the host
+  is mounted in the sandbox: no shell, libc, loader or tools.
+- **Built:** hex2, kaem, catm, M1, M2-Planet, M2-Mesoplanet, blood-elf,
+  get_machine and the mescc-tools-extra utilities (mkdir, untar, ungz, unbz2,
+  unxz, sha256sum, match, cp, chmod, rm, replace, wrap).
+- **Checks:** upstream's `sha256sum -c amd64.answers` runs inside the build
+  under `kaem --strict`. The `stage0-posix-check` derivation compiles a C
+  program with the new M2-Mesoplanet, runs it, and verifies the transcript
+  with the new sha256sum; a wrong expected hash fails the build.
+- **Reproducibility:** `bootstrap/test-source-chain.sh scheme/chains/stage0.scm`
+  builds the chain in two fresh stores; all three outputs are bit-identical
+  (`stage0-posix-out` `5552d10a…`). Build time is about 20 s.
+- **Records:** [`phase7-records/r2-stage0-posix/`](phase7-records/r2-stage0-posix/)
+  holds `seeds.json` (closure: one `fetched` source archive, no external
+  inputs, nothing host-provided), `inventory.json` and `outputs.txt`. There is
+  no "before" document, because this chain starts a new closure; the seeds it
+  will replace (the Buildroot SDK, BusyBox and the musl loader) are reported
+  in the R2 completion record once a GCC built from this chain exists.
 
 ## Trust-reduction ladder
 
