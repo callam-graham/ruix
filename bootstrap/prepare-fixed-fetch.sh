@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "$0")/.."
 if [[ $# != 2 ]]; then
   printf 'usage: %s URL SHA256\n' "$0" >&2
   exit 2
@@ -12,8 +13,11 @@ CARGO_BUILD_JOBS=1 CARGO_TARGET_DIR="$cache_dir/fetch-target" RUSTFLAGS='-C targ
 CARGO_BUILD_JOBS=1 cargo build -p ruix-cli --bin ruix
 fetcher="$cache_dir/fetch-target/x86_64-unknown-linux-gnu/release/ruix-fetch"
 fetcher_hash=28afc09e454bcb9028bc7a6c4d3a3401149664640756845dcab09ce6157ed526
-resolver="$cache_dir/resolv.conf"
-cp -L /etc/resolv.conf "$resolver"
+# The resolver configuration is a fetch input and part of the derivation
+# identity, so it is pinned in the repository instead of copied from the host.
+# RUIX_FETCH_RESOLV_CONF overrides it for networks that block public DNS; an
+# override changes the fetch derivation ID.
+resolver=${RUIX_FETCH_RESOLV_CONF:-bootstrap/fetch/resolv.conf}
 resolver_hash=$(sha256sum "$resolver" | cut -d ' ' -f 1)
 target/debug/ruix import-seed "$fetcher" "$fetcher_hash" fetcher --store "$store_dir"
 target/debug/ruix import-seed "$resolver" "$resolver_hash" resolver --store "$store_dir"

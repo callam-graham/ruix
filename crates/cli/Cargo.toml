@@ -9,6 +9,7 @@ name = "ruix"
 path = "src/main.rs"
 
 [dependencies]
+ruix-builder = { path = "../builder" }
 ruix-common = { path = "../common" }
 ruix-evaluator = { path = "../evaluator" }
 ruix-store = { path = "../store" }

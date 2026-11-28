@@ -1,0 +1,1131 @@
+//! Bootable disk image assembly (`ruix image`) and next-boot selection
+//! (`ruix image select`).
+//!
+//! # Layout
+//!
+//! The image has an MBR with a FAT boot partition (Syslinux, kernel,
+//! initramfs) and an ext4 root labelled `RUIXROOT`. The root holds:
+//!
+//! - `/ruix/store/...`: the union of every selected generation's closure;
+//! - `/ruix/generations/<id>/`: one complete root view per generation:
+//!   `etc/` (passwd, group, shadow, `ruix/system.json` and the generation's
+//!   static files under `/etc`), `managed-files` (the `/etc` paths above) and
+//!   `profile`, a symlink to the generation's profile store path;
+//! - `/ruix/current`: a symlink to `generations/<id>` for the booted
+//!   generation; `/bin`, `/lib` and `/libexec` link through
+//!   `/ruix/current/profile/`, so each generation runs its own userland;
+//! - `/etc`: a real, mutable directory. At every boot the initramfs removes the
+//!   `/etc` files the previously booted generation managed (listed in
+//!   `/etc/ruix/managed-files`), copies the selected generation's `etc/` over
+//!   `/etc`, points `/ruix/current` at it and starts `ruix-init` with
+//!   `/etc/ruix/system.json`. Files no generation manages (SSH host keys,
+//!   mutable configuration) survive rollbacks. `ruix-init` then applies the
+//!   manifest's static files outside `/etc` itself.
+//!
+//! The selected generation comes from `ruix_generation=<id>` on the kernel
+//! command line, which `ruix image select` changes through Syslinux's
+//! `DEFAULT`. A missing generation falls back to `/ruix/current`.
+//!
+//! Every inode in the root filesystem is owned by uid 0/gid 0, except account
+//! home directories, which belong to their account (`/`, `/var/empty` and
+//! system directories stay root-owned).
+//!
+//! The generation's profile is its only package, or, when it lists several,
+//! the package named by its `provenance.profile` entry.
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    ffi::OsString,
+    fs,
+    io::{Seek, SeekFrom, Write},
+    os::unix::fs::PermissionsExt,
+    path::{Component, Path, PathBuf},
+    process::Command,
+};
+
+/// Megabytes of the FAT boot partition.
+const BOOT_MIB: u64 = 64;
+/// First sector of the boot partition (1 MiB alignment).
+const BOOT_START: u32 = 2048;
+const ROOT_LABEL: &str = "RUIXROOT";
+
+/// Host tools `ruix image` runs. They are outside the store (Phase 7 R6).
+#[derive(Debug, Clone)]
+pub struct ImageTools {
+    pub mke2fs: PathBuf,
+    pub debugfs: PathBuf,
+    pub mformat: PathBuf,
+    pub mcopy: PathBuf,
+    pub syslinux: PathBuf,
+    pub mbr: PathBuf,
+}
+
+const MBR_LOCATIONS: [&str; 4] = [
+    "/usr/lib/SYSLINUX/mbr.bin",
+    "/usr/lib/syslinux/bios/mbr.bin",
+    "/usr/share/syslinux/mbr.bin",
+    "/usr/lib/syslinux/mbr/mbr.bin",
+];
+
+/// Find an executable on `PATH` or in the usual sbin directories.
+pub fn find_tool(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .chain(["/usr/sbin", "/sbin", "/usr/bin", "/bin"].map(PathBuf::from))
+        .map(|dir| dir.join(name))
+        .find(|candidate| {
+            fs::metadata(candidate)
+                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+}
+
+impl ImageTools {
+    /// Locate every tool, or report all missing ones. `RUIX_SYSLINUX_MBR`
+    /// overrides the `mbr.bin` search.
+    pub fn discover() -> Result<Self, String> {
+        let mut missing = Vec::new();
+        let mut tool = |name: &str| {
+            find_tool(name).unwrap_or_else(|| {
+                missing.push(name.to_string());
+                PathBuf::new()
+            })
+        };
+        let tools = ImageTools {
+            mke2fs: tool("mke2fs"),
+            debugfs: tool("debugfs"),
+            mformat: tool("mformat"),
+            mcopy: tool("mcopy"),
+            syslinux: tool("syslinux"),
+            mbr: PathBuf::new(),
+        };
+        let mbr = std::env::var_os("RUIX_SYSLINUX_MBR")
+            .map(PathBuf::from)
+            .into_iter()
+            .chain(MBR_LOCATIONS.iter().map(PathBuf::from))
+            .find(|p| p.is_file());
+        if mbr.is_none() {
+            missing.push(format!(
+                "Syslinux mbr.bin (set RUIX_SYSLINUX_MBR or install it at one of {})",
+                MBR_LOCATIONS.join(", ")
+            ));
+        }
+        if !missing.is_empty() {
+            return Err(format!(
+                "ruix image needs these host tools: {}",
+                missing.join("; ")
+            ));
+        }
+        Ok(ImageTools {
+            mbr: mbr.unwrap_or_default(),
+            ..tools
+        })
+    }
+}
+
+/// Validate the root partition size and return its sector count.
+pub fn root_sectors(size_mib: u64) -> Result<u32, String> {
+    let boot_sectors = (BOOT_MIB * 2048) as u32;
+    let root_start = BOOT_START + boot_sectors;
+    let max_mib = u64::from(u32::MAX - root_start) / 2048;
+    if size_mib == 0 || size_mib > max_mib {
+        return Err(format!(
+            "--size-mib must be between 1 and {max_mib} (MBR partitions are limited to 2 TiB)"
+        ));
+    }
+    Ok((size_mib * 2048) as u32)
+}
+
+fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
+    fs::create_dir_all(dst).map_err(|e| format!("create {}: {e}", dst.display()))?;
+    for entry in fs::read_dir(src).map_err(|e| format!("read {}: {e}", src.display()))? {
+        let entry = entry.map_err(|e| format!("read entry in {}: {e}", src.display()))?;
+        let target = dst.join(entry.file_name());
+        let ty = entry
+            .file_type()
+            .map_err(|e| format!("inspect {}: {e}", entry.path().display()))?;
+        if ty.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else if ty.is_file() {
+            fs::copy(entry.path(), &target).map_err(|e| {
+                format!(
+                    "copy {} to {}: {e}",
+                    entry.path().display(),
+                    target.display()
+                )
+            })?;
+        } else if ty.is_symlink() {
+            let link = fs::read_link(entry.path())
+                .map_err(|e| format!("read link {}: {e}", entry.path().display()))?;
+            if target.symlink_metadata().is_ok() {
+                fs::remove_file(&target)
+                    .map_err(|e| format!("replace {} for relink: {e}", target.display()))?;
+            }
+            std::os::unix::fs::symlink(link, &target)
+                .map_err(|e| format!("link {}: {e}", target.display()))?;
+        }
+    }
+    Ok(())
+}
+
+fn write_file(path: &Path, data: &[u8], mode: u32) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    }
+    fs::write(path, data).map_err(|e| format!("write {}: {e}", path.display()))?;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+        .map_err(|e| format!("chmod {}: {e}", path.display()))
+}
+
+/// Resolve `path` (absolute, as seen inside the image) to a file under
+/// `root`, following symlinks only inside `root`.
+pub fn resolve_in_root(root: &Path, path: &str) -> Result<PathBuf, String> {
+    let mut queue: VecDeque<OsString> = Path::new(path)
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(n) => Some(n.to_os_string()),
+            Component::ParentDir => Some("..".into()),
+            _ => None,
+        })
+        .collect();
+    let mut resolved = PathBuf::new();
+    let mut hops = 0;
+    while let Some(part) = queue.pop_front() {
+        if part == ".." {
+            resolved.pop();
+            continue;
+        }
+        let candidate = resolved.join(&part);
+        let full = root.join(&candidate);
+        let meta = fs::symlink_metadata(&full)
+            .map_err(|e| format!("resolve {path} in image: {}: {e}", candidate.display()))?;
+        if meta.file_type().is_symlink() {
+            hops += 1;
+            if hops > 40 {
+                return Err(format!("resolve {path} in image: too many symlinks"));
+            }
+            let target =
+                fs::read_link(&full).map_err(|e| format!("read link {}: {e}", full.display()))?;
+            if target.is_absolute() {
+                resolved = PathBuf::new();
+            }
+            let mut next: VecDeque<OsString> = target
+                .components()
+                .filter_map(|c| match c {
+                    Component::Normal(n) => Some(n.to_os_string()),
+                    Component::ParentDir => Some("..".into()),
+                    _ => None,
+                })
+                .collect();
+            next.extend(queue);
+            queue = next;
+        } else {
+            resolved = candidate;
+        }
+    }
+    Ok(root.join(resolved))
+}
+
+/// The initramfs `/init` script. It finds the root by its ext4 label,
+/// mounts it read-only, checks it, remounts it read-write, installs the
+/// selected generation's `/etc` and switches root to `ruix-init`.
+pub fn initramfs_script() -> String {
+    format!(
+        r#"#!/bin/busybox sh
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev || true
+/bin/busybox mdev -s || true
+/bin/busybox ip link set lo up 2>/dev/null || true
+generation=$(sed -n 's/.*ruix_generation=\([^ ]*\).*/\1/p' /proc/cmdline)
+root_device=
+while [ -z "$root_device" ]; do
+  for disk in /dev/sd* /dev/vd* /dev/hd*; do
+    [ -b "$disk" ] || continue
+    # The ext4 volume label is 16 bytes at offset 1144 (superblock + 120).
+    disk_label=$(dd if="$disk" bs=1 skip=1144 count=16 2>/dev/null | tr -d '\000')
+    [ "$disk_label" = "{ROOT_LABEL}" ] || continue
+    mount -t ext4 -o ro "$disk" /newroot 2>/dev/null || continue
+    if [ -d /newroot/ruix/generations ] && [ -x /newroot/sbin/ruix-init ]; then
+      root_device=$disk
+      break
+    fi
+    umount /newroot
+  done
+  [ -n "$root_device" ] || sleep 1
+done
+echo "initramfs: root $root_device (LABEL={ROOT_LABEL})" >/dev/console
+mount -o remount,rw /newroot
+generations=/newroot/ruix/generations
+case "$generation" in
+  ''|*/*|.*) generation= ;;
+esac
+if [ -z "$generation" ] || [ ! -d "$generations/$generation" ]; then
+  fallback=$(readlink /newroot/ruix/current)
+  echo "initramfs: generation '$generation' not found; using ${{fallback##*/}}" >/dev/console
+  generation=${{fallback##*/}}
+fi
+selected=$generations/$generation
+if [ -f /newroot/etc/ruix/managed-files ]; then
+  while IFS= read -r path; do
+    case "$path" in
+      /etc/*) rm -f "/newroot$path" ;;
+    esac
+  done < /newroot/etc/ruix/managed-files
+fi
+mkdir -p /newroot/etc
+cp -a "$selected/etc/." /newroot/etc/
+cp "$selected/managed-files" /newroot/etc/ruix/managed-files
+ln -sfn "generations/$generation" /newroot/ruix/current
+sync
+echo "initramfs: manifest discovered for generation $generation" >/dev/console
+mount -t proc proc /newroot/proc || true
+mount -t sysfs sysfs /newroot/sys || true
+mount -t devtmpfs devtmpfs /newroot/dev || true
+ip link set eth0 up || true
+ip addr add 10.0.2.15/24 dev eth0 || true
+ip route add default via 10.0.2.2 || true
+exec switch_root /newroot /sbin/ruix-init /etc/ruix/system.json
+"#
+    )
+}
+
+struct SelectedGeneration {
+    id: String,
+    manifest_bytes: Vec<u8>,
+    manifest: ruix_common::SystemManifest,
+    profile: Option<String>,
+}
+
+/// The profile store path of a generation: its only package, or the
+/// package named by `provenance.profile` when there are several.
+fn choose_profile(
+    id: &str,
+    manifest: &ruix_common::SystemManifest,
+    references: &[String],
+) -> Result<Option<String>, String> {
+    if references.len() != manifest.packages.len() {
+        return Err(format!(
+            "generation {id}: references.json does not match its packages"
+        ));
+    }
+    // references.json lists resolved paths in package-identifier order.
+    let resolved: BTreeMap<&String, &String> = manifest.packages.iter().zip(references).collect();
+    let chosen = match resolved.len() {
+        0 => return Ok(None),
+        1 => resolved.values().next().copied(),
+        _ => {
+            let name = manifest.provenance.get("profile").ok_or_else(|| {
+                format!(
+                    "generation {id} has {} packages; set provenance.profile to the profile package",
+                    resolved.len()
+                )
+            })?;
+            Some(*resolved.get(name).ok_or_else(|| {
+                format!("generation {id}: provenance.profile {name} is not one of its packages")
+            })?)
+        }
+    };
+    Ok(chosen.map(|p| {
+        if p.starts_with("/ruix/store/") {
+            p.clone()
+        } else {
+            format!("/ruix/store/{p}")
+        }
+    }))
+}
+
+fn is_system_dir(path: &str) -> bool {
+    matches!(
+        path,
+        "/" | "/var/empty"
+            | "/bin"
+            | "/boot"
+            | "/dev"
+            | "/etc"
+            | "/lib"
+            | "/libexec"
+            | "/proc"
+            | "/run"
+            | "/sbin"
+            | "/sys"
+            | "/tmp"
+            | "/usr"
+            | "/var"
+    ) || path == "/ruix"
+        || path.starts_with("/ruix/")
+}
+
+/// Inputs to [`assemble_image`].
+pub struct ImageRequest<'a> {
+    pub generation_ids: &'a [String],
+    pub kernel: &'a Path,
+    pub busybox: &'a Path,
+    pub init: &'a Path,
+    /// Logical store path of a registered `setgroups` shim seed.
+    pub ssh_shim: Option<&'a str>,
+    pub output: &'a Path,
+    pub size_mib: u64,
+}
+
+pub fn assemble_image(
+    store: &ruix_store::Store,
+    tools: &ImageTools,
+    request: &ImageRequest,
+) -> Result<(), String> {
+    let root_sectors = root_sectors(request.size_mib)?;
+    if request.generation_ids.is_empty() {
+        return Err("at least one generation is required".into());
+    }
+    if request.output.symlink_metadata().is_ok() {
+        return Err(format!(
+            "refusing to overwrite {}",
+            request.output.display()
+        ));
+    }
+    let retained = store
+        .generations()
+        .map_err(|e| format!("list generations: {e}"))?;
+    let mut selected = Vec::new();
+    let mut closure_refs = BTreeSet::new();
+    for id in request.generation_ids {
+        let generation = retained
+            .iter()
+            .find(|g| g.id == *id || g.path == *id)
+            .ok_or_else(|| format!("generation not retained: {id}"))?;
+        if selected
+            .iter()
+            .any(|s: &SelectedGeneration| s.id == generation.id)
+        {
+            return Err(format!("generation listed twice: {id}"));
+        }
+        let backing = store
+            .backing_path(&generation.path)
+            .map_err(|e| format!("generation {id}: {e}"))?;
+        let manifest_bytes = fs::read(backing.join("manifest.json"))
+            .map_err(|e| format!("read manifest of generation {id}: {e}"))?;
+        let manifest: ruix_common::SystemManifest = serde_json::from_slice(&manifest_bytes)
+            .map_err(|e| format!("decode manifest of generation {id}: {e}"))?;
+        manifest
+            .validate()
+            .map_err(|e| format!("invalid manifest of generation {id}: {e}"))?;
+        let references: Vec<String> = serde_json::from_slice(
+            &fs::read(backing.join("references.json"))
+                .map_err(|e| format!("read references of generation {id}: {e}"))?,
+        )
+        .map_err(|e| format!("decode references of generation {id}: {e}"))?;
+        let profile = choose_profile(&generation.id, &manifest, &references)?;
+        closure_refs.extend(references);
+        selected.push(SelectedGeneration {
+            id: generation.id.clone(),
+            manifest_bytes,
+            manifest,
+            profile,
+        });
+    }
+    let closure_refs: Vec<String> = closure_refs.into_iter().collect();
+    let closure = store
+        .closure(&closure_refs)
+        .map_err(|e| format!("compute image closure: {e}"))?;
+
+    let scratch = tempfile::tempdir().map_err(|e| format!("create scratch directory: {e}"))?;
+    let root = scratch.path().join("root");
+    fs::create_dir_all(&root).map_err(|e| format!("create image root: {e}"))?;
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("chmod image root: {e}"))?;
+    for logical in &closure {
+        let object = store
+            .backing_path(logical)
+            .map_err(|e| format!("store object {logical}: {e}"))?;
+        let target = root
+            .join("ruix/store")
+            .join(logical.trim_start_matches("/ruix/store/"));
+        if object.is_dir() {
+            copy_tree(&object, &target)?;
+        } else {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("create {}: {e}", parent.display()))?;
+            }
+            fs::copy(&object, &target).map_err(|e| {
+                format!(
+                    "copy store object {} to {}: {e}",
+                    object.display(),
+                    target.display()
+                )
+            })?;
+        }
+    }
+    for dir in [
+        "etc/ruix",
+        "dev",
+        "proc",
+        "sys",
+        "run",
+        "tmp",
+        "var/empty",
+        "ruix/generations",
+        "sbin",
+        "boot",
+    ] {
+        fs::create_dir_all(root.join(dir)).map_err(|e| format!("create /{dir}: {e}"))?;
+    }
+    fs::set_permissions(root.join("tmp"), fs::Permissions::from_mode(0o1777))
+        .map_err(|e| format!("chmod /tmp: {e}"))?;
+
+    // One complete root view per generation.
+    let mut profile_dirs = BTreeSet::new();
+    let mut homes = BTreeMap::<String, (u32, u32)>::new();
+    for generation in &selected {
+        let view = root.join("ruix/generations").join(&generation.id);
+        let etc = view.join("etc");
+        let db = generation.manifest.account_databases();
+        let mut managed = vec![
+            "/etc/passwd".to_string(),
+            "/etc/group".into(),
+            "/etc/shadow".into(),
+            "/etc/ruix/system.json".into(),
+        ];
+        write_file(&etc.join("passwd"), db.passwd.as_bytes(), 0o644)?;
+        write_file(&etc.join("group"), db.group.as_bytes(), 0o644)?;
+        write_file(&etc.join("shadow"), db.shadow.as_bytes(), 0o600)?;
+        write_file(
+            &etc.join("ruix/system.json"),
+            &generation.manifest_bytes,
+            0o644,
+        )?;
+        for (path, content) in &generation.manifest.static_files {
+            if let Some(rel) = path.strip_prefix("/etc/") {
+                write_file(&etc.join(rel), content.as_bytes(), 0o644)?;
+                managed.push(path.clone());
+            }
+        }
+        managed.sort();
+        let list: String = managed.iter().map(|p| format!("{p}\n")).collect();
+        write_file(&view.join("managed-files"), list.as_bytes(), 0o644)?;
+        if let Some(profile) = &generation.profile {
+            std::os::unix::fs::symlink(profile, view.join("profile"))
+                .map_err(|e| format!("link profile of generation {}: {e}", generation.id))?;
+            let backing = store
+                .backing_path(profile)
+                .map_err(|e| format!("profile {profile}: {e}"))?;
+            for dir in ["bin", "lib", "libexec"] {
+                if backing.join(dir).is_dir() {
+                    profile_dirs.insert(dir);
+                }
+            }
+        }
+        for account in generation.manifest.accounts.values() {
+            homes
+                .entry(account.home.clone())
+                .or_insert((account.uid, account.gid));
+        }
+    }
+    // The first generation is the default; install its view as the
+    // initial /etc, exactly as the initramfs does at boot.
+    let default = &selected[0];
+    let default_view = root.join("ruix/generations").join(&default.id);
+    copy_tree(&default_view.join("etc"), &root.join("etc"))?;
+    fs::copy(
+        default_view.join("managed-files"),
+        root.join("etc/ruix/managed-files"),
+    )
+    .map_err(|e| format!("install managed-files: {e}"))?;
+    std::os::unix::fs::symlink(
+        format!("generations/{}", default.id),
+        root.join("ruix/current"),
+    )
+    .map_err(|e| format!("link /ruix/current: {e}"))?;
+    // sbin is excluded: the image keeps a real /sbin holding PID 1.
+    for dir in profile_dirs {
+        std::os::unix::fs::symlink(format!("/ruix/current/profile/{dir}"), root.join(dir))
+            .map_err(|e| format!("link /{dir}: {e}"))?;
+    }
+    // Account homes. System directories stay root-owned.
+    let mut owned_homes = Vec::new();
+    for (home, (uid, gid)) in &homes {
+        let dir = root.join(home.trim_start_matches('/'));
+        if !dir.exists() {
+            fs::create_dir_all(&dir).map_err(|e| format!("create home {home}: {e}"))?;
+            let mode = if *uid == 0 { 0o700 } else { 0o755 };
+            fs::set_permissions(&dir, fs::Permissions::from_mode(mode))
+                .map_err(|e| format!("chmod home {home}: {e}"))?;
+        }
+        if !is_system_dir(home) && (*uid, *gid) != (0, 0) {
+            owned_homes.push((home.clone(), *uid, *gid));
+        }
+    }
+
+    if let Some(shim) = request.ssh_shim {
+        let record = store
+            .seed_records()
+            .map_err(|e| format!("look up SSH shim seed: {e}"))?
+            .into_iter()
+            .find(|r| r.path == shim)
+            .ok_or_else(|| {
+                format!(
+                    "--ssh-shim must be a registered seed store path (ruix import-seed): {shim}"
+                )
+            })?;
+        let backing = store
+            .backing_path(&record.path)
+            .map_err(|e| format!("SSH shim {shim}: {e}"))?;
+        let data =
+            fs::read(&backing).map_err(|e| format!("read SSH shim {}: {e}", backing.display()))?;
+        if ruix_common::sha256(&data) != record.sha256 {
+            return Err(format!(
+                "SSH shim {shim} does not match its registered hash"
+            ));
+        }
+        write_file(&root.join("ruix/local/lib/setgroups-shim.so"), &data, 0o755)?;
+        let manifest = serde_json::json!({
+            "setgroups-shim": {
+                "path": record.path,
+                "sha256": record.sha256,
+                "installed": "/ruix/local/lib/setgroups-shim.so",
+                "note": "demo-only trust exception: no-op setgroups() for unprivileged sshd tests",
+            }
+        });
+        write_file(
+            &root.join("ruix/local/manifest.json"),
+            serde_json::to_string_pretty(&manifest)
+                .map_err(|e| format!("encode local manifest: {e}"))?
+                .as_bytes(),
+            0o644,
+        )?;
+    }
+
+    fs::copy(request.kernel, root.join("boot/vmlinuz"))
+        .map_err(|e| format!("copy kernel {}: {e}", request.kernel.display()))?;
+    let mut conf = format!("DEFAULT {}\nPROMPT 0\nTIMEOUT 10\n", default.id);
+    for generation in &selected {
+        conf.push_str(&format!(
+            "LABEL {id}\n  LINUX /vmlinuz\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL={ROOT_LABEL} rw ruix_generation={id}\n",
+            id = generation.id
+        ));
+    }
+
+    let initrd = scratch.path().join("initrd");
+    for dir in ["bin", "dev", "proc", "sys", "newroot"] {
+        fs::create_dir_all(initrd.join(dir))
+            .map_err(|e| format!("create initramfs /{dir}: {e}"))?;
+    }
+    fs::copy(request.busybox, initrd.join("bin/busybox"))
+        .map_err(|e| format!("copy initramfs BusyBox {}: {e}", request.busybox.display()))?;
+    // A dynamically linked BusyBox needs its own ELF interpreter, at the
+    // exact path it names, before the root filesystem is mounted.
+    let requirements = ruix_builder::elf_requirements(request.busybox)
+        .map_err(|e| format!("inspect BusyBox {}: {e}", request.busybox.display()))?
+        .ok_or_else(|| format!("BusyBox {} is not an ELF file", request.busybox.display()))?;
+    if let Some(interpreter) = &requirements.interpreter {
+        let source = resolve_in_root(&root, interpreter)
+            .map_err(|e| format!("BusyBox interpreter {interpreter} is not in the image: {e}"))?;
+        let target = initrd.join(interpreter.trim_start_matches('/'));
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("create initramfs {}: {e}", parent.display()))?;
+        }
+        fs::copy(&source, &target)
+            .map_err(|e| format!("copy initramfs loader {}: {e}", source.display()))?;
+    }
+    write_file(&initrd.join("init"), initramfs_script().as_bytes(), 0o755)?;
+    fs::copy(request.init, root.join("sbin/ruix-init"))
+        .map_err(|e| format!("copy PID 1 {}: {e}", request.init.display()))?;
+    fs::set_permissions(
+        root.join("sbin/ruix-init"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .map_err(|e| format!("chmod PID 1: {e}"))?;
+    let initrd_path = scratch.path().join("initramfs.cpio.gz");
+    let cpio = Command::new("sh")
+        .arg("-c")
+        .arg("find . -print0 | LC_ALL=C sort -z | cpio --null -o -H newc -R 0:0 --quiet | gzip -9n > \"$1\"")
+        .arg("sh")
+        .arg(&initrd_path)
+        .current_dir(&initrd)
+        .status()
+        .map_err(|e| format!("run cpio: {e}"))?;
+    if !cpio.success() {
+        return Err("cpio initramfs creation failed".into());
+    }
+    fs::copy(&initrd_path, root.join("boot/initramfs.cpio.gz"))
+        .map_err(|e| format!("copy initramfs into root: {e}"))?;
+
+    let root_image = scratch.path().join("root.ext4");
+    let status = Command::new(&tools.mke2fs)
+        .args([
+            "-q",
+            "-t",
+            "ext4",
+            "-F",
+            "-L",
+            ROOT_LABEL,
+            "-E",
+            "root_owner=0:0",
+            "-d",
+        ])
+        .arg(&root)
+        .arg(&root_image)
+        .arg(format!("{}M", request.size_mib))
+        .status()
+        .map_err(|e| format!("run {}: {e}", tools.mke2fs.display()))?;
+    if !status.success() {
+        return Err("mke2fs failed".into());
+    }
+    normalize_ownership(tools, &root, &root_image, &owned_homes)?;
+
+    let boot_image = scratch.path().join("boot.fat");
+    fs::File::create(&boot_image)
+        .and_then(|file| file.set_len(BOOT_MIB * 1024 * 1024))
+        .map_err(|e| format!("create boot partition image: {e}"))?;
+    run_tool(
+        Command::new(&tools.mformat)
+            .arg("-i")
+            .arg(&boot_image)
+            .args(["-F", "-v", "RUIXBOOT", "::"]),
+        "mformat",
+    )?;
+    let config = scratch.path().join("syslinux.cfg");
+    fs::write(&config, conf).map_err(|e| format!("write syslinux.cfg: {e}"))?;
+    for (source, target) in [
+        (request.kernel, "::/vmlinuz"),
+        (initrd_path.as_path(), "::/initramfs.cpio.gz"),
+        (config.as_path(), "::/syslinux.cfg"),
+    ] {
+        run_tool(
+            Command::new(&tools.mcopy)
+                .arg("-i")
+                .arg(&boot_image)
+                .arg(source)
+                .arg(target),
+            "mcopy",
+        )?;
+    }
+    run_tool(
+        Command::new(&tools.syslinux)
+            .arg("--install")
+            .arg(&boot_image),
+        "Syslinux installation",
+    )?;
+    let mbr = fs::read(&tools.mbr).map_err(|e| format!("read {}: {e}", tools.mbr.display()))?;
+    if mbr.len() < 440 {
+        return Err(format!("{} is too small for an MBR", tools.mbr.display()));
+    }
+
+    let mut disk = fs::OpenOptions::new()
+        .create_new(true)
+        .read(true)
+        .write(true)
+        .open(request.output)
+        .map_err(|e| format!("create {}: {e}", request.output.display()))?;
+    let written = write_disk(
+        &mut disk,
+        &mbr[..440],
+        &boot_image,
+        &root_image,
+        root_sectors,
+    )
+    .and_then(|_| {
+        disk.sync_all()
+            .map_err(|e| format!("sync {}: {e}", request.output.display()))
+    });
+    if let Err(e) = written {
+        drop(disk);
+        let _ = fs::remove_file(request.output);
+        return Err(e);
+    }
+    Ok(())
+}
+
+fn run_tool(command: &mut Command, what: &str) -> Result<(), String> {
+    let status = command.status().map_err(|e| format!("run {what}: {e}"))?;
+    if !status.success() {
+        return Err(format!("{what} failed ({status})"));
+    }
+    Ok(())
+}
+
+/// Set every inode to uid 0/gid 0, then hand account homes to their owners.
+fn normalize_ownership(
+    tools: &ImageTools,
+    root: &Path,
+    image: &Path,
+    homes: &[(String, u32, u32)],
+) -> Result<(), String> {
+    fn quote(path: &str) -> Result<String, String> {
+        if path.contains('"') || path.chars().any(char::is_control) {
+            return Err(format!("cannot set ownership of {path:?} with debugfs"));
+        }
+        Ok(format!("\"{path}\""))
+    }
+    let mut script = String::new();
+    let mut pending = vec![PathBuf::from("/")];
+    while let Some(path) = pending.pop() {
+        let text = path
+            .to_str()
+            .ok_or_else(|| format!("non-UTF-8 path in image: {}", path.display()))?;
+        let quoted = quote(text)?;
+        script.push_str(&format!("sif {quoted} uid 0\nsif {quoted} gid 0\n"));
+        let full = root.join(path.strip_prefix("/").unwrap_or(&path));
+        let meta =
+            fs::symlink_metadata(&full).map_err(|e| format!("inspect {}: {e}", full.display()))?;
+        if meta.is_dir() {
+            let mut children: Vec<_> = fs::read_dir(&full)
+                .map_err(|e| format!("read {}: {e}", full.display()))?
+                .map(|e| e.map(|e| e.file_name()))
+                .collect::<Result<_, _>>()
+                .map_err(|e| format!("read {}: {e}", full.display()))?;
+            children.sort();
+            pending.extend(children.into_iter().map(|c| path.join(c)));
+        }
+    }
+    for (home, uid, gid) in homes {
+        let quoted = quote(home)?;
+        script.push_str(&format!("sif {quoted} uid {uid}\nsif {quoted} gid {gid}\n"));
+    }
+    let script_path = image.with_extension("debugfs");
+    fs::write(&script_path, script).map_err(|e| format!("write debugfs script: {e}"))?;
+    let output = Command::new(&tools.debugfs)
+        .arg("-w")
+        .arg("-f")
+        .arg(&script_path)
+        .arg(image)
+        .output()
+        .map_err(|e| format!("run {}: {e}", tools.debugfs.display()))?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    // debugfs reports per-command failures on stderr but still exits 0.
+    let failures: Vec<_> = stderr
+        .lines()
+        .filter(|l| !l.starts_with("debugfs ") && !l.trim().is_empty())
+        .collect();
+    if !output.status.success() || !failures.is_empty() {
+        return Err(format!(
+            "debugfs ownership normalization failed: {}",
+            failures.join("; ")
+        ));
+    }
+    Ok(())
+}
+
+fn write_disk(
+    disk: &mut fs::File,
+    mbr_code: &[u8],
+    boot_image: &Path,
+    root_image: &Path,
+    root_sectors: u32,
+) -> Result<(), String> {
+    let io = |e: std::io::Error| format!("write disk image: {e}");
+    let boot_sectors = (BOOT_MIB * 2048) as u32;
+    let root_start = BOOT_START + boot_sectors;
+    let total_bytes = (u64::from(root_start) + u64::from(root_sectors)) * 512;
+    disk.set_len(total_bytes).map_err(io)?;
+    disk.seek(SeekFrom::Start(0)).map_err(io)?;
+    disk.write_all(mbr_code).map_err(io)?;
+    let entry = |active: u8, kind: u8, start: u32, count: u32| {
+        let mut entry = [0u8; 16];
+        entry[0] = active;
+        entry[1..4].copy_from_slice(&[0xfe, 0xff, 0xff]);
+        entry[4] = kind;
+        entry[5..8].copy_from_slice(&[0xfe, 0xff, 0xff]);
+        entry[8..12].copy_from_slice(&start.to_le_bytes());
+        entry[12..16].copy_from_slice(&count.to_le_bytes());
+        entry
+    };
+    for (offset, bytes) in [
+        (446, entry(0x80, 0x0c, BOOT_START, boot_sectors)),
+        (462, entry(0, 0x83, root_start, root_sectors)),
+    ] {
+        disk.seek(SeekFrom::Start(offset)).map_err(io)?;
+        disk.write_all(&bytes).map_err(io)?;
+    }
+    disk.seek(SeekFrom::Start(510)).map_err(io)?;
+    disk.write_all(&[0x55, 0xaa]).map_err(io)?;
+    for (image, offset) in [
+        (boot_image, u64::from(BOOT_START) * 512),
+        (root_image, u64::from(root_start) * 512),
+    ] {
+        disk.seek(SeekFrom::Start(offset)).map_err(io)?;
+        let mut input =
+            fs::File::open(image).map_err(|e| format!("open {}: {e}", image.display()))?;
+        std::io::copy(&mut input, disk).map_err(io)?;
+    }
+    Ok(())
+}
+
+/// Make `label` the next-boot generation by rewriting Syslinux's DEFAULT.
+pub fn select(image: &Path, label: &str, mcopy: &Path) -> Result<(), String> {
+    if label.is_empty()
+        || !label
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("invalid Syslinux generation label".into());
+    }
+    let tmp = tempfile::tempdir().map_err(|e| format!("image select: {e}"))?;
+    let cfg = tmp.path().join("syslinux.cfg");
+    // Syslinux lives in the FAT partition at the 1 MiB disk offset.
+    let fat_partition = format!("{}@@{}", image.display(), u64::from(BOOT_START) * 512);
+    run_tool(
+        Command::new(mcopy)
+            .arg("-i")
+            .arg(&fat_partition)
+            .arg("::syslinux.cfg")
+            .arg(&cfg),
+        "read syslinux.cfg from image (mcopy)",
+    )?;
+    let contents = fs::read_to_string(&cfg).map_err(|e| format!("read syslinux.cfg: {e}"))?;
+    let updated = select_in_config(&contents, label)?;
+    fs::write(&cfg, updated).map_err(|e| format!("write syslinux.cfg: {e}"))?;
+    run_tool(
+        Command::new(mcopy)
+            .args(["-o", "-i"])
+            .arg(&fat_partition)
+            .arg(&cfg)
+            .arg("::syslinux.cfg"),
+        "update syslinux.cfg in image (mcopy)",
+    )
+}
+
+/// Rewrite the `DEFAULT` line of a Syslinux configuration.
+pub fn select_in_config(contents: &str, label: &str) -> Result<String, String> {
+    if !contents
+        .lines()
+        .any(|line| line == format!("LABEL {label}"))
+    {
+        return Err(format!("generation label not present: {label}"));
+    }
+    Ok(contents
+        .lines()
+        .map(|line| {
+            if line.starts_with("DEFAULT ") {
+                format!("DEFAULT {label}")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ruix_common::{AccountSpec, SystemManifest};
+
+    #[test]
+    fn size_is_validated_against_mbr_limits() {
+        assert!(root_sectors(0).is_err());
+        assert_eq!(root_sectors(1).unwrap(), 2048);
+        assert!(root_sectors(2 * 1024 * 1024).is_err());
+        let max = (u64::from(u32::MAX) - 2048 - 131072) / 2048;
+        assert!(root_sectors(max).is_ok());
+        assert!(root_sectors(max + 1).is_err());
+    }
+
+    #[test]
+    fn initramfs_selects_the_root_by_label_and_mounts_read_only_first() {
+        let script = initramfs_script();
+        assert!(script.contains("skip=1144 count=16"));
+        assert!(script.contains("[ \"$disk_label\" = \"RUIXROOT\" ]"));
+        let ro = script.find("mount -t ext4 -o ro").unwrap();
+        let rw = script.find("mount -o remount,rw /newroot").unwrap();
+        assert!(ro < rw);
+        assert!(!script.contains("-o rw \"$disk\""));
+        assert!(script.contains("not found; using"));
+        assert!(script.contains("cp -a \"$selected/etc/.\" /newroot/etc/"));
+        assert!(script.contains("exec switch_root /newroot /sbin/ruix-init /etc/ruix/system.json"));
+    }
+
+    #[test]
+    fn select_rewrites_default_and_rejects_unknown_labels() {
+        let cfg = "DEFAULT a\nPROMPT 0\nLABEL a\n  LINUX /vmlinuz\nLABEL b\n  LINUX /vmlinuz\n";
+        let out = select_in_config(cfg, "b").unwrap();
+        assert!(out.starts_with("DEFAULT b\n"));
+        assert!(select_in_config(cfg, "c").is_err());
+    }
+
+    #[test]
+    fn resolve_in_root_stays_inside_the_image() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir_all(root.join("ruix/store/m/lib")).unwrap();
+        fs::write(root.join("ruix/store/m/lib/libc.so"), b"x").unwrap();
+        std::os::unix::fs::symlink("libc.so", root.join("ruix/store/m/lib/ld-musl.so.1")).unwrap();
+        std::os::unix::fs::symlink("/ruix/store/m/lib", root.join("lib")).unwrap();
+        assert_eq!(
+            resolve_in_root(root, "/lib/ld-musl.so.1").unwrap(),
+            root.join("ruix/store/m/lib/libc.so")
+        );
+        std::os::unix::fs::symlink("/etc/passwd-not-here", root.join("escape")).unwrap();
+        assert!(resolve_in_root(root, "/escape").is_err());
+    }
+
+    fn static_elf_header() -> Vec<u8> {
+        let mut h = vec![0x7f, b'E', b'L', b'F', 2, 1, 1, 0];
+        h.resize(16, 0);
+        h.extend(2u16.to_le_bytes()); // ET_EXEC
+        h.extend(0x3eu16.to_le_bytes()); // x86-64
+        h.extend(1u32.to_le_bytes());
+        h.extend([0u8; 24]); // entry, phoff, shoff
+        h.extend(0u32.to_le_bytes());
+        h.extend(64u16.to_le_bytes());
+        h.extend(56u16.to_le_bytes());
+        h.extend(0u16.to_le_bytes());
+        h.extend(64u16.to_le_bytes());
+        h.extend([0u8; 4]);
+        h
+    }
+
+    #[test]
+    fn static_elf_fixture_has_no_interpreter() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("elf");
+        fs::write(&path, static_elf_header()).unwrap();
+        let req = ruix_builder::elf_requirements(&path).unwrap().unwrap();
+        assert_eq!(req.interpreter, None);
+    }
+
+    fn manifest(packages: &[&str], profile: Option<&str>) -> SystemManifest {
+        SystemManifest {
+            ir_version: 1,
+            name: "t".into(),
+            packages: packages.iter().map(|p| p.to_string()).collect(),
+            accounts: BTreeMap::new(),
+            static_files: BTreeMap::new(),
+            activation: vec![],
+            services: BTreeMap::new(),
+            provenance: profile
+                .map(|p| BTreeMap::from([("profile".to_string(), p.to_string())]))
+                .unwrap_or_default(),
+        }
+    }
+
+    #[test]
+    fn profile_choice_is_explicit_for_several_packages() {
+        let refs = vec!["/ruix/store/a-x".to_string(), "/ruix/store/b-y".to_string()];
+        assert!(choose_profile("g", &manifest(&["a", "b"], None), &refs).is_err());
+        assert_eq!(
+            choose_profile("g", &manifest(&["a", "b"], Some("b")), &refs).unwrap(),
+            Some("/ruix/store/b-y".into())
+        );
+        assert!(choose_profile("g", &manifest(&["a", "b"], Some("c")), &refs).is_err());
+        assert_eq!(
+            choose_profile("g", &manifest(&["a"], None), &refs[..1]).unwrap(),
+            Some("/ruix/store/a-x".into())
+        );
+        assert_eq!(
+            choose_profile("g", &manifest(&[], None), &[]).unwrap(),
+            None
+        );
+    }
+
+    /// Full assembly with two generations that differ in profile and
+    /// accounts. Needs mke2fs, debugfs, mtools, syslinux and mbr.bin.
+    #[test]
+    fn image_assembly_keeps_a_complete_root_view_per_generation() {
+        let tools = match ImageTools::discover() {
+            Ok(tools) => tools,
+            Err(missing) => {
+                eprintln!("skipping image assembly test: {missing}");
+                return;
+            }
+        };
+        let Some(mdir) = find_tool("mdir") else {
+            eprintln!("skipping image assembly test: mdir is missing");
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = ruix_store::Store::open(tmp.path().join("store")).unwrap();
+        let mut import = |name: &str, data: &[u8]| {
+            let file = tmp.path().join(name);
+            fs::write(&file, data).unwrap();
+            store
+                .import_seed(&file, &ruix_common::sha256(data), name)
+                .unwrap()
+        };
+        let profile_a = import("profile-a", b"profile-a");
+        let profile_b = import("profile-b", b"profile-b");
+        let generation = |store: &mut ruix_store::Store, profile: &str, user: &str, uid: u32| {
+            let mut m = manifest(&[profile.trim_start_matches("/ruix/store/")], None);
+            m.name = format!("gen-{user}");
+            m.accounts.insert(
+                user.into(),
+                AccountSpec {
+                    uid,
+                    gid: uid,
+                    home: format!("/home/{user}"),
+                    shell: "/bin/sh".into(),
+                },
+            );
+            m.static_files
+                .insert("/etc/ruix/revision".into(), format!("{user}\n"));
+            let key = profile.trim_start_matches("/ruix/store/").to_string();
+            store
+                .create_generation_with_roots(&m, &BTreeMap::from([(key, profile.to_string())]))
+                .unwrap()
+        };
+        let first = generation(&mut store, &profile_a, "alice", 1000);
+        let second = generation(&mut store, &profile_b, "bob", 1001);
+        let kernel = tmp.path().join("kernel");
+        fs::write(&kernel, b"kernel-fixture").unwrap();
+        let init = tmp.path().join("ruix-init");
+        fs::write(&init, b"init-fixture").unwrap();
+        // A minimal static ELF header (no PT_INTERP) stands in for BusyBox.
+        let busybox = tmp.path().join("busybox");
+        fs::write(&busybox, static_elf_header()).unwrap();
+        let image = tmp.path().join("disk.img");
+        let ids = [second.id.clone(), first.id.clone()];
+        let request = ImageRequest {
+            generation_ids: &ids,
+            kernel: &kernel,
+            busybox: &busybox,
+            init: &init,
+            ssh_shim: None,
+            output: &image,
+            size_mib: 64,
+        };
+        assemble_image(&store, &tools, &request).unwrap();
+        // A second run refuses to overwrite the finished image.
+        assert!(
+            assemble_image(&store, &tools, &request)
+                .unwrap_err()
+                .contains("refusing to overwrite")
+        );
+        let root_part = tmp.path().join("root.ext4");
+        let mut disk = fs::File::open(&image).unwrap();
+        disk.seek(SeekFrom::Start(65 * 1024 * 1024)).unwrap();
+        let mut partition = fs::File::create(&root_part).unwrap();
+        std::io::copy(&mut disk, &mut partition).unwrap();
+        let debugfs = |cmd: &str| {
+            let out = Command::new(&tools.debugfs)
+                .args(["-R", cmd])
+                .arg(&root_part)
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        };
+        for (id, user, profile) in [
+            (&first.id, "alice", &profile_a),
+            (&second.id, "bob", &profile_b),
+        ] {
+            let passwd = debugfs(&format!("cat /ruix/generations/{id}/etc/passwd"));
+            assert!(passwd.contains(&format!("{user}:x:")), "{passwd}");
+            // A slow symlink's data block holds its target.
+            let link = debugfs(&format!("cat /ruix/generations/{id}/profile"));
+            assert!(link.contains(profile.as_str()), "{link}");
+        }
+        assert_eq!(debugfs("cat /etc/ruix/revision"), "bob\n");
+        assert!(debugfs("stat /home/bob").contains("User:  1001"));
+        assert!(debugfs("stat /etc/passwd").contains("User:     0"));
+        let fat = format!("{}@@1048576", image.display());
+        let listing = Command::new(mdir)
+            .args(["-a", "-i", &fat, "::"])
+            .output()
+            .unwrap();
+        assert!(String::from_utf8_lossy(&listing.stdout).contains("ldlinux  sys"));
+        let mbr = fs::read(&image).unwrap();
+        assert_eq!(&mbr[510..512], &[0x55, 0xaa]);
+        assert_eq!(mbr[450], 0x0c);
+        assert_eq!(mbr[466], 0x83);
+    }
+}

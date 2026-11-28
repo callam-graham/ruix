@@ -1,12 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source_store=/home/hermes/ruix-bootstrap/source-store
-profile_id=n276jtuxghjukk2gqaivi7xvldvq3czzu2wkpgzfxlckevi35ncq-core-profile-out
-kernel=/home/hermes/ruix-bootstrap/source-store/store/cxy4hqoi6r2gm2moa6suav7wam64hot353e7mxbbwrkvl7itu73q-linux-kernel-out
-busybox=/home/hermes/ruix-bootstrap/source-store/store/5fzcq7z6pyrkpp2wgsdhcbztxejducdqsfubhaquh6mwbpuvhg3a-busybox-package-out
-image=${RUIX_QEMU_IMAGE:-/tmp/ruix-phase5-rollback-run2.img}
-shim=${RUIX_SETGROUPS_SHIM:-/home/hermes/ruix-bootstrap/demo-tools/setgroups-shim.so}
+# Phase 5 gate: two generations in one image, host SSH, rollback with
+# `ruix image select`, and mutable-data survival. Inputs come from a bootstrap
+# store built by the prepare-*.sh scripts:
+#   RUIX_SOURCE_STORE    store directory holding the profile, kernel and BusyBox
+#   RUIX_PROFILE         profile output (store basename or /ruix/store/... path),
+#                        e.g. the core-profile output of prepare-full-core-profile.sh
+#   RUIX_KERNEL          kernel image file (linux-kernel output)
+#   RUIX_BUSYBOX         BusyBox binary for the initramfs (busybox-package output)
+#   RUIX_SETGROUPS_SHIM  demo-only setgroups shim (bootstrap/build-setgroups-shim.sh)
+#   RUIX_QEMU_IMAGE      output image path; must not exist
+need() { [[ -n ${!1:-} ]] || { echo "set $1 (see the header of $0)" >&2; exit 2; }; }
+for var in RUIX_SOURCE_STORE RUIX_PROFILE RUIX_KERNEL RUIX_BUSYBOX RUIX_SETGROUPS_SHIM RUIX_QEMU_IMAGE; do
+  need "$var"
+done
+source_store=$(realpath "$RUIX_SOURCE_STORE")
+profile_id=${RUIX_PROFILE#/ruix/store/}
+kernel=$(realpath "$RUIX_KERNEL")
+busybox=$(realpath "$RUIX_BUSYBOX")
+shim=$(realpath "$RUIX_SETGROUPS_SHIM")
+image=$RUIX_QEMU_IMAGE
+[[ -d "$source_store/store/$profile_id" ]] || { echo "profile not in store: $profile_id" >&2; exit 2; }
+[[ ! -e "$image" ]] || { echo "refusing to overwrite $image" >&2; exit 2; }
+for tool in qemu-system-x86_64 debugfs mcopy mformat syslinux python3 ssh ssh-keygen; do
+  command -v "$tool" >/dev/null || { echo "missing host tool: $tool" >&2; exit 77; }
+done
 work=$(mktemp -d)
 active_qemu_pid=
 cleanup() {
@@ -44,7 +63,11 @@ profile=sys.argv[3]
 pub=open(sys.argv[4]).read()
 name=sys.argv[5]
 marker="RUIX_GENERATION_"+name.upper()
-manifest={"ir_version":1,"name":"phase5-"+name,"packages":[profile],"accounts":{"root":{"uid":0,"gid":0,"home":"/root","shell":"/bin/sh"},"sshd":{"uid":74,"gid":74,"home":"/var/empty","shell":"/bin/sh"}},"static_files":{"/etc/ruix/revision":name+"\n","/etc/ruix/ssh/authorized_keys":pub,"/etc/ruix/ssh/sshd_config":"Port 22\nListenAddress 0.0.0.0\nHostKey /etc/ruix/ssh/ssh_host_ed25519_key\nPidFile /run/sshd.pid\nAuthorizedKeysFile /etc/ruix/ssh/authorized_keys\nPermitRootLogin yes\nPasswordAuthentication no\nPubkeyAuthentication yes\nStrictModes no\nUsePAM no\nSshdSessionPath /libexec/sshd-session\n"},"activation":[],"services":{"shell":{"command":["/ruix/store/"+profile+"/bin/sh","-c","/bin/busybox mkdir -p /run/ruix /var/data; echo "+marker+" > /dev/console; echo "+marker+" > /run/ruix/generation-marker; exec /ruix/store/"+profile+"/bin/busybox sleep 600"],"environment":{},"requires":[],"user":"root","group":"root","restart_limit":0},"sshd":{"command":["/ruix/store/"+profile+"/bin/sh","-c","D=/etc/ruix/ssh; /ruix/store/"+profile+"/bin/busybox mkdir -p $D /run /var/empty; { /ruix/store/"+profile+"/bin/busybox ip link show eth0; /ruix/store/"+profile+"/bin/busybox ip addr show eth0; /ruix/store/"+profile+"/bin/busybox chown 0:0 /var/empty /var/empty; /bin/busybox chmod 755 /var/empty; if [ ! -e $D/ssh_host_ed25519_key ]; then /ruix/store/"+profile+"/bin/ssh-keygen -q -t ed25519 -N '' -f $D/ssh_host_ed25519_key && echo KEYGEN-OK || echo KEYGEN-FAILED; fi; LD_PRELOAD=/lib/setgroups-shim.so /ruix/store/"+profile+"/sbin/sshd -t -f $D/sshd_config && echo CONFIG-OK || echo CONFIG-FAILED; LD_PRELOAD=/lib/setgroups-shim.so /ruix/store/"+profile+"/sbin/sshd -D -e -f $D/sshd_config & echo SSHD-PID $!; } > $D/debug.log 2>&1; /ruix/store/"+profile+"/bin/busybox sleep 600"],"environment":{},"requires":[],"user":"root","group":"root","restart_limit":0}},"provenance":{"demo":"QEMU SSH via user networking; generated host key; generation marker "+marker}}
+accounts={"root":{"uid":0,"gid":0,"home":"/root","shell":"/bin/sh"},"sshd":{"uid":74,"gid":74,"home":"/var/empty","shell":"/bin/sh"}}
+if name=="second":
+    # Generations differ in accounts, so rollback must switch /etc/passwd.
+    accounts["operator"]={"uid":1000,"gid":1000,"home":"/home/operator","shell":"/bin/sh"}
+manifest={"ir_version":1,"name":"phase5-"+name,"packages":[profile],"accounts":accounts,"static_files":{"/etc/ruix/revision":name+"\n","/etc/ruix/ssh/authorized_keys":pub,"/etc/ruix/ssh/sshd_config":"Port 22\nListenAddress 0.0.0.0\nHostKey /etc/ruix/ssh/ssh_host_ed25519_key\nPidFile /run/sshd.pid\nAuthorizedKeysFile /etc/ruix/ssh/authorized_keys\nPermitRootLogin yes\nPasswordAuthentication no\nPubkeyAuthentication yes\nUsePAM no\nSshdSessionPath /libexec/sshd-session\n"},"activation":[],"services":{"shell":{"command":["/ruix/store/"+profile+"/bin/sh","-c","/bin/busybox mkdir -p /run/ruix /var/data; echo "+marker+" > /dev/console; echo "+marker+" > /run/ruix/generation-marker; exec /ruix/store/"+profile+"/bin/busybox sleep 600"],"environment":{},"requires":[],"user":"root","group":"root","restart_limit":0},"sshd":{"command":["/ruix/store/"+profile+"/bin/sh","-c","D=/etc/ruix/ssh; /ruix/store/"+profile+"/bin/busybox mkdir -p $D /run /var/empty; { /ruix/store/"+profile+"/bin/busybox ip link show eth0; /ruix/store/"+profile+"/bin/busybox ip addr show eth0; /ruix/store/"+profile+"/bin/busybox chown 0:0 /var/empty /var/empty; /bin/busybox chmod 755 /var/empty; if [ ! -e $D/ssh_host_ed25519_key ]; then /ruix/store/"+profile+"/bin/ssh-keygen -q -t ed25519 -N '' -f $D/ssh_host_ed25519_key && echo KEYGEN-OK || echo KEYGEN-FAILED; fi; LD_PRELOAD=/ruix/local/lib/setgroups-shim.so /ruix/store/"+profile+"/sbin/sshd -t -f $D/sshd_config && echo CONFIG-OK || echo CONFIG-FAILED; LD_PRELOAD=/ruix/local/lib/setgroups-shim.so /ruix/store/"+profile+"/sbin/sshd -D -e -f $D/sshd_config & echo SSHD-PID $!; } > $D/debug.log 2>&1; /ruix/store/"+profile+"/bin/busybox sleep 600"],"environment":{},"requires":[],"user":"root","group":"root","restart_limit":0}},"provenance":{"demo":"QEMU SSH via user networking; generated host key; generation marker "+marker}}
 json.dump(manifest,open(sys.argv[1],'w'))
 json.dump({profile:"/ruix/store/"+profile},open(sys.argv[2],'w'))
 PY
@@ -53,9 +76,9 @@ make_manifest first
 make_manifest second
 gen1=$(target/debug/ruix system import "$work/manifest-first.json" --roots "$work/roots-first.json" --store "$store" | tail -n1)
 gen2=$(target/debug/ruix system import "$work/manifest-second.json" --roots "$work/roots-second.json" --store "$store" | tail -n1)
-test -r "$shim" || { echo "missing VM setgroups shim: $shim" >&2; exit 1; }
-cp "$shim" "$work/setgroups-shim.so"
-target/debug/ruix image "$gen2" "$gen1" --store "$store" --kernel "$kernel" --busybox "$busybox" --init "${RUIX_QEMU_INIT:-target/x86_64-unknown-linux-musl/release/ruix-init}" --ssh-shim "$shim" --output "$image" --size-mib 1024
+shim_hash=$(sha256sum "$shim" | cut -d ' ' -f 1)
+shim_seed=$(target/debug/ruix import-seed "$shim" "$shim_hash" setgroups-shim --store "$store" | tail -n1)
+target/debug/ruix image "$gen2" "$gen1" --store "$store" --kernel "$kernel" --busybox "$busybox" --init "${RUIX_QEMU_INIT:-target/x86_64-unknown-linux-musl/release/ruix-init}" --ssh-shim "$shim_seed" --output "$image" --size-mib 1024
 if [[ -e /dev/kvm ]]; then
   accel=(-enable-kvm -cpu host)
   timeout_s=180
@@ -77,6 +100,9 @@ boot_vm() {
     local remote="test \"\$(/bin/busybox cat /etc/ruix/revision)\" = $label && test \"\$(/bin/busybox cat /run/ruix/generation-marker)\" = $marker"
     if [[ $label == first ]]; then
       remote+=" && test \"\$(/bin/busybox cat /var/data/fixture)\" = 'ruix phase5 mutable fixture v1' && test \"\$(/bin/busybox cat /run/ruix/generation-marker)\" != RUIX_GENERATION_SECOND"
+      remote+=" && ! /bin/busybox grep -q '^operator:' /etc/passwd"
+    else
+      remote+=" && /bin/busybox grep -q '^operator:x:1000:' /etc/passwd"
     fi
     if ssh -p 2222 -i "$work/clientkey" -o BatchMode=yes -o ConnectTimeout=2 \
       -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1 \
@@ -121,7 +147,7 @@ boot_vm second RUIX_GENERATION_SECOND
 boot_vm first RUIX_GENERATION_FIRST
 root_ext4="$work/root-part.ext4"
 dd if="$image" of="$root_ext4" bs=512 skip=133120 status=none
-debugfs_cat() { /sbin/debugfs -R "cat $1" "$root_ext4" 2>/dev/null; }
+debugfs_cat() { debugfs -R "cat $1" "$root_ext4" 2>/dev/null; }
 [[ $(debugfs_cat /etc/ruix/revision) == first ]]
 [[ $(debugfs_cat /var/data/fixture) == 'ruix phase5 mutable fixture v1' ]]
 echo 'first-generation revision and persisted mutable-data fixture assertions passed via debugfs'

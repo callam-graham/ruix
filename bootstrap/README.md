@@ -3,13 +3,51 @@
 ## Phase 5 two-generation reboot rollback (passed 2026-11-25)
 
 Phase 5 uses Syslinux with SeaBIOS legacy BIOS. `ruix image` assembles an MBR
-image with an active 64 MiB FAT boot partition and an ext4 root partition. It
-initializes FAT with mtools, installs Syslinux, copies
-`/usr/lib/SYSLINUX/mbr.bin` to the MBR, and populates ext4 with `mke2fs -d`;
-no root access or loop device is used. For every retained generation, the image
-contains `/etc/ruix/generation-<id>.json` and a Syslinux `LABEL <id>` entry with
-`ruix_generation=<id>` on the kernel command line. The first supplied generation
-is the initial default.
+image with an active 64 MiB FAT boot partition and an ext4 root partition
+labelled `RUIXROOT`. It initializes FAT with mtools, installs Syslinux, copies
+Syslinux's `mbr.bin` to the MBR (searched at `/usr/lib/SYSLINUX/mbr.bin`,
+`/usr/lib/syslinux/bios/mbr.bin`, `/usr/share/syslinux/mbr.bin`, or
+`RUIX_SYSLINUX_MBR`), and populates ext4 with `mke2fs -d`; no root access or
+loop device is used. Host tools are found on `PATH` (plus the sbin
+directories); a missing tool is reported before any work starts. Every inode
+is then set to uid 0/gid 0 with `debugfs -w`, except account home directories,
+which belong to their account. Each Syslinux `LABEL <id>` entry passes
+`ruix_generation=<id>` on the kernel command line; the first supplied
+generation is the initial default. A failed assembly removes the partial
+image.
+
+### Per-generation root views (updated after the 2026-11-27 review)
+
+Every selected generation has a complete root view under
+`/ruix/generations/<id>/`: `etc/` holds its `passwd`, `group`, `shadow`
+(mode 0600, `*` passwords), `ruix/system.json` and its static files under
+`/etc`; `managed-files` lists those `/etc` paths; `profile` links to its
+profile store path. `/ruix/current` links to the booted view and `/bin`, `/lib`
+and `/libexec` link through `/ruix/current/profile/`. At every boot the
+initramfs finds the root by its ext4 label, mounts it read-only, checks it,
+remounts it read-write, deletes the `/etc` files the previous generation managed,
+copies the selected view's `etc/` over `/etc`, points `/ruix/current` at it and
+starts `ruix-init /etc/ruix/system.json`. An unknown `ruix_generation` falls
+back to `/ruix/current` with a console message. Rolling back therefore switches
+accounts, `/etc` configuration and the userland together, while unmanaged files
+(SSH host keys, `/var/data`) persist. The profile is the generation's only
+package, or the package named by `provenance.profile` when it lists several.
+
+Before this change the image took accounts, `system.json` and the `/bin` links
+from the first generation only, so selecting an older generation kept the newer
+userland; the gate did not notice because both test generations shared one
+profile and account table. The gate now gives the second generation an extra
+`operator` account and checks it appears only in that generation.
+
+The OpenSSH demonstrations need a no-op `setgroups`/`initgroups` preload
+because sshd's privilege separation runs as uid 0 in these unprivileged tests.
+This is a **demo-only trust exception**. Its source is
+`bootstrap/setgroups-shim.c`; `bootstrap/build-setgroups-shim.sh STORE_DIR`
+compiles it with `CC` and imports it as the `setgroups-shim` seed. `ruix image
+--ssh-shim <seed store path>` accepts only a registered seed, verifies its hash,
+installs it at `/ruix/local/lib/setgroups-shim.so` (outside the store, so no
+store object is modified) and records its store path and hash in
+`/ruix/local/manifest.json`.
 
 The complete gate is `bootstrap/test-qemu-boot.sh`. It makes two distinct
 manifests (`phase5-first` and `phase5-second`) with different `/etc/ruix/revision`
@@ -24,8 +62,7 @@ The host then selects gen1 with `target/debug/ruix image select <image>
 <gen1-id>` and reboots the same image. There is no guest-facing next-boot
 selection command, so the test uses the host selector between boots. The
 selector updates the FAT config using mtools' `image@@1048576` partition offset
-(the FAT partition starts at 1 MiB in this MBR disk) and records the selected
-label in the adjacent `.next_boot` file. After the second boot, SSH verifies
+(the FAT partition starts at 1 MiB in this MBR disk). After the second boot, SSH verifies
 `/etc/ruix/revision` is `first`, the service marker is
 `RUIX_GENERATION_FIRST`, the gen2 marker is absent, and the mutable fixture is
 unchanged. Serial assertions on both boots verify initramfs manifest discovery,
@@ -37,31 +74,45 @@ from the ext4 root image.
 store objects and generation manifests. Selecting an older system generation
 does not restore old mutable data. The test syncs before stopping each QEMU
 process; it does not test orderly guest shutdown. SSH host keys persist in this
-shared root and are generated only when absent. `ruix-init` applies the selected
-manifest's validated static files before services start, so `/etc` configuration
-also follows the selected generation on each boot.
+shared root and are generated only when absent. The initramfs installs the
+selected generation's `/etc` view and `ruix-init` applies its remaining static
+files before services start, so configuration follows the selected generation
+on each boot.
 
 Repeat on a host with enough temporary space (the image is about 1.1 GiB):
 
 ```sh
 mkdir -p /var/tmp/ruix-phase5
+store=$HOME/.cache/ruix-phase3/source-store
 TMPDIR=/var/tmp/ruix-phase5 \
+RUIX_SOURCE_STORE=$store \
+RUIX_PROFILE=<core-profile-out store basename> \
+RUIX_KERNEL=$store/store/<linux-kernel-out basename> \
+RUIX_BUSYBOX=$store/store/<busybox-package-out basename> \
+RUIX_SETGROUPS_SHIM=/path/to/setgroups-shim.so \
 RUIX_QEMU_IMAGE=/var/tmp/ruix-phase5/rollback.img \
   bootstrap/test-qemu-boot.sh
 ```
+
+The script no longer hardcodes the original host's store paths or output
+hashes; it requires these variables and exits with status 77 when a host tool
+(QEMU, mtools, syslinux, debugfs) is missing. The 2026-11-25 run used the
+`/home/hermes/ruix-bootstrap` store recorded below. The image changes above
+have not yet been re-run through this gate.
 
 The image command refuses to overwrite an existing image; use a fresh output
 path for each run. The script builds the workspace and static musl `ruix-init`,
 imports the test generations into a temporary hard-linked store view, boots
 both times with a 600-second TCG timeout, and removes its temporary staging
-store on exit. The original `/home/hermes/ruix-bootstrap` seed store and kernel
-are not modified.
+store on exit. The source seed store and kernel are not modified.
 
 Earlier entries in this file record the staged bootstrap and first boot
 investigation. The Phase 5 gate above supersedes the initial failure and
 single-generation status recorded in those historical notes.
 
-`seed-manifest.toml` pins Buildroot 2025.02.12 and the Rust 1.98.1 host and
+`seed-manifest.toml` lists every seed the bootstrap scripts import
+(`[[imported_seed]]`, with `host_provided` marking host-copied or host-built
+bytes) and pins Buildroot 2025.02.12 and the Rust 1.98.1 host and
 musl-target components. The Buildroot release notice contains a signed SHA-256;
 the tarball digest matches that notice. The notice signature verified using the
 key linked by that notice (fingerprint in the manifest); that key was retrieved
@@ -356,9 +407,11 @@ profile gate was started.
 `bootstrap/prepare-fixed-fetch.sh URL SHA256` builds and imports the recorded
 static `ruix-fetch` seed (SHA-256
 `28afc09e454bcb9028bc7a6c4d3a3401149664640756845dcab09ce6157ed526`)
-and the current resolver configuration as declared inputs, then builds an IR v3
+and a resolver configuration as declared inputs, then builds an IR v3
 network-enabled fixed-output derivation. Its output must match the supplied hash.
-The resolver bytes affect derivation identity. A local HTTP server test verified
+The resolver bytes affect derivation identity, so the script uses the pinned
+`bootstrap/fetch/resolv.conf` instead of the host's `/etc/resolv.conf`
+(`RUIX_FETCH_RESOLV_CONF` overrides it and changes the fetch derivation ID). A local HTTP server test verified
 the complete path, including rejection of a wrong output hash and network
 isolation for ordinary derivations. Direct outbound HTTPS was unavailable on
 the development host; HTTPS through this builder has not yet been demonstrated.
@@ -471,8 +524,9 @@ none of these):
 - The kernel denies `setgroups` in any unprivileged single-mapping user
   namespace, which breaks sshd's mandatory privilege-separation `initgroups`;
   the demonstration interposes `setgroups`/`initgroups` as no-ops via a small
-  `LD_PRELOAD` shim compiled on the host
-  (`demo-tools/setgroups-shim.c`), inside the sandbox only. The built ssh
+  `LD_PRELOAD` shim compiled on the host (now committed as
+  `bootstrap/setgroups-shim.c`; `test-live-ssh.sh` takes it from
+  `RUIX_SETGROUPS_SHIM`), inside the sandbox only. The built ssh
   binaries are unchanged.
 - The privilege-separation user is mapped to uid 0 in the sandbox passwd
   (single uid mappings cannot include uid 74), and the sandbox grants the

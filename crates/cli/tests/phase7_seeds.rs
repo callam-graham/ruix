@@ -262,7 +262,7 @@ fn seeds_json_is_stable_and_ordered() {
     assert_eq!(source["used_by"], serde_json::json!(["source-tree"]));
     assert_eq!(
         source["origins"],
-        serde_json::json!([{"kind": "fetched", "location": f.url}])
+        serde_json::json!([{"kind": "fetched", "location": f.url, "content": "unknown"}])
     );
     let host = by_name("host-env");
     assert_eq!(host["provenance"], "host-system");

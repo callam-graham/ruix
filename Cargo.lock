@@ -1433,6 +1433,7 @@ dependencies = [
 name = "ruix-activator"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "ruix-common",
  "ruix-store",
  "tempfile",
@@ -1444,6 +1445,7 @@ name = "ruix-builder"
 version = "0.1.0"
 dependencies = [
  "goblin",
+ "libc",
  "ruix-common",
  "tempfile",
  "thiserror",
@@ -1453,6 +1455,7 @@ dependencies = [
 name = "ruix-cli"
 version = "0.1.0"
 dependencies = [
+ "ruix-builder",
  "ruix-common",
  "ruix-evaluator",
  "ruix-store",
@@ -1501,6 +1504,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "fs2",
+ "libc",
  "reqwest",
  "ruix-builder",
  "ruix-common",

@@ -7,6 +7,12 @@ if [[ $# -ne 2 ]]; then
 fi
 store_dir=$(realpath "$1")
 profile=$2
+# Demo-only trust exception: a no-op setgroups() preload for unprivileged sshd
+# (build it with bootstrap/build-setgroups-shim.sh).
+shim=${RUIX_SETGROUPS_SHIM:?set RUIX_SETGROUPS_SHIM to the setgroups shim .so (bootstrap/build-setgroups-shim.sh)}
+shim=$(realpath "$shim")
+[[ -r "$shim" ]] || { echo "setgroups shim not readable: $shim" >&2; exit 2; }
+cd "$(dirname "$0")/.."
 [[ "$profile" == /ruix/store/* ]] || { echo "invalid logical profile path" >&2; exit 2; }
 command -v bwrap >/dev/null || { echo "bwrap is required for the isolated SSH demonstration" >&2; exit 77; }
 profile_backing="$store_dir${profile#/ruix}"
@@ -23,7 +29,7 @@ while IFS= read -r logical; do
 done <<< "$closure"
 args+=(--ro-bind "$profile_backing/bin" /bin --ro-bind "$profile_backing/lib" /lib
   --ro-bind "$profile_backing/sbin" /sbin --ro-bind "$profile_backing/libexec" /libexec
-  --ro-bind /home/hermes/ruix-bootstrap/demo-tools/setgroups-shim.so /tmp/setgroups-shim.so)
+  --ro-bind "$shim" /tmp/setgroups-shim.so)
 bwrap "${args[@]}" -- /bin/sh -eu -c '
   /bin/busybox mkdir -p /tmp/sshd /var/empty
   /bin/busybox chmod 755 /var/empty
