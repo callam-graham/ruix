@@ -134,6 +134,53 @@ fn string(v: &Value) -> Result<&str> {
         Err(Error("expected a string".into()))
     }
 }
+/// The tag string of a declaration list; empty lists are an error, not a panic.
+fn tag(v: &Value) -> Result<&str> {
+    list(v)?
+        .first()
+        .ok_or_else(|| Error("expected a tagged declaration, found an empty list".into()))
+        .and_then(string)
+}
+/// Check a derived-environment format against its path count: `{}` consumes
+/// paths in order, `{N}` selects one; the forms cannot be mixed and every
+/// path must be used. This mirrors the builder's expansion.
+fn check_placeholders(format: &str, paths: usize) -> Result<()> {
+    let mut used = vec![false; paths];
+    let (mut sequential, mut indexed) = (0usize, false);
+    let mut rest = format;
+    while let Some(pos) = rest.find('{') {
+        let after = &rest[pos + 1..];
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        if after[digits..].starts_with('}') {
+            let index = if digits == 0 {
+                sequential += 1;
+                sequential - 1
+            } else {
+                indexed = true;
+                after[..digits].parse::<usize>().unwrap_or(usize::MAX)
+            };
+            *used.get_mut(index).ok_or_else(|| {
+                Error(format!(
+                    "derived environment {format:?} has more placeholders than paths"
+                ))
+            })? = true;
+            rest = &after[digits + 1..];
+        } else {
+            rest = after;
+        }
+    }
+    if sequential > 0 && indexed {
+        return Err(Error(format!(
+            "derived environment {format:?} mixes {{}} and {{N}} placeholders"
+        )));
+    }
+    if used.iter().any(|u| !u) {
+        return Err(Error(format!(
+            "derived environment {format:?} does not use every declared path"
+        )));
+    }
+    Ok(())
+}
 fn record<'a>(v: &'a Value, kind: &str, len: usize) -> Result<&'a [Value]> {
     let a = list(v)?;
     if a.len() != len || string(&a[0])? != kind {
@@ -356,15 +403,14 @@ impl Context<'_> {
                     },
                     working_directory: if list(&x[8])?.is_empty() { None } else { let f=record(&x[8], "working-directory", 2)?; Some(string(&f[1])?.into()) },
                     generated_files: list(&x[9])?.iter().map(|v| {
-                        let f = list(v)?;
-                        match string(&f[0])? {
+                        match tag(v)? {
                             "generated-file" => { let f=record(v,"generated-file",3)?; Ok(GeneratedFile { path:string(&f[1])?.into(), contents:string(&f[2])?.into(), content_parts: vec![] }) },
-                            "generated-file-compose" => { let f=record(v,"generated-file-compose",3)?; let parts=list(&f[2])?.iter().map(|part| { let p=list(part)?; match string(&p[0])? { "content-literal" => { let x=record(part,"content-literal",2)?; Ok(GeneratedFilePart::Literal{text:string(&x[1])?.into()}) }, "input-reference" => { if p.len()<2 {return Err(Error("input-reference requires an input label".into()));} Ok(GeneratedFilePart::InputPath{input:string(&p[1])?.into(),components:p[2..].iter().map(|x|string(x).map(str::to_owned)).collect::<Result<_>>()?}) }, _ => Err(Error("generated content accepts only literals and input-reference paths".into())) } }).collect::<Result<_>>()?; Ok(GeneratedFile{path:string(&f[1])?.into(),contents:String::new(),content_parts:parts}) },
+                            "generated-file-compose" => { let f=record(v,"generated-file-compose",3)?; let parts=list(&f[2])?.iter().map(|part| { let p=list(part)?; match tag(part)? { "content-literal" => { let x=record(part,"content-literal",2)?; Ok(GeneratedFilePart::Literal{text:string(&x[1])?.into()}) }, "input-reference" => { if p.len()<2 {return Err(Error("input-reference requires an input label".into()));} Ok(GeneratedFilePart::InputPath{input:string(&p[1])?.into(),components:p[2..].iter().map(|x|string(x).map(str::to_owned)).collect::<Result<_>>()?}) }, _ => Err(Error("generated content accepts only literals and input-reference paths".into())) } }).collect::<Result<_>>()?; Ok(GeneratedFile{path:string(&f[1])?.into(),contents:String::new(),content_parts:parts}) },
                             _ => Err(Error("unknown generated-file declaration".into()))
                         }
                     }).collect::<Result<_>>()?,
-                    derived_env: list(&x[10])?.iter().map(|v| { let f=record(v,"derived-environment",4)?; let paths=list(&f[3])?.iter().map(|v| { let p=list(v)?; if p.len()<2 || string(&p[0])? != "input-reference" { return Err(Error("expected input-reference".into())); } Ok(InputPath { input:string(&p[1])?.into(), components:p[2..].iter().map(|x|string(x).map(str::to_owned)).collect::<Result<_>>()? }) }).collect::<Result<_>>()?; Ok(DerivedEnv { key:string(&f[1])?.into(), format:string(&f[2])?.into(), input_paths:paths }) }).collect::<Result<_>>()?,
-                    operations: list(&x[11])?.iter().map(|v| { let p=list(v)?; match string(&p[0])? { "mkdir" => {let f=record(v,"mkdir",2)?; Ok(BuildOperation::Mkdir{path:string(&f[1])?.into()})}, "copy-tree" => {let f=record(v,"copy-tree",5)?; let mode=string(&f[4])?; if mode!="writable" && mode!="preserve" {return Err(Error("copy-tree mode must be writable or preserve".into()));} Ok(BuildOperation::CopyTree{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),make_writable:mode == "writable"})}, "declared-file-copy" => {let f=record(v,"declared-file-copy",5)?; let mode=if list(&f[4])?.is_empty(){None}else{let n=u32::from_str_radix(string(&list(&f[4])?[0])?, 8).map_err(|_|Error("stage-file mode must be an octal string".into()))?;Some(n)}; Ok(BuildOperation::CopyFile{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),mode})}, "symlink" => {let f=record(v,"symlink",3)?; Ok(BuildOperation::Symlink{target:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "applet-symlinks" => {let f=record(v,"applet-symlinks",3)?; Ok(BuildOperation::AppletSymlinks{input:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "replace-one" => {let f=record(v,"replace-one",5)?; Ok(BuildOperation::ReplaceOne{input:string(&f[1])?.into(),path:string(&f[2])?.into(),token:string(&f[3])?.into(),replacement:string(&f[4])?.into()})}, _ => Err(Error("unknown build operation".into())) } }).collect::<Result<_>>()?,
+                    derived_env: list(&x[10])?.iter().map(|v| { let f=record(v,"derived-environment",4)?; let paths: Vec<InputPath>=list(&f[3])?.iter().map(|v| { let p=list(v)?; if p.len()<2 || tag(v)? != "input-reference" { return Err(Error("expected input-reference".into())); } Ok(InputPath { input:string(&p[1])?.into(), components:p[2..].iter().map(|x|string(x).map(str::to_owned)).collect::<Result<_>>()? }) }).collect::<Result<_>>()?; let format=string(&f[2])?; check_placeholders(format, paths.len())?; Ok(DerivedEnv { key:string(&f[1])?.into(), format:format.into(), input_paths:paths }) }).collect::<Result<_>>()?,
+                    operations: list(&x[11])?.iter().map(|v| { match tag(v)? { "mkdir" => {let f=record(v,"mkdir",2)?; Ok(BuildOperation::Mkdir{path:string(&f[1])?.into()})}, "copy-tree" => {let f=record(v,"copy-tree",5)?; let mode=string(&f[4])?; if mode!="writable" && mode!="preserve" {return Err(Error("copy-tree mode must be writable or preserve".into()));} Ok(BuildOperation::CopyTree{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),make_writable:mode == "writable"})}, "declared-file-copy" => {let f=record(v,"declared-file-copy",5)?; let mode=if list(&f[4])?.is_empty(){None}else{let n=u32::from_str_radix(string(&list(&f[4])?[0])?, 8).map_err(|_|Error("stage-file mode must be an octal string".into()))?;Some(n)}; Ok(BuildOperation::CopyFile{input:string(&f[1])?.into(),source:string(&f[2])?.into(),path:string(&f[3])?.into(),mode})}, "symlink" => {let f=record(v,"symlink",3)?; Ok(BuildOperation::Symlink{target:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "applet-symlinks" => {let f=record(v,"applet-symlinks",3)?; Ok(BuildOperation::AppletSymlinks{input:string(&f[1])?.into(),path:string(&f[2])?.into()})}, "replace-one" => {let f=record(v,"replace-one",5)?; Ok(BuildOperation::ReplaceOne{input:string(&f[1])?.into(),path:string(&f[2])?.into(),token:string(&f[3])?.into(),replacement:string(&f[4])?.into()})}, _ => Err(Error("unknown build operation".into())) } }).collect::<Result<_>>()?,
                     installs: list(&x[6])?
                         .iter()
                         .map(|v| {
@@ -412,6 +458,52 @@ impl Context<'_> {
 }
 /// Evaluate one self-contained module. No host path, env, clock or filesystem
 /// values are available to the supported input language.
+fn add_origin(origins: &mut BTreeMap<String, (String, bool)>, v: &Value, kind: &str) -> Result<()> {
+    let x = record(v, kind, 3)?;
+    let origin = string(&x[1])?;
+    let hash = string(&x[2])?;
+    if origin.is_empty()
+        || origin.len() > 80
+        || !origin.as_bytes()[0].is_ascii_alphanumeric()
+        || !origin
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+-_.".contains(&b))
+        || hash.len() != 64
+        || !hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(Error(format!(
+            "invalid origin {origin}: expected a store name and lowercase SHA-256"
+        )));
+    }
+    insert(
+        origins,
+        origin,
+        (hash.into(), kind == "origin-tree"),
+        "origin",
+    )
+}
+fn plan_version(derivations: &[Derivation]) -> u32 {
+    if derivations.iter().any(|d| !d.phases.is_empty()) {
+        4
+    } else if derivations.iter().any(|d| d.network) {
+        3
+    } else if derivations.iter().any(|d| !d.mounts.is_empty()) {
+        2
+    } else {
+        1
+    }
+}
+/// Sort derivations by identity, as canonical plans require.
+fn sorted_by_id(derivations: Vec<Derivation>) -> Result<Vec<Derivation>> {
+    let mut keyed = derivations
+        .into_iter()
+        .map(|d| Ok((d.id().map_err(|e| Error(e.to_string()))?, d)))
+        .collect::<Result<Vec<_>>>()?;
+    keyed.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(keyed.into_iter().map(|(_, d)| d).collect())
+}
 pub fn evaluate(source: &str) -> Result<BuildPlan> {
     if source.len() > 1024 * 1024 {
         return Err(Error("module exceeds 1 MiB".into()));
@@ -456,32 +548,7 @@ pub fn evaluate(source: &str) -> Result<BuildPlan> {
             .ok_or_else(|| Error("empty declaration".into()))
             .and_then(string)?;
         match kind {
-            "origin" | "origin-tree" => {
-                let x = record(v, kind, 3)?;
-                let origin = string(&x[1])?;
-                let hash = string(&x[2])?;
-                if origin.is_empty()
-                    || origin.len() > 80
-                    || !origin.as_bytes()[0].is_ascii_alphanumeric()
-                    || !origin
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"+-_.".contains(&b))
-                    || hash.len() != 64
-                    || !hash
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-                {
-                    return Err(Error(format!(
-                        "invalid origin {origin}: expected a store name and lowercase SHA-256"
-                    )));
-                }
-                insert(
-                    &mut ctx.origins,
-                    origin,
-                    (hash.into(), kind == "origin-tree"),
-                    "origin",
-                )?;
-            }
+            "origin" | "origin-tree" => add_origin(&mut ctx.origins, v, kind)?,
             "package" => {
                 let x = record(v, kind, 4)?;
                 insert(
@@ -517,18 +584,9 @@ pub fn evaluate(source: &str) -> Result<BuildPlan> {
     if ctx.built.len() != ctx.packages.len() {
         return Err(Error("module contains unreachable packages".into()));
     }
-    let mut derivations: Vec<_> = ctx.built.into_values().collect();
-    derivations.sort_by_key(|d| d.id().expect("serializable derivation"));
+    let derivations = sorted_by_id(ctx.built.into_values().collect())?;
     references.sort();
-    let version = if derivations.iter().any(|d| !d.phases.is_empty()) {
-        4
-    } else if derivations.iter().any(|d| d.network) {
-        3
-    } else if derivations.iter().any(|d| !d.mounts.is_empty()) {
-        2
-    } else {
-        1
-    };
+    let version = plan_version(&derivations);
     let plan = BuildPlan {
         ir_version: version,
         derivations,
@@ -581,29 +639,69 @@ fn evaluate_system_inner(
     )?;
     let top = record(&value, "system", 7)?;
     let name = string(&top[1])?.to_owned();
-    fn collect_outputs(v: &Value, outputs: &mut BTreeSet<String>) {
-        if let Value::List(values) = v {
-            if values.len() >= 2
-                && matches!(&values[0], Value::String(tag) if tag == "ordinary-output" || tag == "fixed-output")
-            {
-                if let Ok(output) = string(&values[1]) {
-                    outputs.insert(output.into());
-                }
+    // Package definitions (and the origins they use) lower through the same
+    // path as package modules, so a system's packages are complete,
+    // validated derivations. Each package is identified by its derivation ID.
+    let mut ctx = Context {
+        origins: BTreeMap::new(),
+        packages: BTreeMap::new(),
+        built: BTreeMap::new(),
+        active: BTreeSet::new(),
+    };
+    for p in list(&top[2])? {
+        match tag(p)? {
+            kind @ ("origin" | "origin-tree") => add_origin(&mut ctx.origins, p, kind)?,
+            "package" => {
+                let fields = record(p, "package", 4)?;
+                insert(
+                    &mut ctx.packages,
+                    string(&fields[1])?,
+                    (string(&fields[2])?, &fields[3]),
+                    "package",
+                )?;
             }
-            for child in values {
-                collect_outputs(child, outputs);
+            other => {
+                return Err(Error(format!(
+                    "system packages accept only package and origin declarations, not {other}"
+                )));
             }
         }
     }
     let mut package_outputs = BTreeMap::new();
     let mut provenance = BTreeMap::new();
-    for p in list(&top[2])? {
-        let fields = record(p, "package", 4)?;
-        let package_name = string(&fields[1])?.to_owned();
-        let mut outputs = BTreeSet::new();
-        collect_outputs(&fields[3], &mut outputs);
-        insert(&mut package_outputs, &package_name, outputs, "package")?;
-        provenance.insert(format!("package:{package_name}"), format!("{p:?}"));
+    let mut roots = Vec::new();
+    let names: Vec<String> = ctx.packages.keys().cloned().collect();
+    for package_name in &names {
+        let d = ctx
+            .build(package_name)
+            .map_err(|e| Error(format!("system package {package_name}: {e}")))?;
+        let id = d.id().map_err(|e| Error(e.to_string()))?;
+        for output in d.outputs.keys() {
+            roots.push(OutputRef {
+                id: id.clone(),
+                output: output.clone(),
+            });
+        }
+        package_outputs.insert(
+            package_name.clone(),
+            d.outputs.keys().cloned().collect::<BTreeSet<_>>(),
+        );
+        provenance.insert(
+            format!("package:{package_name}"),
+            format!("derivation:{id}"),
+        );
+    }
+    if !names.is_empty() {
+        let derivations = sorted_by_id(ctx.built.into_values().collect())?;
+        roots.sort();
+        roots.dedup();
+        BuildPlan {
+            ir_version: plan_version(&derivations),
+            derivations,
+            roots,
+        }
+        .validate()
+        .map_err(|e| Error(format!("invalid system package: {e}")))?;
     }
     let package_defs: BTreeSet<String> = package_outputs.keys().cloned().collect();
     let mut accounts = BTreeMap::new();
@@ -760,7 +858,10 @@ fn evaluate_system_inner(
             if !active.insert(n.into()) {
                 return Err(Error(format!("service dependency cycle at {n}")));
             }
-            for d in &graph[n] {
+            for d in graph.get(n).into_iter().flatten() {
+                if !graph.contains_key(d) {
+                    return Err(Error(format!("service {n} has missing dependency {d}")));
+                }
                 visit(d, graph, done, active)?;
             }
             active.remove(n);
@@ -827,13 +928,13 @@ pub fn compose_systems(modules: &[&str]) -> Result<ruix_common::SystemManifest> 
     // references and cycles on the fully composed runtime graph.
     let mut ids = BTreeMap::new();
     for (name, account) in &merged.accounts {
-        if let Some(other) = ids.insert(account.uid, name) {
-            if other != name {
-                return Err(Error(format!(
-                    "conflicting account uid {}: {other} and {name}",
-                    account.uid
-                )));
-            }
+        if let Some(other) = ids.insert(account.uid, name)
+            && other != name
+        {
+            return Err(Error(format!(
+                "conflicting account uid {}: {other} and {name}",
+                account.uid
+            )));
         }
     }
     fn visit(
@@ -848,7 +949,10 @@ pub fn compose_systems(modules: &[&str]) -> Result<ruix_common::SystemManifest> 
         if !active.insert(n.into()) {
             return Err(Error(format!("service dependency cycle at {n}")));
         }
-        for dep in &graph[n].requires {
+        let Some(spec) = graph.get(n) else {
+            return Err(Error(format!("missing service {n}")));
+        };
+        for dep in &spec.requires {
             if !graph.contains_key(dep) {
                 return Err(Error(format!("service {n} has missing dependency {dep}")));
             }
@@ -891,7 +995,7 @@ mod system_module_tests {
         )
     }
     fn pkg() -> &'static str {
-        r#"(package "p" "x86_64-linux" (derivation "seed" "self" (list) (list) (list) (list (ordinary-output "out"))))"#
+        r#"(origin "tool" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") (package "p" "x86_64-linux" (derivation "seed" "self" (list) (list) (list (seed-input "seed" "tool")) (list (ordinary-output "out"))))"#
     }
     #[test]
     fn system_module_is_deterministic_and_rejects_invalid_definitions() {
@@ -955,6 +1059,46 @@ mod system_module_tests {
         );
         assert!(evaluate_system(&unknown).is_err());
         assert!(evaluate_system("(system (current-time))").is_err());
+    }
+
+    #[test]
+    fn system_packages_are_validated_derivations_with_stable_provenance() {
+        let good = fixture(
+            pkg(),
+            "",
+            r#"(service "web" "p:out" (list) (list) (list))"#,
+            "",
+        );
+        let manifest = evaluate_system(&good).unwrap();
+        let plan_id = evaluate(&format!(r#"(module {} (root "p" "out"))"#, pkg()))
+            .unwrap()
+            .roots[0]
+            .id
+            .clone();
+        assert_eq!(
+            manifest.provenance["package:p"],
+            format!("derivation:{plan_id}")
+        );
+        // Only real output declarations create outputs: an argument list
+        // shaped like (list "ordinary-output" "bin") does not.
+        let fake = r#"(origin "tool" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") (package "p" "x86_64-linux" (derivation "seed" "self" (list) (list) (list (seed-input "seed" "tool")) (list (ordinary-output "out"))))"#;
+        let fake_service = r#"(service "web" "p:bin" (list) (list) (list))"#;
+        assert!(evaluate_system(&fixture(fake, "", fake_service, "")).is_err());
+        for bad in [
+            // builder input not declared
+            r#"(package "p" "x86_64-linux" (derivation "seed" "self" (list) (list) (list) (list (ordinary-output "out"))))"#,
+            // unknown origin
+            r#"(package "p" "x86_64-linux" (derivation "seed" "self" (list) (list) (list (seed-input "seed" "missing")) (list (ordinary-output "out"))))"#,
+            // malformed recipe
+            r#"(package "p" "x86_64-linux" (list))"#,
+            // non-package entry
+            r#"(root "p" "out")"#,
+        ] {
+            assert!(
+                evaluate_system(&fixture(bad, "", "", "")).is_err(),
+                "accepted {bad}"
+            );
+        }
     }
 
     #[test]
@@ -1401,6 +1545,49 @@ mod phase_tests {
             evaluate(&tree).unwrap().derivations[0].inputs["tool"],
             Input::SeedTree { .. }
         ));
+    }
+
+    #[test]
+    fn empty_lists_in_phase_positions_are_errors_not_panics() {
+        // Positions: installs, configure options, generated files, generated
+        // content parts, derived environments and their paths, operations.
+        for bad in [
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list (list))))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list (list))))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list (list))))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list (generated-file-compose "f" (list (list))))))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list) (list (list))))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list) (list (derived-environment "X" "{}" (list (list))))))"#,
+            r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list) (list) (list (list))))"#,
+            r#"(list (list))"#,
+        ] {
+            assert!(evaluate(&module(bad)).is_err(), "accepted {bad}");
+        }
+        for bad in [
+            r#"(module (origin "tool" "{h}") (package "p" "x86_64-linux" (list)) (root "p" "out"))"#,
+            r#"(module (list) (root "p" "out"))"#,
+            r#"(module (origin "tool" "{h}") (package "p" "x86_64-linux" (derivation "tool" "self" (list) (list (list)) (list (seed-input "tool" "tool")) (list (ordinary-output "out")))) (root "p" "out"))"#,
+            r#"(module (origin "tool" "{h}") (package "p" "x86_64-linux" (derivation "tool" "self" (list) (list) (list (list)) (list (ordinary-output "out")))) (root "p" "out"))"#,
+            r#"(module (origin "tool" "{h}") (package "p" "x86_64-linux" (derivation "tool" "self" (list) (list) (list (seed-input "tool" "tool")) (list (list)))) (root "p" "out"))"#,
+        ] {
+            let bad = bad.replace("{h}", &"a".repeat(64));
+            assert!(evaluate(&bad).is_err(), "accepted {bad}");
+        }
+    }
+
+    #[test]
+    fn derived_environment_placeholders_are_checked_at_evaluation() {
+        let phase = |format: &str| {
+            format!(
+                r#"(list (build-phase "x" (list "x") (list) (list "tool") (list "out") (list) (list) (list) (list) (list (derived-environment "X" "{format}" (list (input-reference "tool" "a") (input-reference "tool" "b"))))))"#
+            )
+        };
+        for good in ["{}:{}", "{1}{0}", "${HOME}{}{}"] {
+            assert!(evaluate(&module(&phase(good))).is_ok(), "rejected {good}");
+        }
+        for bad in ["{}", "{}{}{}", "{0}{}", "{0}", "{2}{1}{0}"] {
+            assert!(evaluate(&module(&phase(bad))).is_err(), "accepted {bad}");
+        }
     }
 
     #[test]

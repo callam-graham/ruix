@@ -66,9 +66,12 @@ and escapes are rejected.
 `(generated-file "relative/path" "literal contents")` writes fixed text into
 the build tree at that phase. `(derived-environment "KEY" "format {}"
 (list (input-reference "tool" "usr" "lib")))` formats declared input-relative
-paths into an environment value; each `{}` consumes one path in order. Neither
-construct reads host state. Input labels and paths are validated during
-evaluation.
+paths into an environment value; each `{}` consumes one path in order, or
+`{N}` selects path `N`. The two forms cannot be mixed, the placeholders must
+not outnumber the paths, and every declared path must be used; evaluation and
+the builder both reject a mismatch. Other braces (for example `${HOME}`) are
+literal. Neither construct reads host state. Input labels and paths are
+validated during evaluation.
 
 `(origin-tree "name" "sha256")` declares a directory-tree seed with a required
 lowercase 64-character SHA-256. `seed-input` may refer to a file or tree origin.
@@ -87,7 +90,10 @@ The final optional `build-phase` field declares ordered build-tree operations:
 
 Operation paths are safe relative paths and referenced input labels must be
 declared. Copy mode is `writable` or `preserve`. Applet enumeration runs the
-declared binary with `--list` and creates one symlink per returned applet.
+declared binary with `--list` inside a bubblewrap sandbox that contains only
+that binary and the derivation's runtime mounts (no network, cleared
+environment), and creates one symlink per returned applet; the binary never
+runs on the host.
 `replace-one` fails unless its literal token occurs exactly once. Operations
 are executed in order in the temporary build tree mounted as `/tmp`; their
 ordered data contributes to canonical IR v4 and derivation identity.
@@ -95,6 +101,37 @@ ordered data contributes to canonical IR v4 and derivation identity.
 
 Staging also supports `(declared-file-copy "config" "busybox.config"
 "build/.config" "0644")` to copy one file from a declared input into the build tree, optionally setting a Unix mode. Generated files may use `generated-file-compose` with ordered `content-literal` and `input-reference` parts; paths are resolved only from declared input labels, without host lookups. `declared-file-copy` accepts an optional octal mode string such as `0644`; the mode is interpreted in base eight and retained in canonical IR. Empty optional fields are omitted from canonical IR v4.
+
+## Phase isolation and host-side file access (2026-11-27)
+
+- Each phase sees only the inputs it lists. Its declared inputs are bound
+  read-only at their logical paths; other derivation inputs are absent.
+  Runtime mounts are bound for every phase. Recipes therefore list every input
+  a phase uses, including inputs reached through symlinks staged into the
+  build tree by an earlier phase (GCC's in-tree `gmp`/`mpfr`/`mpc`) and
+  absolute paths recorded by an earlier phase (configure results).
+- Each phase may write only the outputs it lists; the derivation's other
+  outputs are bound read-only. `install-files` may target only the phase's
+  declared outputs. `/ruix/store` is otherwise a private directory, so stray
+  writes there are discarded.
+- Phase sandboxes set the hostname `ruix-build`, unshare the cgroup namespace
+  where supported, and set `RUIX_INPUT_<hex>` for the phase's inputs and
+  `RUIX_OUTPUT_<hex>` for every output, as for single-command derivations.
+- `@input:<label>`, `@output:<label>` and `@build` placeholders match only a
+  complete label: `@input:sdk` never rewrites the prefix of `@input:sdk2`.
+- The host-side engine never follows a symlink inside the build tree or an
+  output directory. Phase logs, generated files, staging operations, guarded
+  rewrites, failure diagnostics and installs walk paths one component at a time
+  with `O_NOFOLLOW`. An install source that is itself a symlink is resolved in
+  the sandbox view (`/tmp/...` or relative, never leaving the build tree);
+  symlinks nested inside an installed directory are copied as symlinks.
+- Before a build runs, the builder executable is resolved through its declared
+  input (never the host filesystem) and audited: a dynamically linked builder
+  needs its interpreter and libraries in the declared view, and a `#!` builder
+  needs its interpreter there. Phase derivations also audit their ELF file
+  inputs. `$ORIGIN` in RPATH/RUNPATH resolves from the file's logical store
+  location, absolute `DT_NEEDED` names resolve inside the view, `..` may not
+  climb above the view root, and `$LIB`/`$PLATFORM` are rejected.
 
 ## Root references and reserved environment names (2026-11-21)
 
@@ -129,7 +166,10 @@ argv, environment key/value pairs, and dependency names. Executables use the
 same `package:output` reference syntax. Package references must identify
 package declarations in that system expression. This is a single-module
 lowering into provisional `SystemManifest` IR; it does not execute packages or
-activate the generated generation. Definitions are literal constructor data;
+activate the generated generation. The package list may also contain the
+`origin`/`origin-tree` declarations its packages use: each package is lowered
+and validated exactly like a package module, its outputs are its declared
+outputs, and its provenance entry is `derivation:<derivation id>`. Definitions are literal constructor data;
 unknown shapes, host/stateful expressions, duplicate identities, missing
 references, and service dependency cycles fail evaluation.
 

@@ -1,109 +1,18 @@
 //! Execute a derivation with only its declared inputs in Linux namespaces.
+mod audit;
+mod safefs;
+
+pub use audit::{
+    ElfRequirements, audit_elf, audit_executable, elf_requirements, script_interpreter,
+};
 use ruix_common::{BuildOperation, Derivation, Input, Output};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
+    io::Read,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 use thiserror::Error;
-
-/// ELF runtime requirements extracted without executing the inspected file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ElfRequirements {
-    pub interpreter: Option<String>,
-    pub needed: Vec<String>,
-    pub search_paths: Vec<String>,
-}
-
-/// Read the ELF interpreter, DT_NEEDED entries, and RPATH/RUNPATH.
-/// Non-ELF inputs return `Ok(None)` so callers can handle scripts separately.
-pub fn elf_requirements(path: &Path) -> Result<Option<ElfRequirements>, Error> {
-    let bytes = std::fs::read(path)?;
-    if bytes.get(..4) != Some(b"\x7fELF") {
-        return Ok(None);
-    }
-    let elf = goblin::elf::Elf::parse(&bytes)
-        .map_err(|e| Error::Invalid(format!("invalid ELF {}: {e}", path.display())))?;
-    Ok(Some(ElfRequirements {
-        interpreter: elf.interpreter.map(str::to_owned),
-        needed: elf.libraries.iter().map(|s| (*s).to_owned()).collect(),
-        search_paths: elf
-            .rpaths
-            .iter()
-            .chain(elf.runpaths.iter())
-            .flat_map(|s| s.split(':'))
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect(),
-    }))
-}
-
-/// Check that every declared dynamic dependency exists in the provided runtime
-/// roots. Search paths are interpreted relative to each root (or as absolute
-/// paths under it); no host library directories are consulted.
-pub fn audit_elf(path: &Path, runtime_roots: &[PathBuf]) -> Result<(), Error> {
-    let mut pending = vec![path.to_path_buf()];
-    let mut visited = std::collections::BTreeSet::new();
-    while let Some(current) = pending.pop() {
-        let current = std::fs::canonicalize(&current).unwrap_or(current);
-        if !visited.insert(current.clone()) {
-            continue;
-        }
-        let Some(req) = elf_requirements(&current)? else {
-            continue;
-        };
-        if let Some(interpreter) = &req.interpreter {
-            let rel = interpreter.trim_start_matches('/');
-            let found = runtime_roots
-                .iter()
-                .map(|root| root.join(rel))
-                .find(|p| p.is_file())
-                .ok_or_else(|| {
-                    Error::Invalid(format!(
-                        "{}: missing ELF interpreter {interpreter}",
-                        current.display()
-                    ))
-                })?;
-            pending.push(found);
-        }
-        for needed in &req.needed {
-            let mut candidates = Vec::new();
-            for search in &req.search_paths {
-                let search = search.replace(
-                    "$ORIGIN",
-                    current
-                        .parent()
-                        .unwrap_or(Path::new("."))
-                        .to_str()
-                        .unwrap_or("."),
-                );
-                candidates.push(PathBuf::from(search.trim_start_matches('/')).join(needed));
-            }
-            for search in [
-                "lib",
-                "lib64",
-                "usr/lib",
-                "usr/lib64",
-                "lib/x86_64-linux-gnu",
-            ] {
-                candidates.push(PathBuf::from(search).join(needed));
-            }
-            candidates.push(PathBuf::from(needed));
-            let found = runtime_roots
-                .iter()
-                .flat_map(|root| candidates.iter().map(move |p| root.join(p)))
-                .find(|p| p.is_file())
-                .ok_or_else(|| {
-                    Error::Invalid(format!(
-                        "{}: unresolved DT_NEEDED {needed}",
-                        current.display()
-                    ))
-                })?;
-            pending.push(found);
-        }
-    }
-    Ok(())
-}
 
 #[derive(Debug, Error)]
 pub enum Error {
@@ -115,221 +24,6 @@ pub enum Error {
     Invalid(String),
 }
 
-/// Apply declarative IR v4 staging operations to an isolated build tree.
-pub fn execute_operations(
-    operations: &[BuildOperation],
-    inputs: &BTreeMap<String, PathBuf>,
-    input_paths: &BTreeMap<String, String>,
-    build_tree: &Path,
-) -> Result<(), Error> {
-    use std::os::unix::fs::symlink;
-    for op in operations {
-        let relative = match op {
-            BuildOperation::Mkdir { path }
-            | BuildOperation::CopyTree { path, .. }
-            | BuildOperation::CopyFile { path, .. }
-            | BuildOperation::Symlink { path, .. }
-            | BuildOperation::AppletSymlinks { path, .. }
-            | BuildOperation::ReplaceOne { path, .. } => path,
-        };
-        let destination = safe_build_path(build_tree, relative)?;
-        match op {
-            BuildOperation::Mkdir { .. } => std::fs::create_dir_all(destination)?,
-            BuildOperation::Symlink { target, .. } => {
-                // Targets may reference declared inputs (@input:<label>[/sub])
-                // which resolve to the input's logical store path, so recipes
-                // can link in-tree prerequisites (e.g. GCC's gmp/mpfr/mpc).
-                let mut resolved = target.clone();
-                for (k, path) in input_paths {
-                    resolved = resolved.replace(&format!("@input:{k}"), path);
-                }
-                if let Some(p) = destination.parent() {
-                    std::fs::create_dir_all(p)?;
-                }
-                symlink(&resolved, &destination)?;
-            }
-            BuildOperation::CopyTree {
-                input,
-                source,
-                path: _,
-                make_writable,
-            } => {
-                let root = inputs
-                    .get(input)
-                    .ok_or_else(|| Error::Invalid(format!("missing input {input}")))?;
-                let root = std::fs::canonicalize(root)?;
-                let src = std::fs::canonicalize(root.join(source))?;
-                if !src.starts_with(&root) {
-                    return Err(Error::Invalid(
-                        "copy-tree source escapes declared input".into(),
-                    ));
-                }
-                if let Some(p) = destination.parent() {
-                    std::fs::create_dir_all(p)?;
-                }
-                copy_tree(&src, &destination)?;
-                if *make_writable {
-                    make_tree_writable(&destination)?;
-                }
-            }
-            BuildOperation::CopyFile {
-                input,
-                source,
-                mode,
-                ..
-            } => {
-                let root = std::fs::canonicalize(
-                    inputs
-                        .get(input)
-                        .ok_or_else(|| Error::Invalid(format!("missing input {input}")))?,
-                )?;
-                let src = std::fs::canonicalize(root.join(source))?;
-                if !src.starts_with(&root) || !src.is_file() {
-                    return Err(Error::Invalid(
-                        "copy-file source escapes input or is not a file".into(),
-                    ));
-                }
-                if let Some(p) = destination.parent() {
-                    std::fs::create_dir_all(p)?;
-                }
-                std::fs::copy(src, &destination)?;
-                if let Some(mode) = mode {
-                    use std::os::unix::fs::PermissionsExt;
-                    std::fs::set_permissions(destination, std::fs::Permissions::from_mode(*mode))?;
-                }
-            }
-            BuildOperation::AppletSymlinks { input, .. } => {
-                let binary = inputs
-                    .get(input)
-                    .ok_or_else(|| Error::Invalid(format!("missing input {input}")))?;
-                std::fs::create_dir_all(&destination)?;
-                let output = Command::new(binary).env_clear().arg("--list").output()?;
-                if !output.status.success() {
-                    return Err(Error::Invalid("cannot list applets".into()));
-                }
-                let list =
-                    String::from_utf8(output.stdout).map_err(|e| Error::Invalid(e.to_string()))?;
-                for applet in list.lines() {
-                    if applet.is_empty() || applet.contains('/') || applet == "." || applet == ".."
-                    {
-                        return Err(Error::Invalid("invalid applet name".into()));
-                    }
-                    let target = input_paths
-                        .get(input)
-                        .ok_or_else(|| Error::Invalid(format!("missing input path {input}")))?;
-                    symlink(target, destination.join(applet))?;
-                }
-            }
-            BuildOperation::ReplaceOne {
-                path: _,
-                input,
-                token,
-                replacement,
-            } => {
-                let _ = inputs
-                    .get(input)
-                    .ok_or_else(|| Error::Invalid(format!("missing input {input}")))?;
-                if std::fs::symlink_metadata(&destination)?
-                    .file_type()
-                    .is_symlink()
-                {
-                    return Err(Error::Invalid(
-                        "guarded replacement target is a symlink".into(),
-                    ));
-                }
-                let contents = std::fs::read_to_string(&destination)?;
-                if contents.matches(token).count() != 1 {
-                    return Err(Error::Invalid(
-                        "guarded replacement expected exactly one match".into(),
-                    ));
-                }
-                std::fs::write(destination, contents.replacen(token, replacement, 1))?;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn safe_build_path(root: &Path, relative: &str) -> Result<PathBuf, Error> {
-    let root = std::fs::canonicalize(root)?;
-    let candidate = root.join(relative);
-    let mut current = root.clone();
-    if let Some(parent) = Path::new(relative).parent() {
-        for component in parent.components() {
-            current.push(component);
-            match std::fs::symlink_metadata(&current) {
-                Ok(meta) if meta.file_type().is_symlink() => {
-                    return Err(Error::Invalid(format!(
-                        "build operation traverses symlink: {relative}"
-                    )));
-                }
-                Ok(meta) if !meta.is_dir() => {
-                    return Err(Error::Invalid(format!(
-                        "build operation parent is not a directory: {relative}"
-                    )));
-                }
-                Ok(_) => (),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
-                Err(e) => return Err(e.into()),
-            }
-        }
-    }
-    if !candidate.starts_with(&root) {
-        return Err(Error::Invalid("build operation escapes build tree".into()));
-    }
-    Ok(candidate)
-}
-fn copy_tree(src: &Path, dst: &Path) -> Result<(), Error> {
-    let meta = std::fs::symlink_metadata(src)?;
-    if meta.file_type().is_symlink() {
-        std::os::unix::fs::symlink(std::fs::read_link(src)?, dst)?;
-    } else if meta.is_dir() {
-        std::fs::create_dir_all(dst)?;
-        for entry in std::fs::read_dir(src)? {
-            let entry = entry?;
-            copy_tree(&entry.path(), &dst.join(entry.file_name()))?;
-        }
-    } else {
-        std::fs::copy(src, dst)?;
-        // Preserve the source mtime: fs::copy stamps every file with "now",
-        // so a source tree whose generated files sort before their generators
-        // (e.g. arparse.c vs arparse.y) would look stale and make would
-        // regenerate them with tools the sandbox may not carry (bison, perl).
-        if let Ok(src_meta) = std::fs::metadata(src) {
-            if let Ok(modified) = src_meta.modified() {
-                use std::os::unix::fs::PermissionsExt;
-                let dst_meta = std::fs::symlink_metadata(dst)?;
-                let original_mode = dst_meta.permissions().mode();
-                let writable = std::fs::Permissions::from_mode((original_mode & !0o222) | 0o200);
-                std::fs::set_permissions(dst, writable)?;
-                if let Ok(f) = std::fs::File::options().write(true).open(dst) {
-                    if f.set_times(std::fs::FileTimes::new().set_modified(modified))
-                        .is_ok()
-                    {
-                        let restore = std::fs::Permissions::from_mode(original_mode);
-                        std::fs::set_permissions(dst, restore)?;
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-fn make_tree_writable(path: &Path) -> Result<(), Error> {
-    use std::os::unix::fs::PermissionsExt;
-    let meta = std::fs::symlink_metadata(path)?;
-    if !meta.file_type().is_symlink() {
-        let mut perms = meta.permissions();
-        perms.set_mode(perms.mode() | 0o200);
-        std::fs::set_permissions(path, perms)?;
-    }
-    if meta.is_dir() {
-        for entry in std::fs::read_dir(path)? {
-            make_tree_writable(&entry?.path())?;
-        }
-    }
-    Ok(())
-}
 /// Encode arbitrary valid IR labels injectively as environment variable suffixes.
 pub fn label_env(prefix: &str, label: &str) -> String {
     format!(
@@ -341,176 +35,31 @@ pub fn label_env(prefix: &str, label: &str) -> String {
             .collect::<String>()
     )
 }
-/// `inputs` maps logical paths to already verified backing objects. `scratch_store`
-/// is a fresh empty directory; only this directory and input mounts are exposed.
-pub fn run(
+
+/// A runtime mount whose source has been checked to stay inside its declared
+/// input and to have the file type its destination requires.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValidatedMount {
+    pub source: PathBuf,
+    pub destination: String,
+}
+
+/// Sandbox used for helper commands that staging operations run (applet
+/// enumeration). Only the named binary and these runtime mounts are visible.
+pub struct OperationSandbox<'a> {
+    pub bwrap: &'a Path,
+    pub mounts: &'a [ValidatedMount],
+}
+
+/// Check every declared runtime mount: the source must stay inside its
+/// declared input after symlink resolution, and its type must match the
+/// destination's expected type.
+pub fn validated_mounts(
     derivation: &Derivation,
     inputs: &BTreeMap<String, PathBuf>,
     labels: &BTreeMap<String, String>,
-    scratch_store: &Path,
-    bwrap: &Path,
-) -> Result<(), Error> {
-    if !derivation.phases.is_empty() {
-        return run_phases(derivation, inputs, labels, scratch_store, bwrap);
-    }
-    if derivation.network
-        && (derivation.outputs.len() != 1
-            || !derivation
-                .outputs
-                .values()
-                .all(|o| matches!(o, Output::Fixed { .. })))
-    {
-        return Err(Error::Invalid(
-            "network access requires exactly one fixed output".into(),
-        ));
-    }
-    if !bwrap.is_absolute() {
-        return Err(Error::Invalid("bubblewrap path must be absolute".into()));
-    }
-    let input = labels
-        .get(&derivation.builder.input)
-        .ok_or_else(|| Error::Invalid("missing builder input".into()))?;
-    let builder = match derivation.inputs.get(&derivation.builder.input) {
-        Some(Input::Seed { .. } | Input::SeedTree { .. }) => input.clone(),
-        Some(Input::Derivation { .. }) => format!("{input}/{}", derivation.builder.path),
-        None => return Err(Error::Invalid("missing builder declaration".into())),
-    };
-    // RUIX_KEEP_BUILD_TREE=1 leaks the build tree for post-mortem debugging
-    // of failed phase runs; scratch entries idle for 24h are pruned anyway.
-    let build_tree = if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
-        tempfile::Builder::new().disable_cleanup(true).tempdir()?
-    } else {
-        tempfile::tempdir()?
-    };
-    let mut operation_inputs = BTreeMap::new();
-    let mut operation_paths = BTreeMap::new();
-    for (label, logical) in labels {
-        if let Some(host) = inputs.get(logical) {
-            operation_inputs.insert(label.clone(), host.clone());
-            operation_paths.insert(label.clone(), logical.clone());
-        }
-    }
-    for phase in &derivation.phases {
-        execute_operations(
-            &phase.operations,
-            &operation_inputs,
-            &operation_paths,
-            build_tree.path(),
-        )?;
-    }
-    // Resolve the builder's ELF closure against a virtual view containing only
-    // declared inputs and runtime mounts. This fails before entering bwrap when
-    // an interpreter or DT_NEEDED library is absent from the declaration.
-    let runtime_view = tempfile::tempdir()?;
-    for (logical, host) in inputs {
-        let target = runtime_view.path().join(logical.trim_start_matches('/'));
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        if std::fs::metadata(host)?.is_dir() {
-            std::os::unix::fs::symlink(host, &target)?;
-        } else {
-            std::os::unix::fs::symlink(host, &target)?;
-        }
-    }
-    for (destination, mount) in &derivation.mounts {
-        let logical = labels
-            .get(&mount.input)
-            .ok_or_else(|| Error::Invalid(format!("missing runtime input {}", mount.input)))?;
-        let base = inputs
-            .get(logical)
-            .ok_or_else(|| Error::Invalid(format!("missing runtime object {logical}")))?;
-        let source = if mount.path == "self" {
-            base.clone()
-        } else {
-            base.join(&mount.path)
-        };
-        let target = runtime_view
-            .path()
-            .join(destination.trim_start_matches('/'));
-        if let Some(parent) = target.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::os::unix::fs::symlink(source, target)?;
-    }
-    // Audit declared input files only when this derivation declares an
-    // execution context (phases or runtime mounts). Helper derivations that
-    // merely copy or assemble data (profile assembly, unpacking) never
-    // execute their inputs, and the consumers of their outputs declare their
-    // own runtime views. The builder binary itself is always audited.
-    if !derivation.phases.is_empty() || !derivation.mounts.is_empty() {
-        for host in inputs.values() {
-            if std::fs::metadata(host)?.is_file() && elf_requirements(host)?.is_some() {
-                audit_elf(host, &[runtime_view.path().to_path_buf()])?;
-            }
-        }
-    }
-    if Path::new(&builder).is_file() {
-        audit_elf(Path::new(&builder), &[runtime_view.path().to_path_buf()])?;
-    }
-    let mut cmd = Command::new(bwrap);
-    cmd.env_clear()
-        .stdin(Stdio::null())
-        .args([
-            "--unshare-user",
-            "--unshare-pid",
-            "--unshare-uts",
-            "--unshare-ipc",
-            "--uid",
-            "0",
-            "--gid",
-            "0",
-            "--hostname",
-            "ruix-build",
-            "--die-with-parent",
-            "--new-session",
-            "--cap-drop",
-            "ALL",
-            "--clearenv",
-            "--dir",
-            "/ruix",
-            "--bind",
-        ])
-        .arg(scratch_store)
-        .arg("/ruix/store")
-        .args(["--bind"])
-        .arg(build_tree.path())
-        .arg("/tmp")
-        .args([
-            "--dev",
-            "/dev",
-            "--proc",
-            "/proc",
-            "--proc",
-            "/proc",
-            "--chdir",
-            "/tmp",
-            "--setenv",
-            "SOURCE_DATE_EPOCH",
-            "1",
-        ]);
-    if !derivation.network {
-        cmd.arg("--unshare-net");
-    }
-    for (logical, host) in inputs {
-        cmd.arg("--ro-bind").arg(host).arg(logical);
-    }
-    if !derivation.mounts.is_empty() {
-        cmd.args([
-            "--dir",
-            "/bin",
-            "--dir",
-            "/lib",
-            "--dir",
-            "/lib64",
-            "--dir",
-            "/etc",
-            "--dir",
-            "/etc/ssl",
-            "--dir",
-            "/etc/ssl/certs",
-        ]);
-    }
+) -> Result<Vec<ValidatedMount>, Error> {
+    let mut mounts = Vec::new();
     for (destination, mount) in &derivation.mounts {
         let logical = labels
             .get(&mount.input)
@@ -530,28 +79,500 @@ pub fn run(
             )));
         }
         let metadata = std::fs::metadata(&source)?;
-        match destination.as_str() {
+        let valid = match destination.as_str() {
             "/lib64/ld-linux-x86-64.so.2"
             | "/lib/ld-musl-x86_64.so.1"
             | "/lib/libc.so"
             | "/bin/sh"
             | "/etc/resolv.conf"
-            | "/etc/ssl/certs/ca-certificates.crt"
-                if metadata.is_file() =>
+            | "/etc/ssl/certs/ca-certificates.crt" => metadata.is_file(),
+            "/lib/x86_64-linux-gnu" | "/tmp/sysroot" => metadata.is_dir(),
+            _ => false,
+        };
+        if !valid {
+            return Err(Error::Invalid(format!(
+                "invalid runtime mount type or destination: {destination}"
+            )));
+        }
+        mounts.push(ValidatedMount {
+            source,
+            destination: destination.clone(),
+        });
+    }
+    Ok(mounts)
+}
+
+/// Bubblewrap invocation shared by every sandboxed command. Network isolation
+/// is added by callers because fixed-output fetches may need the network.
+fn sandbox_command(bwrap: &Path) -> Command {
+    let mut cmd = Command::new(bwrap);
+    cmd.env_clear().stdin(Stdio::null()).args([
+        "--unshare-user",
+        "--unshare-pid",
+        "--unshare-uts",
+        "--unshare-ipc",
+        "--unshare-cgroup-try",
+        "--uid",
+        "0",
+        "--gid",
+        "0",
+        "--hostname",
+        "ruix-build",
+        "--die-with-parent",
+        "--new-session",
+        "--cap-drop",
+        "ALL",
+        "--clearenv",
+        "--dev",
+        "/dev",
+        // A private /proc is required by tools that resolve their own binary
+        // through /proc/self/exe (e.g. the seeded rustc wrapper). With
+        // --unshare-pid it shows only the sandbox's processes.
+        "--proc",
+        "/proc",
+        "--setenv",
+        "SOURCE_DATE_EPOCH",
+        "1",
+    ]);
+    cmd
+}
+
+/// Build a symlink farm presenting declared inputs and runtime mounts at
+/// their logical paths, for static audits.
+fn runtime_view(
+    inputs: &BTreeMap<String, PathBuf>,
+    mounts: &[ValidatedMount],
+) -> Result<tempfile::TempDir, Error> {
+    let view = tempfile::tempdir()?;
+    let entries = inputs
+        .iter()
+        .map(|(logical, host)| (logical.as_str(), host))
+        .chain(mounts.iter().map(|m| (m.destination.as_str(), &m.source)));
+    for (logical, host) in entries {
+        let target = view.path().join(logical.trim_start_matches('/'));
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::os::unix::fs::symlink(host, &target)?;
+    }
+    Ok(view)
+}
+
+/// Audit every ELF file input against the declared runtime view.
+fn audit_file_inputs(inputs: &BTreeMap<String, PathBuf>, view: &Path) -> Result<(), Error> {
+    for host in inputs.values() {
+        if std::fs::metadata(host)?.is_file() && elf_requirements(host)?.is_some() {
+            audit_elf(host, &[view.to_path_buf()])?;
+        }
+    }
+    Ok(())
+}
+
+fn is_label_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b"+-_.".contains(&b)
+}
+
+/// Placeholder substitution for phase strings. A placeholder matches only a
+/// complete label: `@input:sdk` does not rewrite the prefix of `@input:sdk2`.
+struct Substitutions<'a> {
+    inputs: &'a BTreeMap<String, String>,
+    file_seeds: BTreeSet<String>,
+    outputs: Option<&'a BTreeMap<String, String>>,
+    build: Option<&'a str>,
+}
+
+impl Substitutions<'_> {
+    fn label_at<'m>(
+        rest: &str,
+        map: &'m BTreeMap<String, String>,
+    ) -> Option<(usize, &'m String, &'m str)> {
+        let end = rest.bytes().take_while(|b| is_label_byte(*b)).count();
+        map.get_key_value(&rest[..end])
+            .map(|(k, v)| (end, v, k.as_str()))
+    }
+
+    fn apply(&self, s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        let mut i = 0;
+        while i < s.len() {
+            let rest = &s[i..];
+            if let Some(after) = rest.strip_prefix("@input:") {
+                if let Some((len, path, label)) = Self::label_at(after, self.inputs) {
+                    let mut consumed = "@input:".len() + len;
+                    // A single-file seed referenced with the "self" component
+                    // (matching the builder-path convention) resolves to the
+                    // file itself: it is bound as a file at its logical path.
+                    let tail = &after[len..];
+                    if self.file_seeds.contains(label)
+                        && tail.starts_with("/self")
+                        && tail[5..].bytes().next().is_none_or(|b| !is_label_byte(b))
+                    {
+                        consumed += 5;
+                    }
+                    out.push_str(path);
+                    i += consumed;
+                    continue;
+                }
+            } else if let (Some(after), Some(outputs)) =
+                (rest.strip_prefix("@output:"), self.outputs)
+                && let Some((len, path, _)) = Self::label_at(after, outputs)
             {
-                ()
+                out.push_str(path);
+                i += "@output:".len() + len;
+                continue;
+            } else if let (Some(after), Some(build)) = (rest.strip_prefix("@build"), self.build)
+                && after.bytes().next().is_none_or(|b| !is_label_byte(b))
+            {
+                out.push_str(build);
+                i += "@build".len();
+                continue;
             }
-            "/lib/x86_64-linux-gnu" | "/tmp/sysroot" if metadata.is_dir() => (),
-            _ => {
-                return Err(Error::Invalid(format!(
-                    "invalid runtime mount type or destination: {destination}"
-                )));
+            let ch = rest.chars().next().expect("non-empty remainder");
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        out
+    }
+}
+
+/// Expand a derived-environment format. `{}` placeholders consume paths in
+/// order; `{N}` selects path N. The forms cannot be mixed, and every path must
+/// be used. Other braces are literal.
+pub fn format_derived_env(format: &str, paths: &[String]) -> Result<String, Error> {
+    let mut out = String::new();
+    let mut sequential = 0usize;
+    let mut used = vec![false; paths.len()];
+    let mut indexed = false;
+    let mut rest = format;
+    while let Some(pos) = rest.find('{') {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + 1..];
+        let digits = after.bytes().take_while(u8::is_ascii_digit).count();
+        if after[digits..].starts_with('}') {
+            let index = if digits == 0 {
+                sequential += 1;
+                sequential - 1
+            } else {
+                indexed = true;
+                after[..digits]
+                    .parse::<usize>()
+                    .map_err(|_| Error::Invalid(format!("invalid placeholder in {format:?}")))?
+            };
+            let path = paths.get(index).ok_or_else(|| {
+                Error::Invalid(format!(
+                    "derived environment {format:?} has more placeholders than paths"
+                ))
+            })?;
+            used[index] = true;
+            out.push_str(path);
+            rest = &after[digits + 1..];
+        } else {
+            out.push('{');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    if sequential > 0 && indexed {
+        return Err(Error::Invalid(format!(
+            "derived environment {format:?} mixes {{}} and {{N}} placeholders"
+        )));
+    }
+    if used.iter().any(|u| !u) {
+        return Err(Error::Invalid(format!(
+            "derived environment {format:?} does not use every declared path"
+        )));
+    }
+    Ok(out)
+}
+
+fn input_path_string(
+    labels: &BTreeMap<String, String>,
+    input: &str,
+    components: &[String],
+) -> Result<String, Error> {
+    let mut path = labels
+        .get(input)
+        .ok_or_else(|| Error::Invalid(format!("unknown input {input}")))?
+        .clone();
+    for c in components {
+        path.push('/');
+        path.push_str(c);
+    }
+    Ok(path)
+}
+
+/// Run `<binary> --list` inside a sandbox containing only the binary and the
+/// derivation's runtime mounts, and return the applet names it prints.
+fn list_applets(
+    sandbox: &OperationSandbox<'_>,
+    host: &Path,
+    logical: &str,
+) -> Result<Vec<String>, Error> {
+    if !sandbox.bwrap.is_absolute() {
+        return Err(Error::Invalid("bubblewrap path must be absolute".into()));
+    }
+    let mut cmd = sandbox_command(sandbox.bwrap);
+    cmd.arg("--unshare-net")
+        .arg("--ro-bind")
+        .arg(host)
+        .arg(logical);
+    for mount in sandbox.mounts {
+        cmd.arg("--ro-bind")
+            .arg(&mount.source)
+            .arg(&mount.destination);
+    }
+    cmd.args(["--chdir", "/", "--"])
+        .arg(logical)
+        .arg("--list")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = cmd.spawn()?;
+    let mut stdout = Vec::new();
+    child
+        .stdout
+        .take()
+        .expect("piped stdout")
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut stdout)?;
+    let status = child.wait()?;
+    if !status.success() {
+        return Err(Error::Invalid(format!("cannot list applets: {status}")));
+    }
+    if stdout.len() > 1024 * 1024 {
+        return Err(Error::Invalid("applet list exceeds 1 MiB".into()));
+    }
+    let list = String::from_utf8(stdout).map_err(|e| Error::Invalid(e.to_string()))?;
+    let mut applets = Vec::new();
+    for applet in list.lines() {
+        if applet.is_empty() || applet.contains('/') || applet == "." || applet == ".." {
+            return Err(Error::Invalid(format!("invalid applet name {applet:?}")));
+        }
+        applets.push(applet.to_owned());
+    }
+    Ok(applets)
+}
+
+/// Apply declarative IR v4 staging operations to an isolated build tree. No
+/// operation follows a symlink inside the build tree, and helper commands run
+/// only inside `sandbox`.
+pub fn execute_operations(
+    operations: &[BuildOperation],
+    inputs: &BTreeMap<String, PathBuf>,
+    input_paths: &BTreeMap<String, String>,
+    build_tree: &Path,
+    sandbox: &OperationSandbox<'_>,
+) -> Result<(), Error> {
+    let subst = Substitutions {
+        inputs: input_paths,
+        file_seeds: BTreeSet::new(),
+        outputs: None,
+        build: None,
+    };
+    let host_input = |input: &str| {
+        inputs
+            .get(input)
+            .ok_or_else(|| Error::Invalid(format!("missing input {input}")))
+    };
+    // Resolve a source inside a declared input; the input is a trusted,
+    // immutable store object, so canonicalisation is a containment check.
+    let input_source = |input: &str, source: &str| -> Result<PathBuf, Error> {
+        let root = std::fs::canonicalize(host_input(input)?)?;
+        let src = std::fs::canonicalize(root.join(source))?;
+        if !src.starts_with(&root) {
+            return Err(Error::Invalid(format!(
+                "source {source} escapes declared input {input}"
+            )));
+        }
+        Ok(src)
+    };
+    let copy_from_input = |src: &Path, path: &str, make_writable: bool| -> Result<(), Error> {
+        let (parent, name) = match (src.parent(), src.file_name().and_then(|n| n.to_str())) {
+            (Some(p), Some(n)) => (p, n),
+            _ => return Err(Error::Invalid("unsupported copy source".into())),
+        };
+        let src_dir = safefs::open_root(parent)?;
+        let (dst_dir, dst_name) = safefs::open_parent(build_tree, path, true)?;
+        safefs::copy_at(
+            &src_dir,
+            name,
+            &dst_dir,
+            dst_name,
+            safefs::CopyOptions { make_writable },
+        )
+    };
+    for op in operations {
+        match op {
+            BuildOperation::Mkdir { path } => {
+                safefs::open_dir(build_tree, path, true)?;
+            }
+            BuildOperation::Symlink { target, path } => {
+                // Targets may reference declared inputs (@input:<label>[/sub])
+                // which resolve to the input's logical store path, so recipes
+                // can link in-tree prerequisites (e.g. GCC's gmp/mpfr/mpc).
+                safefs::symlink(build_tree, path, &subst.apply(target))?;
+            }
+            BuildOperation::CopyTree {
+                input,
+                source,
+                path,
+                make_writable,
+            } => {
+                let src = input_source(input, source)?;
+                copy_from_input(&src, path, *make_writable)?;
+            }
+            BuildOperation::CopyFile {
+                input,
+                source,
+                path,
+                mode,
+            } => {
+                let src = input_source(input, source)?;
+                if !src.is_file() {
+                    return Err(Error::Invalid(format!(
+                        "copy-file source {source} is not a file"
+                    )));
+                }
+                copy_from_input(&src, path, false)?;
+                if let Some(mode) = mode {
+                    safefs::set_mode(build_tree, path, *mode)?;
+                }
+            }
+            BuildOperation::AppletSymlinks { input, path } => {
+                let binary = host_input(input)?;
+                let logical = input_paths
+                    .get(input)
+                    .ok_or_else(|| Error::Invalid(format!("missing input path {input}")))?;
+                let applets = list_applets(sandbox, binary, logical)?;
+                safefs::open_dir(build_tree, path, true)?;
+                for applet in applets {
+                    safefs::symlink(build_tree, &format!("{path}/{applet}"), logical)?;
+                }
+            }
+            BuildOperation::ReplaceOne {
+                path,
+                input,
+                token,
+                replacement,
+            } => {
+                host_input(input)?;
+                if safefs::kind_of(build_tree, path)? != Some(safefs::Kind::File) {
+                    return Err(Error::Invalid(format!(
+                        "guarded replacement target {path} is not a regular file"
+                    )));
+                }
+                let contents = safefs::read_to_string(build_tree, path)?;
+                if contents.matches(token.as_str()).count() != 1 {
+                    return Err(Error::Invalid(
+                        "guarded replacement expected exactly one match".into(),
+                    ));
+                }
+                safefs::write_file(
+                    build_tree,
+                    path,
+                    contents.replacen(token.as_str(), replacement, 1).as_bytes(),
+                )?;
             }
         }
-        if destination == "/tmp/sysroot" {
-            cmd.arg("--dir").arg(destination);
+    }
+    Ok(())
+}
+
+fn keep_or_temp() -> Result<tempfile::TempDir, Error> {
+    // RUIX_KEEP_BUILD_TREE=1 leaks the build tree for post-mortem debugging.
+    Ok(if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
+        tempfile::Builder::new().disable_cleanup(true).tempdir()?
+    } else {
+        tempfile::tempdir()?
+    })
+}
+
+/// `inputs` maps logical paths to already verified backing objects. `scratch_store`
+/// is a fresh empty directory; only this directory and input mounts are exposed.
+pub fn run(
+    derivation: &Derivation,
+    inputs: &BTreeMap<String, PathBuf>,
+    labels: &BTreeMap<String, String>,
+    scratch_store: &Path,
+    bwrap: &Path,
+) -> Result<(), Error> {
+    if !bwrap.is_absolute() {
+        return Err(Error::Invalid("bubblewrap path must be absolute".into()));
+    }
+    if !derivation.phases.is_empty() {
+        return run_phases(derivation, inputs, labels, scratch_store, bwrap);
+    }
+    if derivation.network
+        && (derivation.outputs.len() != 1
+            || !derivation
+                .outputs
+                .values()
+                .all(|o| matches!(o, Output::Fixed { .. })))
+    {
+        return Err(Error::Invalid(
+            "network access requires exactly one fixed output".into(),
+        ));
+    }
+    let input = labels
+        .get(&derivation.builder.input)
+        .ok_or_else(|| Error::Invalid("missing builder input".into()))?;
+    let builder = match derivation.inputs.get(&derivation.builder.input) {
+        Some(Input::Seed { .. } | Input::SeedTree { .. }) => input.clone(),
+        Some(Input::Derivation { .. }) => format!("{input}/{}", derivation.builder.path),
+        None => return Err(Error::Invalid("missing builder declaration".into())),
+    };
+    let mounts = validated_mounts(derivation, inputs, labels)?;
+    // Resolve the builder's ELF closure against a virtual view containing only
+    // declared inputs and runtime mounts. This fails before entering bwrap when
+    // an interpreter or DT_NEEDED library is absent from the declaration.
+    let view = runtime_view(inputs, &mounts)?;
+    // Audit declared input files only when this derivation declares an
+    // execution context (runtime mounts). Helper derivations that merely copy
+    // or assemble data (profile assembly, unpacking) never execute their
+    // inputs, and the consumers of their outputs declare their own runtime
+    // views. The builder binary itself is always audited.
+    if !mounts.is_empty() {
+        audit_file_inputs(inputs, view.path())?;
+    }
+    let builder_host = audit::resolve_in_view(view.path(), &builder)?.ok_or_else(|| {
+        Error::Invalid(format!(
+            "builder {builder} does not resolve to a file in its declared input"
+        ))
+    })?;
+    audit_executable(&builder_host, &[view.path().to_path_buf()])?;
+    let build_tree = keep_or_temp()?;
+    let mut cmd = sandbox_command(bwrap);
+    cmd.args(["--dir", "/ruix", "--bind"])
+        .arg(scratch_store)
+        .arg("/ruix/store")
+        .arg("--bind")
+        .arg(build_tree.path())
+        .arg("/tmp")
+        .args(["--chdir", "/tmp"]);
+    if !derivation.network {
+        cmd.arg("--unshare-net");
+    }
+    for (logical, host) in inputs {
+        cmd.arg("--ro-bind").arg(host).arg(logical);
+    }
+    if !mounts.is_empty() {
+        for dir in [
+            "/bin",
+            "/lib",
+            "/lib64",
+            "/etc",
+            "/etc/ssl",
+            "/etc/ssl/certs",
+        ] {
+            cmd.args(["--dir", dir]);
         }
-        cmd.arg("--ro-bind").arg(source).arg(destination);
+    }
+    for mount in &mounts {
+        if mount.destination == "/tmp/sysroot" {
+            cmd.arg("--dir").arg(&mount.destination);
+        }
+        cmd.arg("--ro-bind")
+            .arg(&mount.source)
+            .arg(&mount.destination);
     }
     for (label, logical) in labels {
         cmd.arg("--setenv")
@@ -574,6 +595,74 @@ pub fn run(
     Ok(())
 }
 
+/// Collect bounded diagnostics after a failed phase without following any
+/// symlink the build left in its tree.
+fn phase_failure_context(tree: &Path, phase: &ruix_common::BuildPhase) -> String {
+    let mut text = String::new();
+    for name in [
+        format!("{}.stderr", phase.name),
+        format!("{}.stdout", phase.name),
+        "configure.stderr".into(),
+        "configure.stdout".into(),
+    ] {
+        if let Ok(log) = safefs::read_tail(tree, &name, 64 * 1024) {
+            let tail: Vec<&str> = log.lines().rev().take(20).collect();
+            text.push_str(&format!(
+                "\n--- {name} tail ---\n{}",
+                tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+            ));
+        }
+    }
+    let cwd = phase
+        .working_directory
+        .as_deref()
+        .and_then(|cwd| cwd.strip_prefix("@build/"));
+    let mut config_logs = Vec::new();
+    if let Some(rel) = cwd {
+        config_logs.push(format!("{rel}/config.log"));
+    }
+    config_logs.push("config.log".into());
+    for candidate in config_logs {
+        if let Ok(log) = safefs::read_tail(tree, &candidate, 64 * 1024) {
+            let tail: Vec<&str> = log.lines().rev().take(30).collect();
+            text.push_str(&format!(
+                "\n--- {candidate} tail ---\n{}",
+                tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+            ));
+            break;
+        }
+    }
+    if text.is_empty() {
+        // Nothing recognizable: list the phase cwd so the failure is at least
+        // locatable.
+        let listing = |rel: Option<&str>| {
+            safefs::list_dir(tree, rel).map(|entries| {
+                entries
+                    .into_iter()
+                    .take(50)
+                    .map(|(name, kind)| {
+                        if kind == safefs::Kind::Dir {
+                            format!("{name}/")
+                        } else {
+                            name
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            })
+        };
+        if let Some(rel) = cwd
+            && let Ok(names) = listing(Some(rel))
+        {
+            text.push_str(&format!("\ncwd listing: {names}"));
+        }
+        if let Ok(names) = listing(None) {
+            text.push_str(&format!("\n/tmp listing: {names}"));
+        }
+    }
+    text
+}
+
 fn run_phases(
     d: &Derivation,
     inputs: &BTreeMap<String, PathBuf>,
@@ -581,21 +670,11 @@ fn run_phases(
     scratch: &Path,
     bwrap: &Path,
 ) -> Result<(), Error> {
-    if !bwrap.is_absolute() {
-        return Err(Error::Invalid("bubblewrap path must be absolute".into()));
-    }
-    // Phase derivations stage and build inside their own build tree; leak it
-    // when RUIX_KEEP_BUILD_TREE=1 for post-mortem debugging.
-    let build_tree = if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
-        tempfile::Builder::new().disable_cleanup(true).tempdir()?
-    } else {
-        tempfile::tempdir()?
-    };
-    let tree = if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
-        tempfile::Builder::new().disable_cleanup(true).tempdir()?
-    } else {
-        tempfile::tempdir()?
-    };
+    let mounts = validated_mounts(d, inputs, labels)?;
+    let view = runtime_view(inputs, &mounts)?;
+    audit_file_inputs(inputs, view.path())?;
+    // Phase derivations stage and build inside their own build tree.
+    let tree = keep_or_temp()?;
     let mut op_inputs = BTreeMap::new();
     let mut op_paths = BTreeMap::new();
     for (label, logical) in labels {
@@ -604,47 +683,47 @@ fn run_phases(
             op_paths.insert(label.clone(), logical.clone());
         }
     }
-    let outputs: BTreeMap<_, _> = d
-        .outputs
-        .keys()
-        .map(|n| {
-            Ok((
-                n.clone(),
-                scratch.join(
-                    d.output_path(n)
-                        .map_err(|e| Error::Invalid(e.to_string()))?
-                        .rsplit('/')
-                        .next()
-                        .unwrap(),
-                ),
-            ))
-        })
-        .collect::<std::result::Result<_, Error>>()?;
-    let output_logical: BTreeMap<_, _> = d
-        .outputs
-        .keys()
-        .map(|n| {
-            Ok((
-                n.clone(),
-                d.output_path(n)
-                    .map_err(|e| Error::Invalid(e.to_string()))?,
-            ))
-        })
-        .collect::<std::result::Result<_, Error>>()?;
-    for out in outputs.values() {
-        std::fs::create_dir_all(out)?;
+    let mut outputs = BTreeMap::new();
+    let mut output_logical = BTreeMap::new();
+    for name in d.outputs.keys() {
+        let logical = d
+            .output_path(name)
+            .map_err(|e| Error::Invalid(e.to_string()))?;
+        let base = logical
+            .rsplit('/')
+            .next()
+            .ok_or_else(|| Error::Invalid("invalid output path".into()))?;
+        let host = scratch.join(base);
+        std::fs::create_dir_all(&host)?;
+        outputs.insert(name.clone(), host);
+        output_logical.insert(name.clone(), logical);
     }
+    let subst = Substitutions {
+        inputs: labels,
+        file_seeds: d
+            .inputs
+            .iter()
+            .filter(|(_, i)| matches!(i, Input::Seed { .. }))
+            .map(|(k, _)| k.clone())
+            .collect(),
+        outputs: Some(&output_logical),
+        build: Some("/tmp"),
+    };
+    let sandbox = OperationSandbox {
+        bwrap,
+        mounts: &mounts,
+    };
     for phase in &d.phases {
-        if std::env::var_os("RUIX_DEBUG_REPLACE").is_some() {
-            eprintln!("run_phases: entering phase {}", phase.name);
-        }
         let fail = |e: Error| Error::Invalid(format!("phase {}: {e}", phase.name));
-        execute_operations(&phase.operations, &op_inputs, &op_paths, tree.path()).map_err(fail)?;
+        execute_operations(
+            &phase.operations,
+            &op_inputs,
+            &op_paths,
+            tree.path(),
+            &sandbox,
+        )
+        .map_err(fail)?;
         for f in &phase.generated_files {
-            let dest = safe_build_path(tree.path(), &f.path)?;
-            if let Some(p) = dest.parent() {
-                std::fs::create_dir_all(p)?;
-            }
             let content = if f.content_parts.is_empty() {
                 f.contents.clone()
             } else {
@@ -653,284 +732,125 @@ fn run_phases(
                     match p {
                         ruix_common::GeneratedFilePart::Literal { text } => s.push_str(text),
                         ruix_common::GeneratedFilePart::InputPath { input, components } => {
-                            let mut v = labels
-                                .get(input)
-                                .ok_or_else(|| Error::Invalid(format!("unknown input {input}")))?
-                                .clone();
-                            for c in components {
-                                v.push('/');
-                                v.push_str(c);
-                            }
-                            s.push_str(&v);
+                            s.push_str(&input_path_string(labels, input, components)?)
                         }
                     }
                 }
                 s
             };
-            std::fs::write(dest, content).map_err(|e| fail(e.into()))?;
+            safefs::write_file(tree.path(), &f.path, content.as_bytes()).map_err(fail)?;
         }
+        let phase_inputs: BTreeSet<&str> = phase.inputs.iter().map(String::as_str).collect();
+        let phase_outputs: BTreeSet<&str> = phase.outputs.iter().map(String::as_str).collect();
+        let mut env = d.env.clone();
+        env.extend(phase.env.clone());
         for e in &phase.derived_env {
-            let mut value = e.format.clone();
-            for (i, p) in e.input_paths.iter().enumerate() {
-                let base = labels
-                    .get(&p.input)
-                    .ok_or_else(|| Error::Invalid(format!("unknown input {}", p.input)))?;
-                let path = p.components.iter().fold(base.clone(), |mut a, b| {
-                    a.push('/');
-                    a.push_str(b);
-                    a
-                });
-                value = value.replace(&format!("{{{i}}}"), &path);
-            }
+            let paths = e
+                .input_paths
+                .iter()
+                .map(|p| input_path_string(labels, &p.input, &p.components))
+                .collect::<Result<Vec<_>, _>>()?;
+            env.insert(
+                e.key.clone(),
+                format_derived_env(&e.format, &paths).map_err(fail)?,
+            );
         }
-        let file_seed_labels: std::collections::BTreeSet<String> = d
-            .inputs
-            .iter()
-            .filter(|(_, i)| matches!(i, ruix_common::Input::Seed { .. }))
-            .map(|(k, _)| k.clone())
-            .collect();
-        let replace = |s: &str| {
-            let mut v = s.to_string();
-            if std::env::var_os("RUIX_DEBUG_REPLACE").is_some() && v.contains("@input:") {
-                eprintln!("replace: {v} over {} labels", labels.len());
-            }
-            for (k, path) in labels {
-                // A single-file seed referenced with the "self" component
-                // (matching the builder-path convention) resolves to the file
-                // itself: the seed is bound as a file at the logical path, so
-                // /self is not a real child of the mount.
-                if file_seed_labels.contains(k) {
-                    v = v.replace(&format!("@input:{k}/self"), path);
-                }
-                v = v.replace(&format!("@input:{k}/"), &format!("{path}/"));
-                v = v.replace(&format!("@input:{k}"), path);
-            }
-            for (k, path) in &output_logical {
-                v = v.replace(&format!("@output:{k}"), path);
-            }
-            v.replace("@build", "/tmp")
-        };
-        let mut cmd = Command::new(bwrap);
-        cmd.env_clear()
-            .stdin(Stdio::null())
-            .stdout(Stdio::from(std::fs::File::create(
-                tree.path().join(format!("{}.stdout", phase.name)),
-            )?))
-            .stderr(Stdio::from(std::fs::File::create(
-                tree.path().join(format!("{}.stderr", phase.name)),
-            )?));
-        cmd.args([
-            "--unshare-user",
-            "--unshare-pid",
-            "--unshare-uts",
-            "--unshare-ipc",
-            "--unshare-net",
-            "--uid",
-            "0",
-            "--gid",
-            "0",
-            "--die-with-parent",
-            "--new-session",
-            "--cap-drop",
-            "ALL",
-            "--clearenv",
-            "--dir",
-            "/ruix",
-            "--bind",
-        ])
-        .arg(scratch)
-        .arg("/ruix/store")
-        .args(["--bind"])
-        .arg(tree.path())
-        .arg("/tmp")
-        .args([
-            "--dev",
-            "/dev",
-            // A private /proc is required by tools that resolve their own
-            // binary through /proc/self/exe (e.g. the seeded rustc wrapper).
-            // With --unshare-pid it shows only the sandbox's processes.
-            "--proc",
-            "/proc",
-            "--setenv",
-            "SOURCE_DATE_EPOCH",
-            "1",
-        ]);
-        for (logical, host) in inputs {
-            cmd.arg("--ro-bind").arg(host).arg(logical);
-        }
-        // Runtime mounts (declared loaders, tools) bind read-only at their
-        // destinations so dynamically linked binaries can execute.
-        for (destination, mount) in &d.mounts {
+        let stdout = safefs::create_file(tree.path(), &format!("{}.stdout", phase.name), 0o644)
+            .map_err(fail)?;
+        let stderr = safefs::create_file(tree.path(), &format!("{}.stderr", phase.name), 0o644)
+            .map_err(fail)?;
+        let mut cmd = sandbox_command(bwrap);
+        cmd.stdout(Stdio::from(stdout))
+            .stderr(Stdio::from(stderr))
+            .args(["--unshare-net", "--dir", "/ruix/store", "--bind"])
+            .arg(tree.path())
+            .arg("/tmp");
+        // Only the phase's declared inputs are visible. Runtime mounts bind
+        // their validated sources independently of the input list.
+        for label in &phase.inputs {
             let logical = labels
-                .get(&mount.input)
-                .ok_or_else(|| Error::Invalid("runtime mount missing input label".into()))?;
+                .get(label)
+                .ok_or_else(|| Error::Invalid(format!("phase input {label} has no label")))?;
             let host = inputs
                 .get(logical)
-                .ok_or_else(|| Error::Invalid("runtime mount missing input".into()))?;
-            let source = if mount.path == "self" {
-                host.clone()
-            } else {
-                host.join(&mount.path)
-            };
-            cmd.arg("--ro-bind").arg(source).arg(destination);
+                .ok_or_else(|| Error::Invalid(format!("phase input {label} is missing")))?;
+            cmd.arg("--ro-bind").arg(host).arg(logical);
         }
-        for o in &phase.outputs {
-            let host = outputs.get(o).ok_or_else(|| {
-                Error::Invalid(format!("phase {} unknown output {o}", phase.name))
-            })?;
-            let logical = &output_logical[o];
-            cmd.arg("--bind").arg(host).arg(logical);
+        for mount in &mounts {
+            cmd.arg("--ro-bind")
+                .arg(&mount.source)
+                .arg(&mount.destination);
+        }
+        // Declared phase outputs are writable; the others stay read-only.
+        for (name, host) in &outputs {
+            let flag = if phase_outputs.contains(name.as_str()) {
+                "--bind"
+            } else {
+                "--ro-bind"
+            };
+            cmd.arg(flag).arg(host).arg(&output_logical[name]);
         }
         cmd.arg("--chdir").arg(
             phase
                 .working_directory
                 .as_deref()
-                .map(replace)
+                .map(|w| subst.apply(w))
                 .unwrap_or_else(|| "/tmp".into()),
         );
-        let mut env = d.env.clone();
-        env.extend(phase.env.clone());
-        for e in &phase.derived_env {
-            let mut value = e.format.clone();
-            for (i, p) in e.input_paths.iter().enumerate() {
-                let mut path = labels
-                    .get(&p.input)
-                    .ok_or_else(|| Error::Invalid("derived env input missing".into()))?
-                    .clone();
-                for c in &p.components {
-                    path.push('/');
-                    path.push_str(c);
-                }
-                value = value.replace(&format!("{{{i}}}"), &path);
-            }
-            env.insert(e.key.clone(), value);
-        }
         for (k, v) in env {
-            cmd.arg("--setenv").arg(k).arg(replace(&v));
+            cmd.arg("--setenv").arg(k).arg(subst.apply(&v));
         }
-        for (k, path) in labels {
-            cmd.arg("--setenv").arg(label_env("INPUT", k)).arg(path);
+        for (label, logical) in labels {
+            if phase_inputs.contains(label.as_str()) {
+                cmd.arg("--setenv")
+                    .arg(label_env("INPUT", label))
+                    .arg(logical);
+            }
         }
-        if std::env::var_os("RUIX_DEBUG_REPLACE").is_some() {
-            eprintln!("bwrap args: {:?}", cmd.get_args().collect::<Vec<_>>());
+        for (name, logical) in &output_logical {
+            cmd.arg("--setenv")
+                .arg(label_env("OUTPUT", name))
+                .arg(logical);
         }
         let status = cmd
             .arg("--")
-            .arg(replace(&phase.argv[0]))
-            .args(phase.argv.iter().skip(1).map(|s| replace(s)))
+            .args(phase.argv.iter().map(|s| subst.apply(s)))
             .status()
-            .map_err(|e| {
-                eprintln!("bwrap spawn failed for phase {}: {e}", phase.name);
-                fail(e.into())
-            })?;
+            .map_err(|e| fail(e.into()))?;
         if !status.success() {
-            // Surface the tail of any config.log the phase left behind so
-            // failures are diagnosable without reproducing the sandbox. The
-            // phase cwd inside the sandbox maps into the build tree.
-            let mut log_tail = String::new();
-            // The sandbox /tmp maps to this tree; the phase cwd maps inside it.
-            let mut log_candidates: Vec<std::path::PathBuf> = Vec::new();
-            if let Some(cwd) = &phase.working_directory {
-                let rel = cwd.trim_start_matches("@build/");
-                log_candidates.push(tree.path().join(rel).join("config.log"));
-            }
-            log_candidates.push(tree.path().join("config.log"));
-            let phase_logs: Vec<String> = vec![
-                format!("{}.stderr", phase.name),
-                format!("{}.stdout", phase.name),
-                "configure.stderr".into(),
-                "configure.stdout".into(),
-            ];
-            for name in phase_logs {
-                {
-                    let candidate = tree.path().join(&name);
-                    if let Ok(log) = std::fs::read_to_string(&candidate) {
-                        let tail: Vec<&str> = log.lines().rev().take(20).collect();
-                        log_tail.push_str(&format!(
-                            "\n--- {} tail ---\n{}",
-                            name,
-                            tail.into_iter().rev().collect::<Vec<_>>().join("\n")
-                        ));
-                    }
-                }
-            }
-            for candidate in &log_candidates {
-                if let Ok(log) = std::fs::read_to_string(candidate) {
-                    let tail: Vec<&str> = log.lines().rev().take(30).collect();
-                    let tail_text = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
-                    log_tail.push_str(&format!(
-                        "\n--- {} tail ---\n{}",
-                        candidate.file_name().unwrap_or_default().to_string_lossy(),
-                        tail_text
-                    ));
-                    break;
-                }
-            }
-            if log_tail.is_empty() {
-                // Nothing recognizable: list the phase cwd so the failure is
-                // at least locatable.
-                if let Some(cwd) = &phase.working_directory {
-                    let rel = cwd.trim_start_matches("@build/");
-                    if let Ok(entries) = std::fs::read_dir(tree.path().join(rel)) {
-                        let names: Vec<String> = entries
-                            .flatten()
-                            .map(|e| e.file_name().to_string_lossy().into_owned())
-                            .collect();
-                        log_tail = format!(
-                            "cwd listing ({} entries): {}",
-                            names.len(),
-                            names.join(", ")
-                        );
-                    }
-                    if let Ok(entries) = std::fs::read_dir(tree.path()) {
-                        let names: Vec<String> = entries
-                            .flatten()
-                            .map(|e| {
-                                let name = e.file_name().to_string_lossy().into_owned();
-                                let kind = if e.path().is_dir() { "/" } else { "" };
-                                format!("{name}{kind}")
-                            })
-                            .collect();
-                        log_tail.push_str(&format!("\n/tmp listing: {}", names.join(", ")));
-                    }
-                    if let Ok(entries) = std::fs::read_dir(tree.path().join("source")) {
-                        let names: Vec<String> = entries
-                            .flatten()
-                            .take(20)
-                            .map(|e| e.file_name().to_string_lossy().into_owned())
-                            .collect();
-                        log_tail.push_str(&format!("\n/tmp/source listing: {}", names.join(", ")));
-                    } else {
-                        log_tail.push_str("\n/tmp/source: MISSING");
-                    }
-                }
-            }
+            let context = phase_failure_context(tree.path(), phase);
             return Err(Error::Invalid(format!(
-                "phase {} failed with {status}; logs: {}{}",
+                "phase {} failed with {status}; logs: {}{context}",
                 phase.name,
                 tree.path().display(),
-                if log_tail.is_empty() {
-                    String::new()
-                } else {
-                    format!("\n--- config.log tail ---\n{log_tail}")
-                }
             )));
         }
         for install in &phase.installs {
+            if !phase_outputs.contains(install.output.as_str()) {
+                return Err(fail(Error::Invalid(format!(
+                    "install targets output {} not declared by the phase",
+                    install.output
+                ))));
+            }
             let out = outputs
                 .get(&install.output)
                 .ok_or_else(|| Error::Invalid(format!("phase {} unknown output", phase.name)))?;
             for (src, dst) in install.sources.iter().zip(&install.destinations) {
-                let from = safe_build_path(tree.path(), src)?;
-                let to = out.join(dst);
-                if let Some(p) = to.parent() {
-                    std::fs::create_dir_all(p)?;
-                }
-                if from.is_dir() {
-                    copy_tree(&from, &to)?;
-                } else {
-                    std::fs::copy(from, to)?;
-                }
+                // A top-level source symlink is resolved inside the build
+                // tree's sandbox view; nested symlinks are copied verbatim.
+                let resolved = safefs::resolve_in_tree(tree.path(), src, "/tmp").map_err(fail)?;
+                let (src_dir, src_name) = safefs::open_parent(tree.path(), &resolved, false)?;
+                let (dst_dir, dst_name) = safefs::open_parent(out, dst, true).map_err(fail)?;
+                safefs::copy_at(
+                    &src_dir,
+                    src_name,
+                    &dst_dir,
+                    dst_name,
+                    safefs::CopyOptions {
+                        make_writable: false,
+                    },
+                )
+                .map_err(fail)?;
             }
         }
     }
@@ -938,188 +858,4 @@ fn run_phases(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ruix_common::{BuilderRef, Output};
-    use std::{fs, os::unix::fs::symlink};
-
-    #[test]
-    fn staging_operations_copy_writable_symlink_and_guarded_rewrite() {
-        use ruix_common::BuildOperation as Op;
-        let tmp = tempfile::tempdir().unwrap();
-        let input = tmp.path().join("input");
-        let build = tmp.path().join("build");
-        fs::create_dir_all(&input).unwrap();
-        fs::create_dir_all(&build).unwrap();
-        fs::write(input.join("Makefile"), "x /bin/pwd y").unwrap();
-        let mut inputs = BTreeMap::new();
-        inputs.insert("src".into(), input.clone());
-        execute_operations(
-            &[
-                Op::Mkdir {
-                    path: "tools".into(),
-                },
-                Op::CopyTree {
-                    input: "src".into(),
-                    source: "Makefile".into(),
-                    path: "source/Makefile".into(),
-                    make_writable: true,
-                },
-                Op::ReplaceOne {
-                    input: "src".into(),
-                    path: "source/Makefile".into(),
-                    token: "/bin/pwd".into(),
-                    replacement: "pwd".into(),
-                },
-                Op::Symlink {
-                    target: "../source".into(),
-                    path: "tools/source".into(),
-                },
-            ],
-            &inputs,
-            &BTreeMap::from([("src".to_string(), "/ruix/store/source".to_string())]),
-            &build,
-        )
-        .unwrap();
-        assert_eq!(
-            fs::read_to_string(build.join("source/Makefile")).unwrap(),
-            "x pwd y"
-        );
-        assert!(
-            fs::symlink_metadata(build.join("tools/source"))
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
-    }
-
-    #[test]
-    fn guarded_rewrite_fails_without_exactly_one_match() {
-        use ruix_common::BuildOperation::ReplaceOne;
-        let tmp = tempfile::tempdir().unwrap();
-        let source = tmp.path().join("src");
-        let build = tmp.path().join("build");
-        fs::create_dir_all(&build).unwrap();
-        fs::create_dir_all(&source).unwrap();
-        fs::create_dir_all(&build).unwrap();
-        fs::write(build.join("Makefile"), "/bin/pwd /bin/pwd").unwrap();
-        let mut inputs = BTreeMap::new();
-        inputs.insert("src".into(), source);
-        let err = execute_operations(
-            &[ReplaceOne {
-                input: "src".into(),
-                path: "Makefile".into(),
-                token: "/bin/pwd".into(),
-                replacement: "pwd".into(),
-            }],
-            &inputs,
-            &BTreeMap::from([("src".to_string(), "/ruix/store/source".to_string())]),
-            &build,
-        )
-        .unwrap_err();
-        assert!(err.to_string().contains("exactly one"));
-    }
-
-    #[test]
-    fn applet_enumeration_uses_only_the_declared_binary() {
-        use ruix_common::BuildOperation::AppletSymlinks;
-        use std::os::unix::fs::PermissionsExt;
-        let tmp = tempfile::tempdir().unwrap();
-        let binary = tmp.path().join("busybox");
-        let build = tmp.path().join("build");
-        fs::create_dir_all(&build).unwrap();
-        fs::write(&binary, "#!/bin/sh\nprintf 'cp\\nchmod\\n'\n").unwrap();
-        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
-        let mut inputs = BTreeMap::new();
-        inputs.insert("busybox".into(), binary.clone());
-        let paths = BTreeMap::from([("busybox".into(), "/ruix/store/busybox".into())]);
-        execute_operations(
-            &[AppletSymlinks {
-                input: "busybox".into(),
-                path: "tools".into(),
-            }],
-            &inputs,
-            &paths,
-            &build,
-        )
-        .unwrap();
-        assert_eq!(
-            fs::read_link(build.join("tools/cp")).unwrap(),
-            PathBuf::from("/ruix/store/busybox")
-        );
-        assert_eq!(
-            fs::read_link(build.join("tools/chmod")).unwrap(),
-            PathBuf::from("/ruix/store/busybox")
-        );
-    }
-
-    #[test]
-    fn elf_audit_reads_interpreter_and_rejects_missing_runtime() {
-        let executable = Path::new("/bin/ls");
-        let requirements = elf_requirements(executable).unwrap().unwrap();
-        assert!(requirements.interpreter.is_some());
-        assert!(!requirements.needed.is_empty());
-        let error = audit_elf(executable, &[]).unwrap_err();
-        assert!(error.to_string().contains("missing ELF interpreter"));
-    }
-
-    #[test]
-    fn elf_parser_rejects_truncated_elf_and_ignores_scripts() {
-        let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.path().join("bad");
-        fs::write(&file, b"\x7fELF\x02").unwrap();
-        assert!(elf_requirements(&file).is_err());
-        fs::write(&file, b"#!/bin/sh\n").unwrap();
-        assert_eq!(elf_requirements(&file).unwrap(), None);
-    }
-
-    #[test]
-    fn mount_source_cannot_escape_declared_tree() {
-        let tmp = tempfile::tempdir().unwrap();
-        let tree = tmp.path().join("tree");
-        fs::create_dir(&tree).unwrap();
-        symlink("/etc", tree.join("escape")).unwrap();
-        let logical = "/ruix/store/test".to_string();
-        let derivation = Derivation {
-            network: false,
-            name: "mount-test".into(),
-            system: "x86_64-unknown-linux-gnu".into(),
-            builder: BuilderRef {
-                input: "tree".into(),
-                path: "bin/builder".into(),
-            },
-            args: vec![],
-            env: BTreeMap::new(),
-            inputs: BTreeMap::from([(
-                "tree".into(),
-                Input::Derivation {
-                    id: "a".repeat(64),
-                    output: "out".into(),
-                },
-            )]),
-            outputs: BTreeMap::from([("out".into(), Output::Ordinary)]),
-            mounts: BTreeMap::from([(
-                "/lib/x86_64-linux-gnu".into(),
-                ruix_common::RuntimeMount {
-                    input: "tree".into(),
-                    path: "escape".into(),
-                },
-            )]),
-            phases: vec![],
-        };
-        let inputs = BTreeMap::from([(logical.clone(), tree)]);
-        let labels = BTreeMap::from([("tree".into(), logical)]);
-        let error = run(
-            &derivation,
-            &inputs,
-            &labels,
-            tmp.path(),
-            Path::new("/usr/bin/bwrap"),
-        )
-        .unwrap_err();
-        assert!(
-            error.to_string().contains("escapes declared input"),
-            "{error}"
-        );
-    }
-}
+mod tests;
