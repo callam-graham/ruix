@@ -1,0 +1,37 @@
+# sed-4.0.9, for ruix (Phase 7 R2).
+#
+# From live-bootstrap steps/sed-4.0.9/pass1.kaem (commit a49273cb),
+# SPDX-FileCopyrightText: 2021 Andrius Štikonas <andrius@stikonas.eu>
+# SPDX-FileCopyrightText: 2021-22 Samuel Tyler <samuel@samuelt.me>
+# SPDX-FileCopyrightText: 2021 Paul Dersey <pdersey@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# ruix runs it from a writable copy of the step directory with DISTFILES
+# linking the pinned archives; the tarball checksum lines and the final
+# installed-file checksum block are dropped (see live-bootstrap-kaem-step).
+
+set -ex
+
+mkdir -p ${PREFIX}/bin
+
+mkdir build src
+cd build
+
+# Extract
+cp ${DISTFILES}/${pkg}.tar.gz ../src/
+gzip -d -f ../src/${pkg}.tar.gz
+tar xf ../src/${pkg}.tar
+rm -r ../src
+cd ${pkg}
+cp ../../mk/main.mk Makefile
+
+# Create config.h
+catm config.h
+
+# Build
+make -f Makefile LIBC=mes
+
+# Install
+cp sed/sed ${PREFIX}/bin/sed
+chmod 755 ${PREFIX}/bin/sed
+

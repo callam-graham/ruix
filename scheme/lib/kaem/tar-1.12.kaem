@@ -1,0 +1,40 @@
+# tar-1.12, for ruix (Phase 7 R2).
+#
+# From live-bootstrap steps/tar-1.12/pass1.kaem (commit a49273cb),
+# SPDX-FileCopyrightText: 2021 Andrius Štikonas <andrius@stikonas.eu>
+# SPDX-FileCopyrightText: 2021-22 Samuel Tyler <samuel@samuelt.me>
+# SPDX-FileCopyrightText: 2021 Paul Dersey <pdersey@gmail.com>
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# ruix runs it from a writable copy of the step directory with DISTFILES
+# linking the pinned archives; the tarball checksum lines and the final
+# installed-file checksum block are dropped (see live-bootstrap-kaem-step).
+
+set -ex
+
+mkdir -p ${PREFIX}/bin
+
+mkdir build src
+cd build
+
+# Extract
+cp ${DISTFILES}/${pkg}.tar.gz ../src/
+gzip -d -f ../src/${pkg}.tar.gz
+untar --file ../src/${pkg}.tar
+rm -r ../src
+
+cd ${pkg}
+
+# Prepare
+cp ../../mk/main.mk Makefile
+cp ../../files/getdate_stub.c lib/getdate_stub.c
+catm src/create.c.new ../../files/stat_override.c src/create.c
+cp src/create.c.new src/create.c
+
+# Build
+make -f Makefile
+
+# Install
+cp tar ${PREFIX}/bin/tar
+chmod 755 ${PREFIX}/bin/tar
+

@@ -1,0 +1,36 @@
+# oyacc-6.6, for ruix (Phase 7 R2).
+#
+# From live-bootstrap steps/oyacc-6.6/pass1.kaem (commit a49273cb),
+# SPDX-FileCopyrightText: 2025 Samuel Tyler <samuel@samuelt.me>
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# ruix runs it from a writable copy of the step directory with DISTFILES
+# linking the pinned archives; the tarball checksum lines and the final
+# installed-file checksum block are dropped (see live-bootstrap-kaem-step).
+
+set -ex
+
+mkdir -p ${PREFIX}/bin
+
+mkdir build src
+cd build
+
+# Extract
+cp ${DISTFILES}/${pkg}.tar.gz ../src/${pkg}.tar.gz
+gunzip -f ../src/${pkg}.tar.gz
+tar xf ../src/${pkg}.tar
+rm -r ../src/
+cd ${pkg}
+
+# Prepare
+cp ../../mk/main.mk Makefile
+touch config.h
+patch -Np1 -i ../../patches/meslibc.patch
+patch -Np1 -i ../../patches/tcc.patch
+
+# Build
+make
+
+# Install
+make install DESTDIR= BINDIR=${BINDIR} MANDIR=${PREFIX}/share/man
+

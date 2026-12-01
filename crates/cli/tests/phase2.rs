@@ -227,6 +227,6 @@ fn core_phase3_recipes_validate_deterministically_and_reject_malformed_variants(
     ]));
     assert!(
         String::from_utf8_lossy(&checked.stdout)
-            .contains("checked 3 library file(s) and 9 recipe module(s)")
+            .contains("checked 13 library file(s) and 21 recipe module(s)")
     );
 }

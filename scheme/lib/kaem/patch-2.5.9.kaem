@@ -1,0 +1,35 @@
+# patch-2.5.9, for ruix (Phase 7 R2).
+#
+# From live-bootstrap steps/patch-2.5.9/pass1.kaem (commit a49273cb),
+# SPDX-FileCopyrightText: 2021-22 Samuel Tyler <samuel@samuelt.me>
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# ruix runs it from a writable copy of the step directory with DISTFILES
+# linking the pinned archives; the tarball checksum lines and the final
+# installed-file checksum block are dropped (see live-bootstrap-kaem-step).
+
+set -ex
+
+mkdir -p ${PREFIX}/bin
+
+mkdir build
+cd build
+
+# Extract
+ungz --file ${DISTFILES}/${pkg}.tar.gz --output ${pkg}.tar
+untar --file ${pkg}.tar
+rm ${pkg}.tar
+cd ${pkg}
+cp ../../mk/main.mk Makefile
+
+# Create config.h and patchlevel.h
+catm config.h
+catm patchlevel.h
+
+# Build
+make -f Makefile PREFIX=${PREFIX}
+
+# Install
+cp patch ${PREFIX}/bin/patch
+chmod 755 ${PREFIX}/bin/patch
+

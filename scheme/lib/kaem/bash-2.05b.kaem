@@ -1,0 +1,53 @@
+# bash-2.05b, for ruix (Phase 7 R2).
+#
+# From live-bootstrap steps/bash-2.05b/pass1.kaem (commit a49273cb),
+# SPDX-FileCopyrightText: 2022 Andrius Štikonas <andrius@stikonas.eu>
+# SPDX-FileCopyrightText: 2021 Paul Dersey <pdersey@gmail.com>
+# SPDX-FileCopyrightText: 2021-22 Samuel Tyler <samuel@samuelt.me>
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# ruix runs it from a writable copy of the step directory with DISTFILES
+# linking the pinned archives; the tarball checksum lines and the final
+# installed-file checksum block are dropped (see live-bootstrap-kaem-step).
+
+set -ex
+
+mkdir -p ${PREFIX}/bin
+
+mkdir build src
+cd build
+
+# Extract
+cp ${DISTFILES}/${pkg}.tar.gz ../src/
+gzip -d -f ../src/${pkg}.tar.gz
+tar xf ../src/${pkg}.tar
+rm -r ../src/
+cd ${pkg}
+cp ../../mk/main.mk Makefile
+cp ../../mk/builtins.mk builtins/Makefile
+cp ../../mk/common.mk common.mk
+
+# Create various .h files
+touch config.h
+touch include/version.h
+touch include/pipesize.h
+rm y.tab.c y.tab.h parser-built
+
+# Patch
+patch -Np1 -i ../../patches/mes-libc.patch
+patch -Np1 -i ../../patches/tinycc.patch
+patch -Np1 -i ../../patches/missing-defines.patch
+patch -Np1 -i ../../patches/locale.patch
+patch -Np1 -i ../../patches/dev-tty.patch
+
+# Compile
+make mkbuiltins
+cd builtins
+make libbuiltins.a
+cd ..
+make
+
+# Install
+install bash ${PREFIX}/bin/
+install bash ${PREFIX}/bin/sh
+
