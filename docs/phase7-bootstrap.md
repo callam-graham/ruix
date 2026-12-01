@@ -14,7 +14,9 @@ is measured.
 | P7-1 | `ruix seeds` closure report, `--json`, `--inventory`, recorded seed origins | Done |
 | P7-2 | Engine prerequisites: pure Steel language with imports, IR v5 freeze, single-entry chain builds, recipe lint | Done ([IR v5](ir-v5.md)) |
 | R2.1 | stage0-posix 1.9.1 from its hex0 seed, plus a functional check derivation | Done (gate record below) |
-| R2.2+ | GNU Mes, TinyCC, musl, GCC on top of stage0 | Next |
+| R2.2–R2.9 | i386 chain: GNU Mes 0.28 → TinyCC 0.9.26/0.9.27 → make, bash, coreutils … → musl 1.1.24 → binutils 2.30 → GCC 4.0.4 → GCC 4.7.4 (C++) | Done (gate record below) |
+| R2.10–R2.11 | GCC 10.5 as an i686 → x86_64-musl cross compiler with binutils 2.43.1 and musl 1.2.5, then native x86_64 binutils 2.43.1 and GCC 13.4.0, the toolchain that replaces the Buildroot SDK | Done (record below) |
+| R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Next |
 | R1, R3–R6 | Remaining ladder steps | Not started |
 
 This host no longer has the Buildroot-era Phase 6 store, so the R2 chain is
@@ -76,6 +78,191 @@ From review §4 ("Engine work needed first"):
   no "before" document, because this chain starts a new closure; the seeds it
   will replace (the Buildroot SDK, BusyBox and the musl loader) are reported
   in the R2 completion record once a GCC built from this chain exists.
+
+## R2.2–R2.9 gate record: hex0 to GCC 4.7.4 (2026-11-28)
+
+`ruix build scheme/chains/r2.scm` builds 74 derivations from the stage0
+seed and 34 pinned upstream source archives, with no host tools, shell,
+loader or library in any sandbox. The chain follows
+[live-bootstrap](https://github.com/fosslinux/live-bootstrap), pinned at
+commit `a49273cb` as a source archive (`scheme/lib/live-bootstrap.scm`):
+its step directories (makefiles, patches, helper sources) are build inputs,
+and its scripts are adapted into `scheme/lib/kaem/` and `scheme/lib/bash/`,
+each with a header listing the ruix changes.
+
+| Step | Library / entry | Built by | Result |
+|---|---|---|---|
+| R2.2 | `mes.scm` | stage0 M2-Planet, then MesCC | GNU Mes 0.28 + Mes C library, i386 and x86_64 |
+| R2.3 | `tcc.scm` | MesCC → tcc-boot0..2 | TinyCC 0.9.26 (Mes fork), then 0.9.27 |
+| R2.4 | `kaem-tools.scm` | kaem + tcc-0.9.27 | make 3.82, patch 2.5.9, gzip 1.2.4, tar 1.12, sed 4.0.9, bzip2 1.0.8, coreutils 5.0, oyacc 6.6, bash 2.05b |
+| R2.5 | `musl-boot.scm` | bash + tcc | patched tcc (Mes libc) → musl 1.1.24 ×3 and musl-linked tcc ×3 |
+| R2.6 | `musl-tools.scm` | musl-linked tcc | tar, sed and bzip2 against musl, grep 2.4, gawk 3.0.4, diffutils 2.7, m4 1.4.7 |
+| R2.7 | `binutils-boot.scm` | musl-linked tcc | binutils 2.30 (i686) |
+| R2.8 | `gcc-boot.scm` | tcc, with binutils | musl rebuilt with `as`, tcc against it, **GCC 4.0.4** (C, i686-unknown-linux-musl) |
+| R2.9 | `gcc-deps.scm`, `gcc-4.7.4.scm` | GCC 4.0.4 | findutils 4.2.33, GMP 6.2.1, MPFR 4.1.0, MPC 1.2.1, **GCC 4.7.4** (C, C++ with libstdc++) |
+
+**Checks (all are derivations in `r2.scm`, so they rerun when anything
+upstream changes):**
+
+- *Bit-identical to live-bootstrap's own builds.* `live-bootstrap-check`
+  runs stage0's `sha256sum -c` against lines copied from live-bootstrap's
+  `steps/<step>/<step>.<arch>.checksums`. Matches: Mes 0.28 for x86 and
+  amd64 (12 files each: `mes-m2`, crt1, `libc.a`, `libc+tcc.a`,
+  `libmescc.a` and their assembly, the hex2 link files); the Mes C library
+  rebuilt by tcc-0.9.26 (5 files: crt objects, `libc.a`, `libgetopt.a`,
+  `libtcc1.a`); patch, gzip, tar, sed, oyacc (2 files), bash and 60 of the
+  61 coreutils programs; and `simple-patch`. Files that embed their own
+  install paths are excluded and named in the recipes: `mescc.scm`, the tcc
+  and make binaries, bzip2 (debug-info header paths), coreutils' `printf`.
+  These matches are evidence that the chain reproduces an independent
+  project's results, not just its own.
+- *Functional.* `gcc-4.0.4-boot-check` compiles and statically links a C
+  program (qsort, 64-bit integers, floating point) with the new GCC, as and
+  ld against musl; it runs and its transcript is verified by hash.
+  `gcc-4.7.4-check` does the same for a C++ program (strings, containers,
+  algorithms, exceptions, iostreams) with g++ and libstdc++. A wrong
+  expected hash fails the build and registers nothing (checked with a
+  deliberately wrong `live-bootstrap-check`).
+- *Reproducibility.* `TMPDIR=~/ruix-tmp RUIX_REFERENCE_STORE=~/ruix-dev
+  bootstrap/test-source-chain.sh scheme/chains/r2.scm
+  docs/phase7-records/r2-gcc-13.4.0` rebuilt all 74 derivations (through
+  GCC 13.4.0, see R2.10–R2.11 below) in a fresh store, with build trees on
+  ext4, in 17087 s; every output was bit-identical to the development
+  store's, whose GCC 4.7.4 was built on tmpfs. The seed closure is 34
+  `fetched` source archives, no host-provided bytes and no external inputs.
+  Records: [`phase7-records/r2-gcc-13.4.0/`](phase7-records/r2-gcc-13.4.0/)
+  (`seeds.json`, `inventory.json`, `outputs.txt`). Earlier gate runs found
+  two problems, both fixed: binutils 2.30 was not reproducible because the
+  kaem-built tar uses the Mes C library, whose `utime()` is a stub, so
+  extracted files carried extraction times and make's decision to install
+  pregenerated info and man pages varied. A musl-linked tar 1.12 (`tar-1.12-musl`) fixed it.
+  A later gate, with build trees on ext4 instead of tmpfs, found GCC 4.7.4
+  (and so the GCC 10.5 it builds) not reproducible: GCC 4.7.4's libtool
+  merges libstdc++'s convenience libraries in `find` order, which is
+  directory order and differs between filesystems. The step now adds the
+  `| sort` that later libtools have (GCC 10 and 13 already sort).
+- *Seed closure.* `crates/cli/tests/phase7_r2.rs` checks that every R2
+  entry evaluates identically under different ambient environments, that
+  every seed is a pinned `source` archive with a URL, that no derivation
+  has network access, and that no seed closure has external inputs.
+
+**Decisions and departures:**
+
+- **i386 first.** live-bootstrap's `rootfs.py` states that only x86 is
+  supported; its tcc-0.9.27 and later steps are i386-only and it publishes
+  no amd64 checksums past Mes. R2 therefore builds the C bootstrap as i386
+  code on the x86_64 host, as Guix also does for its early x86_64 stages,
+  and crosses to x86_64 at the GCC stage (R2.9+). The x86_64 Mes is kept as
+  a cross-check because it matches live-bootstrap's amd64 checksums.
+- **One store output per package.** live-bootstrap installs everything into
+  one `/usr`. Here each step is its own output: later steps list earlier
+  ones as `tools` (PATH), and compilers name their C library's store paths
+  (`CONFIG_TCC_*`, `C_INCLUDE_PATH`, `LIBRARY_PATH`). Sandboxes mount only
+  declared inputs, not their reference closures, so a compiler's runtime
+  (for example `mes-x86` for tcc's built-in headers) is declared alongside
+  it. This made three live-bootstrap assumptions explicit: tcc-0.9.27 also
+  builds `libgetopt.a` into its own lib dir; the tcc passes name musl's
+  output and their own `lib/tcc`; GCC 4.0.4 and 4.7.4 take `config.sub`
+  from binutils 2.30 because theirs predate `*-linux-musl`.
+- **Tools that this chain has later than live-bootstrap.** live-bootstrap
+  has coreutils 9.4 (with `env`) and bison before GCC 4.7.4; this chain
+  does not, so configure-cache answers stand in where a probe needs them:
+  automake's dependency-style probe (`am_cv_*_dependencies_compiler_type=
+  gcc3`), and the two answers GCC 4.7.4's musl patch adds to
+  `configure.ac` (`gcc_cv_libc_provides_ssp=yes`,
+  `gcc_cv_target_dl_iterate_phdr=yes`). findutils is built for libtool,
+  which needs `find` to merge libstdc++'s convenience libraries (without
+  it, libstdc++.a silently came out with 8 of 124 objects). The tcc-built
+  tools keep live-bootstrap's Mes C library limits; tar was rebuilt against
+  musl, patched to not restore archive owners (the sandbox runs as uid 0
+  in a user namespace and tar 1.12 has no `--no-same-owner`).
+- **Pregenerated files (R3 policy input).** live-bootstrap regenerates
+  every autotools, bison, flex, perl and texinfo output, which needs its
+  long perl/autoconf/automake chain. R2 uses the release tarballs' files
+  instead, so they are trusted as shipped: gawk's `awktab.c`; binutils'
+  configure scripts, parsers, lexers, opcode tables and bfd headers (its
+  live-bootstrap patches only touch generator inputs and are skipped); GCC
+  4.0.4's configure scripts, `c-parse.c`, `gengtype-{yacc,lex}.c`,
+  `ucnid.h`, `plural.c` and `fixincl.x`; the configure scripts and
+  Makefile.in files of GMP, MPFR, MPC and findutils (MPFR's
+  `RedInvLog2Table` *is* regenerated, as upstream does); GCC 4.7.4's
+  configure scripts, `cfns.h`, `gengtype-lex.c`, `plural.c` and
+  `decDPD.h`. bash's `y.tab.c` *is* regenerated
+  (by oyacc), as upstream does. R3 decides whether to replay the
+  regeneration chain.
+- **The bash-era driver** (`scheme/lib/bash/build.sh`) sources
+  live-bootstrap's `helpers.sh` for its default stage functions but has no
+  package repository, fakeroot, stripping or checksum stage; bash is
+  mounted as `/bin/sh` for `#!/bin/sh` scripts (an existing allowed
+  runtime mount).
+- **Front end.** Build scripts are ordinary files read by the new
+  `include-text` form ([IR v5](ir-v5.md)); the IR is unchanged.
+
+## R2.10–R2.11 record: to x86_64 (2026-11-28)
+
+`scheme/lib/cross-x86_64.scm` leaves the i686 chain; `ruix build
+scheme/chains/r2.scm` now builds all 74 derivations from the hex0 seed to
+GCC 13.4.0, and the reproducibility gate above covers them.
+
+| Step | Entry | Built by | Result |
+|---|---|---|---|
+| R2.10 | `cross-x86_64.scm` | GCC 4.7.4 (i686) | binutils 2.43.1 (i686 → x86_64), musl 1.2.5 headers, GCC 10.5 stage 1 (C, libgcc), musl 1.2.5 for x86_64 (static and shared), **GCC 10.5 cross** (C, C++, libstdc++) |
+| R2.11 | `native-x86_64.scm` | GCC 10.5 cross | static-only musl 1.2.5, native x86_64 binutils 2.43.1 and **GCC 13.4.0**, all static programs |
+
+- binutils 2.43.1, GCC 13.4.0, GMP 6.3.0, MPFR 4.1.1, MPC 1.3.1 and musl
+  1.2.5 are the versions Phase 6 pinned from the Buildroot SDK's sources;
+  the GCC 13 step follows Phase 6's configuration (in-tree GMP/MPFR/MPC, C
+  and C++, musl as a sysroot with headers in `/include`). The Phase 6 store
+  is not on this host, so its outputs could not be compared byte for byte;
+  that comparison remains open.
+- **Cross, then native by running x86_64 code.** GCC 10.5 is configured
+  build = host = i686, target = x86_64. Its static x86_64 output runs on
+  the x86_64 host kernel, so the GCC 13 build is configured as native
+  (build = host = target = x86_64) and its generator programs are built
+  and run the same way; no i686 GCC 10 is needed (live-bootstrap builds
+  one, then GCC 15, natively on i686).
+- The i686 host compiler gets its musl through compiler flags
+  (`-idirafter`, `-B`, `-L`), not `C_INCLUDE_PATH`/`LIBRARY_PATH`, which
+  the new cross compiler would also read. Cross compilers name their
+  assembler and linker by absolute store path (`--with-as`, `--with-ld`).
+- **Static host tools.** libtool drops `-static` link flags, so the native
+  binutils and GCC 13 are compiled against a static-only musl
+  (`musl-1.2.5-x86_64-static`) as their sysroot; the GCC 13 they produce
+  keeps the full musl (with `libc.so`) as its target sysroot. GCC 13's
+  target-library configure scripts run dynamically linked test programs,
+  so that step mounts musl's `libc.so` at `/lib/ld-musl-x86_64.so.1` (an
+  existing allowed runtime mount). libstdc++'s makefiles write stamp files
+  with `date`, which this chain lacks; a shim printing the epoch stands in.
+- These large source trees are unpacked by the orchestrator's `unpack`
+  builtin and copied into the build tree. The builtin gives every file the
+  same mtime, so make never regenerates a shipped generated file (an R3
+  exception, as above); GCC 10.5 applies live-bootstrap's three
+  non-autotools patches.
+- **Checks.** `gcc-10.5.0-cross-check` and `gcc-13.4.0-check` compile a
+  static x86_64 C++ program (strings, containers, exceptions, iostreams),
+  run it on this host and verify its transcript. GCC 13's own `gcc`,
+  `cc1` and `cc1plus` are static x86_64 executables (`gcc (GCC) 13.4.0`).
+- Build times on this host (two cores, `-j1`, store publication is
+  fsync-bound on this disk): the GCC 10.5 cross chain 57 min, native
+  binutils and GCC 13.4.0 about 35 min; publishing each unpacked GCC
+  source tree takes several minutes.
+
+## Execution assumptions (kernel and orchestrator)
+
+Phase 7 asks for these to be stated separately from the seed boundary.
+Every build above runs under the host kernel and the trusted orchestrator:
+
+- **Kernel:** Linux with unprivileged user, mount, PID and network
+  namespaces (bubblewrap), and **IA32 emulation** (`CONFIG_IA32_EMULATION`)
+  for the i386 chain. Verified on Linux 7.0.0-3-pve, x86_64. A kernel built
+  by ruix for a self-hosting system must enable IA32 emulation to rebuild
+  R2.
+- **Orchestrator:** the host-built `ruix` binary (fetching, hashing,
+  `unpack` builtin, staging operations, publication) and `/usr/bin/bwrap`.
+  Both stay trusted until R5.
+- **Not used:** any host shell, compiler, loader, library or tool inside a
+  build. Sandboxes see only declared store inputs plus bwrap's minimal
+  `/dev` and a private `/proc`.
 
 ## Trust-reduction ladder
 

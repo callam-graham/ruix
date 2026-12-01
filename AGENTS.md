@@ -37,10 +37,21 @@ recipes are pure Steel libraries (`scheme/lib/`) and entry modules
 (`scheme/chains/`) with `(import "...")`, plan `sources` that `ruix build`
 fetches itself, and the orchestrator `unpack` builtin. `ruix check-recipes`
 rejects literal store paths and raw derivation IDs outside the legacy
-`scheme/packages/`. R2 has started from stage0-posix:
-`ruix build scheme/chains/stage0.scm`, checked by
-`bootstrap/test-source-chain.sh` (two-store reproducibility plus a
-fetched-source-only seed closure; needs network). `ruix gc` refuses a store
+`scheme/packages/`. R2 follows live-bootstrap (pinned as a source archive in
+`scheme/lib/live-bootstrap.scm`) as i386 code, since live-bootstrap supports
+only x86 past Mes; builds need a host kernel with IA32 emulation.
+`ruix build scheme/chains/r2.scm` goes from the hex0 seed to a static
+native x86_64-musl GCC 13.4.0 (per-step entries: `stage0`, `mes`, `tcc`,
+`kaem-tools`, `musl-boot`, `musl-tools`, `binutils-boot`, `gcc-boot`,
+`gcc-deps`, `gcc-4.7.4`, `cross-x86_64`, `native-x86_64`). Heavy
+builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted build scripts live in
+`scheme/lib/kaem/` and `scheme/lib/bash/` and are read with the
+`include-text` form; `live-bootstrap-check` derivations compare outputs with
+live-bootstrap's published checksums. `bootstrap/test-source-chain.sh`
+checks reproducibility (two fresh stores, or one against
+`RUIX_REFERENCE_STORE`) and a fetched-source-only seed closure; it needs
+network. `cargo test -p ruix-cli --test phase7_r2` checks the R2 entries
+without building. `ruix gc` refuses a store
 with no generation or `ruix root` roots unless `--allow-no-roots`, and
 supports `--dry-run`. Phase 5 image choice:
 Syslinux with SeaBIOS (legacy BIOS), using an MBR, FAT boot partition, and ext4

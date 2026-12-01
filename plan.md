@@ -339,6 +339,44 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 7 — 2026-11-28/29 (R2.2–R2.11: hex0 to a native x86_64 GCC
+  13.4.0, on the new LXC development host):** `ruix build
+  scheme/chains/r2.scm` builds 74 derivations from the stage0-posix
+  hex0/kaem seeds and 34 pinned upstream source archives, following live-bootstrap (commit `a49273cb`, pinned as a
+  source archive): GNU Mes 0.28 (i386 and x86_64), TinyCC 0.9.26 → 0.9.27,
+  make/patch/gzip/tar/sed/bzip2/coreutils/oyacc/bash via kaem, musl 1.1.24
+  and musl-linked tcc, tar/sed/bzip2 against musl, grep/gawk/diffutils/m4,
+  binutils 2.30, GCC 4.0.4, findutils/GMP/MPFR/MPC and GCC 4.7.4 (C++).
+  Mes (both architectures), the tcc-built Mes C library, patch, gzip, tar,
+  sed, oyacc, bash, 60/61 coreutils programs and simple-patch are
+  bit-identical to live-bootstrap's published checksums, checked by
+  derivations; GCC functional checks compile, link and run C and C++
+  programs against musl. A fresh-store rebuild of all 74 derivations (through GCC 13.4.0) was
+  bit-identical to the development store (`RUIX_REFERENCE_STORE` gate,
+  records in `docs/phase7-records/r2-gcc-13.4.0/`); the seed closure is 34
+  fetched source archives with no host-provided bytes. The gate runs found
+  and fixed two reproducibility bugs (Mes-libc tar not restoring mtimes;
+  GCC 4.7.4's libtool archiving in directory order). The chain is i386 because live-bootstrap supports only x86
+  past Mes; it relies on IA32 emulation in the host kernel. Release tarball
+  pregenerated files (configure scripts, parsers, tables) are used where
+  live-bootstrap regenerates them, recorded as R3 policy input. Engine: the
+  `include-text` front-end form (IR unchanged); `test-source-chain.sh`
+  gains `RUIX_REFERENCE_STORE` and no longer needs the sqlite3 CLI. Gate
+  record and execution assumptions: `docs/phase7-bootstrap.md`,
+  `docs/phase7-records/r2-gcc-13.4.0/`. Validation: `cargo check
+  --workspace`, `cargo metadata --no-deps --format-version 1`, `cargo fmt
+  --all -- --check` and `RUIX_TEST_AMBIENT=secret CARGO_BUILD_JOBS=1 cargo
+  test --workspace` passed (including the new `phase7_r2` tests); the stage0
+  gate reproduced the recorded R2.1 outputs on this host. The Phase 5 QEMU
+  gate was not rerun (no qemu on this host). R2.10–R2.11 then built a GCC
+  10.5 i686 → x86_64-musl cross toolchain with musl 1.2.5 and binutils
+  2.43.1, and with it static native x86_64 binutils 2.43.1 and GCC
+  13.4.0 (`scheme/lib/cross-x86_64.scm`); C++ checks pass for both
+  compilers, and `r2.scm` now covers 74 derivations, all reproduced by the
+  gate above. Next: R2.12, switching the
+  Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader
+  seeds to this toolchain.
+
 - **Phase 7 — 2026-11-27 (review fixes, engine prerequisites, R2.1 stage0-posix):**
   Fixed the code review's findings across the workspace on branch
   `phase7-review-fixes`: PID 1 reaping and never-exit behaviour, rooted and
@@ -523,8 +561,10 @@ this record after each gate with the demonstration commands/results and remainin
 limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 
 - **Current state:** Phases 0–5 are complete; Phase 6 (self-hosting toolchains)
-  remains open, and Phase 7 (source bootstrap) is in progress at R2 (stage0-posix
-  built; GNU Mes next). Phase 4
+  remains open, and Phase 7 (source bootstrap) is in progress at R2: the
+  chain from the hex0 seed reaches a static native x86_64-musl GCC 13.4.0
+  (via the i386 chain to GCC 4.7.4 and a GCC 10.5 cross compiler); moving
+  the Phase 3–6 entry points onto it (R2.12) is next. Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,
