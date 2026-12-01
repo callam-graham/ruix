@@ -135,6 +135,9 @@
 ;; Splice a group of declarations (for example a library's package set) into
 ;; a module. Nested groups flatten; identical repeated declarations merge.
 (define (declarations . items) (cons "declarations" items))
+;; `(include-text name "path")` binds name to a file's text; the loader reads
+;; the file and binds the value first, so at run time the form just returns it.
+(define (include-text value path) value)
 ;; A pinned upstream seed: an origin plus where the orchestrator may fetch it.
 ;; urls is one string or a list; content is "source" or "binary". Only the
 ;; name and hash enter derivation identity.

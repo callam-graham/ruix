@@ -35,6 +35,7 @@ fn run_entry(path: Option<&Path>, source: &str, entry: &'static str) -> Result<V
             .path
             .as_ref()
             .map_or_else(|| "module".to_string(), |p| p.display().to_string());
+        define_texts(&mut engine, &file.texts);
         let vals = engine
             .run(file.source)
             .map_err(|e| Error(format!("Steel evaluation ({where_}): {e}")))?;
@@ -44,6 +45,12 @@ fn run_entry(path: Option<&Path>, source: &str, entry: &'static str) -> Result<V
         &last.ok_or_else(|| Error(format!("{entry} returned no value")))?,
         0,
     )
+}
+/// Bind a file's `include-text` values before its source runs.
+fn define_texts(engine: &mut Engine, texts: &[(String, String)]) {
+    for (name, text) in texts {
+        engine.register_value(name, SteelVal::StringV(text.clone().into()));
+    }
 }
 /// Flatten `declarations` groups and merge identical repeated declarations.
 fn flatten_declarations(items: &[Value], out: &mut Vec<Value>, depth: usize) -> Result<()> {
@@ -1824,6 +1831,81 @@ mod language_tests {
     }
 
     #[test]
+    fn include_text_binds_file_contents_relative_to_the_including_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = "set -ex\necho \"quoted\" \\\n  ${PREFIX}\n\ttab\n";
+        write(dir.path(), "lib/scripts/build.kaem", script);
+        write(
+            dir.path(),
+            "lib/pkg.scm",
+            &format!(
+                r#"(include-text build-script "scripts/build.kaem")
+                   (define pkg
+                     (package "p" "{SYS}"
+                       (phase-derivation "seed" "self" (list (seed-input "seed" "s")) (list (ordinary-output "out"))
+                         (list (build-phase "run" (list "x") (list) (list) (list "out") (list)
+                                            (configure-options) (working-directory "@build")
+                                            (list (generated-file "build.kaem" build-script)))))))"#
+            ),
+        );
+        let entry = write(
+            dir.path(),
+            "chains/top.scm",
+            &format!(
+                r#"(import "../lib/pkg.scm") (module (origin "s" "{HASH}") pkg (root "p" "out"))"#
+            ),
+        );
+        let plan = evaluate_file(&entry).unwrap();
+        let file = &plan.derivations[0].phases[0].generated_files[0];
+        assert_eq!(file.contents, script);
+        // The text is part of the derivation, so changing it changes identity.
+        let before = plan.derivations[0].id().unwrap();
+        write(dir.path(), "lib/scripts/build.kaem", "changed\n");
+        let after = evaluate_file(&entry).unwrap().derivations[0].id().unwrap();
+        assert_ne!(before, after);
+    }
+
+    #[test]
+    fn include_text_misuse_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), "bin.dat", "\u{0}ok");
+        std::fs::write(dir.path().join("bad.dat"), [0xff, 0xfe]).unwrap();
+        std::fs::create_dir(dir.path().join("subdir")).unwrap();
+        for (source, expected) in [
+            (r#"(include-text t "missing.txt") (module)"#, "missing.txt"),
+            (
+                r#"(include-text t "/etc/passwd") (module)"#,
+                "expected a relative path",
+            ),
+            (r#"(include-text t "bad.dat") (module)"#, "not UTF-8"),
+            (
+                r#"(include-text t "subdir") (module)"#,
+                "not a regular file",
+            ),
+            (
+                r#"(include-text "t" "bin.dat") (module)"#,
+                "include-text takes a name",
+            ),
+            (r#"(include-text t) (module)"#, "include-text takes a name"),
+            (
+                r#"(define (f) (include-text t "bin.dat")) (module)"#,
+                "only allowed at the top level",
+            ),
+            (
+                r#"(define t 1) (include-text t "bin.dat") (module)"#,
+                "duplicate",
+            ),
+        ] {
+            let e = evaluate_file(&write(dir.path(), "top.scm", source))
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains(expected), "{source}: {e}");
+        }
+        let e = err(r#"(include-text t "x.txt") (module)"#);
+        assert!(e.contains("requires a module file path"), "{e}");
+    }
+
+    #[test]
     fn conflicting_duplicates_fail_but_unrooted_library_packages_are_validated_and_dropped() {
         let e = err(&format!(
             r#"(module (source "s" "{HASH}" "https://a.example/s" "source") (source "s" "{HASH}" "https://b.example/s" "source") (unpack "t" "{SYS}" "s" "tar"))"#
@@ -1869,6 +1951,7 @@ pub fn check_library(path: &Path) -> Result<()> {
         .run(CORE)
         .map_err(|e| Error(format!("core contracts: {e}")))?;
     for file in files {
+        define_texts(&mut engine, &file.texts);
         engine
             .run(file.source)
             .map_err(|e| Error(format!("{}: Steel evaluation: {e}", path.display())))?;

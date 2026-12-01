@@ -84,6 +84,14 @@ equivalent declarations, whatever helper functions produced them.
   `(declarations ...)`, which splices a group of declarations into a module.
   Groups flatten, identical repeated declarations merge, and conflicting ones
   are errors.
+- `(include-text name "relative/path")` (added 2026-11-28, front end only)
+  is a top-level definition that binds `name` to the UTF-8 text of a file
+  next to the recipe, read by the loader before evaluation (at most 1 MiB,
+  a regular file, path relative to the including file). Build scripts and
+  patches live as ordinary files (`scheme/lib/kaem/`, `scheme/lib/bash/`)
+  and enter a derivation only where a recipe embeds the text, for example
+  in a `generated-file`; editing the file then changes that derivation's
+  identity like any other content. The IR is unchanged.
 - Every package a module declares is lowered and validated, but the plan
   keeps only the closure of its roots, so a module can import a whole chain
   library and root part of it.

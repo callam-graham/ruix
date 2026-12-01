@@ -13,6 +13,11 @@
 //! `(import "relative/path.scm")` forms must come first; they are resolved by
 //! the Rust loader relative to the importing file and evaluated once each, in
 //! dependency order, before the importing file. Import cycles are errors.
+//!
+//! `(include-text name "relative/path")` is a top-level definition whose value
+//! is the UTF-8 text of a file next to the recipe (a build script or patch).
+//! The loader reads it before evaluation, so recipes stay pure; the text
+//! enters derivation identity only where a recipe embeds it.
 use crate::{Error, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -88,6 +93,9 @@ pub enum FileKind {
 pub struct LoadedFile {
     pub path: Option<PathBuf>,
     pub source: String,
+    /// `include-text` bindings: name and file contents, defined before the
+    /// file's source runs.
+    pub texts: Vec<(String, String)>,
 }
 
 /// Head name of a list form, including the parser's keyword tokens.
@@ -121,8 +129,21 @@ fn list_args(expr: &ExprKind) -> Option<(&[ExprKind], bool)> {
     }
 }
 const SPECIAL: &[&str] = &[
-    "define", "lambda", "let", "let*", "letrec", "if", "cond", "when", "unless", "and", "or",
-    "begin", "else", "import",
+    "define",
+    "lambda",
+    "let",
+    "let*",
+    "letrec",
+    "if",
+    "cond",
+    "when",
+    "unless",
+    "and",
+    "or",
+    "begin",
+    "else",
+    "import",
+    "include-text",
 ];
 
 /// Lexical scope check. `globals` holds every top-level name visible to the
@@ -210,9 +231,9 @@ impl Checker<'_> {
                     Some("when" | "unless" | "and" | "or" | "begin") => args
                         .iter()
                         .try_for_each(|x| self.expr(x, locals, depth + 1)),
-                    Some("import") => {
-                        Err(Error("import is only allowed at the top of a file".into()))
-                    }
+                    Some(form @ ("import" | "include-text")) => Err(Error(format!(
+                        "{form} is only allowed at the top level of a file"
+                    ))),
                     Some(name) if !SPECIAL.contains(&name) && identifier(first).is_none() => {
                         Err(Error(format!("unsupported form {name}")))
                     }
@@ -380,6 +401,8 @@ fn defined_name(args: &[ExprKind]) -> Result<String> {
 struct Shape {
     imports: Vec<String>,
     defines: Vec<String>,
+    /// `include-text` name and relative path, in file order.
+    texts: Vec<(String, String)>,
 }
 fn parse(source: &str) -> Result<Vec<ExprKind>> {
     if source.len() > MAX_FILE {
@@ -390,6 +413,7 @@ fn parse(source: &str) -> Result<Vec<ExprKind>> {
 fn shape(forms: &[ExprKind], kind: FileKind) -> Result<Shape> {
     let mut imports = Vec::new();
     let mut defines = Vec::new();
+    let mut texts = Vec::new();
     let mut seen_other = false;
     for (i, form) in forms.iter().enumerate() {
         let parts = list_args(form).map(|(p, _)| p);
@@ -412,6 +436,18 @@ fn shape(forms: &[ExprKind], kind: FileKind) -> Result<Shape> {
             Some("define") => {
                 seen_other = true;
                 defines.push(defined_name(&parts.unwrap()[1..])?);
+            }
+            Some("include-text") => {
+                seen_other = true;
+                let (name, path) = match parts.unwrap() {
+                    [_, name, ExprKind::Atom(a)] => match (identifier(name), &a.syn.ty) {
+                        (Some(name), TokenType::StringLiteral(s)) => (name, s.to_string()),
+                        _ => return Err(Error(INCLUDE_USAGE.into())),
+                    },
+                    _ => return Err(Error(INCLUDE_USAGE.into())),
+                };
+                defines.push(name.clone());
+                texts.push((name, path));
             }
             _ => {
                 seen_other = true;
@@ -445,7 +481,40 @@ fn shape(forms: &[ExprKind], kind: FileKind) -> Result<Shape> {
     {
         return Err(Error(format!("top-level expression must be {entry}")));
     }
-    Ok(Shape { imports, defines })
+    Ok(Shape {
+        imports,
+        defines,
+        texts,
+    })
+}
+const INCLUDE_USAGE: &str = "include-text takes a name and one string path";
+
+/// Read one `include-text` file relative to the including file.
+fn read_text(base: &Path, relative: &str) -> Result<String> {
+    if relative.is_empty() || relative.starts_with('/') || relative.contains('\0') {
+        return Err(Error(format!(
+            "include-text {relative}: expected a relative path"
+        )));
+    }
+    let target = join_path(base, relative, "include-text")?;
+    let meta = std::fs::metadata(&target)
+        .map_err(|e| Error(format!("include-text {}: {e}", target.display())))?;
+    if !meta.is_file() {
+        return Err(Error(format!(
+            "include-text {}: not a regular file",
+            target.display()
+        )));
+    }
+    if meta.len() > MAX_FILE as u64 {
+        return Err(Error(format!(
+            "include-text {}: exceeds 1 MiB",
+            target.display()
+        )));
+    }
+    let bytes = std::fs::read(&target)
+        .map_err(|e| Error(format!("include-text {}: {e}", target.display())))?;
+    String::from_utf8(bytes)
+        .map_err(|_| Error(format!("include-text {}: not UTF-8 text", target.display())))
 }
 
 /// Lexically normalise `base/relative` without touching the filesystem.
@@ -459,6 +528,11 @@ fn join_import(base: &Path, relative: &str) -> Result<PathBuf> {
             "import {relative}: expected a relative .scm path"
         )));
     }
+    join_path(base, relative, "import")
+}
+
+/// Lexically join a relative path (no absolute or prefix components).
+fn join_path(base: &Path, relative: &str, what: &str) -> Result<PathBuf> {
     let mut out = base.to_path_buf();
     for c in Path::new(relative).components() {
         match c {
@@ -466,12 +540,12 @@ fn join_import(base: &Path, relative: &str) -> Result<PathBuf> {
             Component::ParentDir => {
                 if !out.pop() {
                     return Err(Error(format!(
-                        "import {relative} escapes the filesystem root"
+                        "{what} {relative} escapes the filesystem root"
                     )));
                 }
             }
             Component::CurDir => {}
-            _ => return Err(Error(format!("import {relative}: unsupported path"))),
+            _ => return Err(Error(format!("{what} {relative}: unsupported path"))),
         }
     }
     Ok(out)
@@ -547,7 +621,7 @@ pub fn load(
             for form in &forms {
                 let parts = list_args(form).map(|(p, _)| p);
                 match parts.and_then(|p| p.first()).and_then(head).as_deref() {
-                    Some("import") => {}
+                    Some("import" | "include-text") => {}
                     Some("define") => {
                         let mut locals = Vec::new();
                         checker.body_define(&parts.unwrap()[1..], &mut locals, 0)?;
@@ -555,9 +629,17 @@ pub fn load(
                     _ => checker.expr(form, &mut Vec::new(), 0)?,
                 }
             }
+            let mut texts = Vec::new();
+            for (name, relative) in &shape.texts {
+                let base = path
+                    .and_then(Path::parent)
+                    .ok_or_else(|| Error("include-text requires a module file path".into()))?;
+                texts.push((name.clone(), read_text(base, relative)?));
+            }
             self.order.push(LoadedFile {
                 path: path.map(Path::to_path_buf),
                 source: source.to_owned(),
+                texts,
             });
             // A library exports its own definitions plus what it imported.
             visible.retain(|n| !self.core.contains(n));
