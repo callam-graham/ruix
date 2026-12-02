@@ -551,6 +551,12 @@ fn audit_output_elf(
                     continue;
                 }
                 let dest = view.path().join(directory).join(entry.file_name());
+                // A declared runtime mount at the same path (for example a
+                // profile's lib/ld-musl-x86_64.so.1 that the derivation also
+                // mounts for its input audit) already provides the file.
+                if fs::symlink_metadata(&dest).is_ok() {
+                    continue;
+                }
                 fs::create_dir_all(dest.parent().unwrap())?;
                 std::os::unix::fs::symlink(resolved, dest)?;
             }
@@ -927,6 +933,31 @@ mod tests {
         let mut refs = BTreeSet::new();
         normalize_and_sync(&file, &candidates(), &mut refs).unwrap();
         assert_eq!(refs, BTreeSet::from([DEP.to_string()]));
+    }
+
+    #[test]
+    fn profile_links_may_coincide_with_runtime_mounts_in_the_output_audit() {
+        let t = tempfile::tempdir().unwrap();
+        let musl = t.path().join("musl");
+        fs::create_dir_all(musl.join("lib")).unwrap();
+        fs::write(musl.join("lib/libc.so"), b"not an ELF file").unwrap();
+        let out = t.path().join("out");
+        fs::create_dir_all(out.join("lib")).unwrap();
+        std::os::unix::fs::symlink(
+            format!("{DEP}/lib/libc.so"),
+            out.join("lib/ld-musl-x86_64.so.1"),
+        )
+        .unwrap();
+        let inputs = BTreeMap::from([(DEP.to_string(), musl)]);
+        let labels = BTreeMap::from([("musl".to_string(), DEP.to_string())]);
+        let derivation: Derivation = serde_json::from_value(serde_json::json!({
+            "name": "profile", "system": "x86_64-unknown-linux-gnu",
+            "builder": {"input": "musl", "path": "lib/libc.so"},
+            "args": [], "env": {}, "inputs": {}, "outputs": {},
+            "mounts": {"/lib/ld-musl-x86_64.so.1": {"input": "musl", "path": "lib/libc.so"}}
+        }))
+        .unwrap();
+        audit_output_elf(&out, &inputs, &labels, &derivation).unwrap();
     }
 
     #[test]
