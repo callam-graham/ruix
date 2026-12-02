@@ -102,9 +102,22 @@ pub fn validated_mounts(
     Ok(mounts)
 }
 
+/// The parallelism offered to builds as `RUIX_BUILD_CORES`, like Nix's
+/// `NIX_BUILD_CORES`: the host's `RUIX_BUILD_CORES` when it is a positive
+/// integer, else the available parallelism. It is set at run time and is not
+/// part of any derivation, so recipes that use it must produce the same
+/// output at any value (the reproducibility gates check this).
+pub fn build_cores(host_setting: Option<&str>) -> usize {
+    host_setting
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+}
+
 /// Bubblewrap invocation shared by every sandboxed command. Network isolation
 /// is added by callers because fixed-output fetches may need the network.
 fn sandbox_command(bwrap: &Path) -> Command {
+    let cores = build_cores(std::env::var("RUIX_BUILD_CORES").ok().as_deref());
     let mut cmd = Command::new(bwrap);
     cmd.env_clear().stdin(Stdio::null()).args([
         "--unshare-user",
@@ -133,7 +146,10 @@ fn sandbox_command(bwrap: &Path) -> Command {
         "--setenv",
         "SOURCE_DATE_EPOCH",
         "1",
+        "--setenv",
+        "RUIX_BUILD_CORES",
     ]);
+    cmd.arg(cores.to_string());
     cmd
 }
 

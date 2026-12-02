@@ -694,3 +694,13 @@ int main(void) {
     let out = scratch.join(out.rsplit('/').next().unwrap());
     assert_eq!(fs::read_to_string(out.join("ok")).unwrap(), "x");
 }
+
+#[test]
+fn build_cores_takes_a_positive_host_setting_or_the_available_parallelism() {
+    assert_eq!(build_cores(Some("3")), 3);
+    assert_eq!(build_cores(Some(" 8\n")), 8);
+    let available = std::thread::available_parallelism().map_or(1, |n| n.get());
+    for bad in [None, Some(""), Some("0"), Some("-2"), Some("many")] {
+        assert_eq!(build_cores(bad), available, "{bad:?}");
+    }
+}
