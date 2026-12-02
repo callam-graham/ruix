@@ -18,9 +18,9 @@
 # on another machine): every recorded output must be built with the same
 # hash; outputs the record does not list are reported, not failed.
 #
-# With RUIX_KEEP_STORE=DIR (a nonexistent or empty directory), the single
-# build of either reference mode uses DIR instead of a temporary store and
-# keeps it (CI uploads it for the next stage).
+# With RUIX_KEEP_STORE=DIR, the single build of either reference mode uses
+# DIR (new, or an existing store to build on) instead of a temporary store
+# and keeps it (CI uploads it for the next stage).
 #
 # Needs network access for the pinned sources, /usr/bin/bwrap, and a built
 # target/debug/ruix. Exits 77 when a prerequisite is unavailable.
@@ -68,7 +68,10 @@ elif [[ -n "${RUIX_REFERENCE_OUTPUTS:-}" ]]; then
     echo "FAIL: recorded outputs differ or were not built: $missing" >&2
     exit 1
   fi
-  join -t'|' -v1 "$tmp/built.txt" "$tmp/recorded.txt" | cut -d'|' -f1 | sed 's/^/not in the record: /'
+  join -t'|' -v1 "$tmp/built.txt" "$tmp/recorded.txt" | cut -d'|' -f1 > "$tmp/extra.txt"
+  # A reused store (RUIX_KEEP_STORE) may hold other chains' outputs too.
+  head -n 20 "$tmp/extra.txt" | sed 's/^/not in the record: /'
+  [[ $(wc -l < "$tmp/extra.txt") -le 20 ]] || echo "... $(wc -l < "$tmp/extra.txt") output(s) not in the record"
   echo "ok: $(wc -l < "$tmp/recorded.txt") recorded output(s) bit-identical"
 else
   for run in a b; do

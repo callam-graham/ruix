@@ -1,13 +1,10 @@
-# Phase 7 source-chain builds on GitHub's runners, one job per stage so each
-# fits the 6-hour job limit (R2.12 from hex0 took 4.75 h on two cores).
-# Each job starts from the previous stage's store, uploaded as an artifact,
-# and uploads its own for the next stage.
-#
-# r2-system builds from the hex0 seed in a fresh store and compares every
-# output with the hashes recorded on the development host
-# (docs/phase7-records/r2.12-system/gate/outputs.txt): an independent
-# reproduction on different hardware. The seed closure must be fetched
-# source only.
+# Phase 7 source-chain builds on GitHub's runners, incrementally: the first
+# job restores the most recent `store` artifact (from any run), every job
+# builds its stage on top, reusing the outputs that are already there, and
+# saves the cumulative store as this run's `store` artifact, so a failed
+# stage keeps the earlier stages' work. One job per stage keeps each under
+# the 6-hour job limit. With no earlier store, the first job builds from
+# the hex0 seed. The from-scratch reproduction is reproduce.yml.
 name: chain
 
 on:
@@ -24,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: chain
@@ -33,6 +31,7 @@ env:
   CARGO_TERM_COLOR: always
   RUIX: target/release/ruix
   WORK: /mnt/ruix
+  TMPDIR: /mnt/ruix/tmp
 
 jobs:
   r2-system:
@@ -52,28 +51,52 @@ jobs:
           nproc; free -g; df -h / /mnt
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p ruix-cli --bin ruix
-      - name: Build from hex0 and compare with the recorded outputs
+      - &ruix
+        run: cargo build --release -p ruix-cli --bin ruix
+      - name: Restore the latest store
         env:
-          TMPDIR: /mnt/ruix/tmp
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # store-r3 and store-r2-system: names used before the cumulative store.
+          id=
+          for name in store store-r3 store-r2-system; do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=20" \
+                   --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
+            [ -n "$id" ] && break
+          done
+          if [ -z "$id" ]; then
+            echo "no earlier store: building from the hex0 seed"
+            exit 0
+          fi
+          echo "restoring store artifact $id"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -o "$WORK/store.zip" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip"
+          unzip -p "$WORK/store.zip" store.tar.zst | zstd -dc | tar -C "$WORK" -xf -
+          rm "$WORK/store.zip"
+          du -sh "$WORK/store"
+      - name: Build R2.12 and compare with the recorded outputs
+        timeout-minutes: 310
+        env:
           RUIX_KEEP_STORE: /mnt/ruix/store
           RUIX_REFERENCE_OUTPUTS: docs/phase7-records/r2.12-system/gate/outputs.txt
         run: bootstrap/test-source-chain.sh scheme/chains/r2-system.scm "$WORK/record"
-      - &pack
+      - &save
         name: Pack the store
+        if: ${{ !cancelled() }}
         run: |
+          test -d "$WORK/store" || exit 0
           tar -C "$WORK" -cf - store | zstd -T0 -3 -o "$WORK/store.tar.zst"
           ls -l "$WORK/store.tar.zst"; df -h /mnt
-      - uses: actions/upload-artifact@v7
+      - &upload
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
         with:
-          name: record-r2-system
-          path: /mnt/ruix/record
-      - uses: actions/upload-artifact@v7
-        with:
-          name: store-r2-system
+          name: store
           path: /mnt/ruix/store.tar.zst
+          if-no-files-found: ignore
           compression-level: 0
-          retention-days: 14
+          overwrite: true
+          retention-days: 30
 
   r3:
     needs: r2-system
@@ -84,32 +107,55 @@ jobs:
       - *setup
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release -p ruix-cli --bin ruix
-      - uses: actions/download-artifact@v8
+      - *ruix
+      - &fetch
+        uses: actions/download-artifact@v8
         with:
-          name: store-r2-system
+          name: store
           path: /mnt/ruix
-      - name: Unpack the R2.12 store
+      - &unpack
+        name: Unpack the store
         run: zstd -dc "$WORK/store.tar.zst" | tar -C "$WORK" -xf - && rm "$WORK/store.tar.zst"
       - name: Build R3 (Perl, Python, CMake)
-        env:
-          TMPDIR: /mnt/ruix/tmp
+        timeout-minutes: 310
         run: |
           "$RUIX" build scheme/chains/r3.scm --store "$WORK/store"
-          mkdir -p "$WORK/record"
-          "$RUIX" seeds --json scheme/chains/r3.scm --store "$WORK/store" > "$WORK/record/seeds.json"
-          python3 -I -c 'import sqlite3, sys
-          for path, digest in sqlite3.connect(sys.argv[1]).execute("SELECT path, hash FROM outputs ORDER BY path"):
-              print(f"{path}|{digest}")' "$WORK/store/metadata.sqlite" > "$WORK/record/outputs.txt"
-          wc -l "$WORK/record/outputs.txt"
-      - *pack
-      - uses: actions/upload-artifact@v7
-        with:
-          name: record-r3
-          path: /mnt/ruix/record
-      - uses: actions/upload-artifact@v7
-        with:
-          name: store-r3
-          path: /mnt/ruix/store.tar.zst
-          compression-level: 0
-          retention-days: 14
+          "$RUIX" seeds --json scheme/chains/r3.scm --store "$WORK/store" > "$WORK/seeds-r3.json"
+      - *save
+      - *upload
+
+  r4-llvm:
+    needs: r3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 mrustc and LLVM 20
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-llvm.scm --store "$WORK/store"'
+      - *save
+      - *upload
+
+  r4-rustc:
+    needs: r4-llvm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 rustc 1.90.0 by mrustc
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4.scm --store "$WORK/store"'
+      - *save
+      - *upload

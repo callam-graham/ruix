@@ -23,6 +23,7 @@ const CHAINS: &[&str] = &[
     "linux-x86_64.scm",
     "r2-system.scm",
     "r3.scm",
+    "r4-llvm.scm",
     "r4.scm",
 ];
 

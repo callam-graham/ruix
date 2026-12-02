@@ -1,0 +1,55 @@
+# The Phase 7 reproducibility check on GitHub's runners: R2.12 built from
+# the hex0 seed in a fresh store, every output compared with the hashes
+# recorded on the development host
+# (docs/phase7-records/r2.12-system/gate/outputs.txt), and the seed closure
+# required to be fetched source only. An independent reproduction on
+# different hardware; monthly and on demand (chain.yml builds
+# incrementally).
+name: reproduce
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 1 * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reproduce
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUIX: target/release/ruix
+  WORK: /mnt/ruix
+  TMPDIR: /mnt/ruix/tmp
+
+jobs:
+  r2-system:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - name: Sandbox and work directory
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --unshare-user --uid 0 --ro-bind / / true
+          sudo mkdir -p "$WORK/tmp"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          nproc; free -g; df -h / /mnt
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p ruix-cli --bin ruix
+      - name: Build from hex0 and compare with the recorded outputs
+        env:
+          RUIX_REFERENCE_OUTPUTS: docs/phase7-records/r2.12-system/gate/outputs.txt
+        run: bootstrap/test-source-chain.sh scheme/chains/r2-system.scm "$WORK/record"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: record-r2-system
+          path: /mnt/ruix/record
+          if-no-files-found: ignore

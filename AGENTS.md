@@ -62,8 +62,12 @@ fetched-source-only seed closure; it needs network. The repository is
 public at github.com/callam-graham/ruix (`origin`; commit as the account's
 noreply address). `.github/workflows/ci.yml` runs fmt, check,
 `check-recipes` and the workspace tests with Bubblewrap on every push;
-`chain.yml` rebuilds R2.12 from hex0 against the recorded gate outputs,
-then R3, one 6-hour job per stage, passing stores as artifacts. `cargo test -p ruix-cli --test phase7_r2` checks the R2 entries
+`chain.yml` builds incrementally on the latest `store` artifact (R2.12
+compared with the recorded gate outputs, R3, R4 `r4-llvm.scm`, R4
+`r4.scm`), one 6-hour job per stage, saving the cumulative store after
+each; `reproduce.yml` rebuilds R2.12 from hex0 in a fresh store monthly or
+on demand. Heavy builds run on GitHub (16 GB runners), not the 2-core
+development host. `cargo test -p ruix-cli --test phase7_r2` checks the R2 entries
 without building. `ruix gc` refuses a store
 with no generation or `ruix root` roots unless `--allow-no-roots`, and
 supports `--dry-run`. Phase 5 image choice:
