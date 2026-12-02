@@ -146,6 +146,10 @@
   (live-bootstrap-bash-step** name step script archives files tools env inputs operations (list)))
 ;; The same, with further runtime `mounts` besides bash as /bin/sh.
 (define (live-bootstrap-bash-step** name step script archives files tools env inputs operations mounts)
+  (live-bootstrap-shell-step "bash-2.05b" name step script archives files tools env inputs operations mounts))
+;; The same, run by (and with /bin/sh from) the bash in package `shell`,
+;; which must be in `tools`.
+(define (live-bootstrap-shell-step shell name step script archives files tools env inputs operations mounts)
   (package name ruix-system
     (phase-derivation-with-mounts
      "stage0" "bin/kaem"
@@ -158,7 +162,7 @@
      (list
       (build-phase
        "build"
-       (list "@input:bash-2.05b/bin/bash" "../build.sh")
+       (list (string-append "@input:" shell "/bin/bash") "../build.sh")
        (append
         (list (environment "PATH"
                            (string-join
@@ -191,4 +195,4 @@
                     archives)
                operations)))
      ;; Scripts (configure and friends) start with #!/bin/sh.
-     (cons (runtime-mount "/bin/sh" "bash-2.05b" "bin/bash") mounts))))
+     (cons (runtime-mount "/bin/sh" shell "bin/bash") mounts))))
