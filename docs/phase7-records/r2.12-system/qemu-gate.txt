@@ -1,0 +1,16 @@
+# Phase 5 QEMU gate (bootstrap/test-qemu-boot.sh) with R2.12 outputs, 2026-12-02
+# Host: LXC, Linux 7.0.0-3-pve, QEMU 10.0.13, TCG (no /dev/kvm)
+RUIX_PROFILE=/ruix/store/dgsdqldvbjvxxxbwmron3vnhbmlsfz6muckdk3lnttpdk6uu3zka-core-profile-out
+RUIX_KERNEL=/ruix/store/bgsj36npijqcatumv4tosdkvafuw4k4s7wvmxvn3pad3wlgst3sa-linux-6.12.73-out/bzImage
+RUIX_BUSYBOX=/ruix/store/nv7gdhgj244qdj2goyjwbyqaubvhnbydtjtkxrfrae65smwsspfa-busybox-1.37.0-out/bin/busybox
+RUIX_SETGROUPS_SHIM=/ruix/store/scgrn457vxgbx7uyxmwveuvtvl457oetkxmiwihm4tby6b3yy4oa-setgroups-shim-out/setgroups-shim.so
+ruix-init: host-built (cargo, x86_64-unknown-linux-musl, rustc 1.99.0), until R4/R5
+
+QEMU acceleration: TCG (no /dev/kvm)
+QEMU second SSH and active configuration assertions passed
+mutable-data fixture creation assertion passed
+next boot generation: (selected gen1)
+QEMU second serial assertions passed
+QEMU first SSH and active configuration assertions passed
+QEMU first serial assertions passed
+first-generation revision and persisted mutable-data fixture assertions passed via debugfs

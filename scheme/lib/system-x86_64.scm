@@ -79,6 +79,28 @@
      (list (runtime-mount "/lib/ld-musl-x86_64.so.1" "musl" "lib/libc.so")
            (runtime-mount "/lib/libc.so" "musl" "lib/libc.so")))))
 
+;; The demo-only setgroups shim the Phase 5 QEMU gate preloads into sshd
+;; (bootstrap/setgroups-shim.c; see bootstrap/test-qemu-boot.sh), compiled
+;; by GCC 13.4.0 against the system musl, replacing a host-compiled seed.
+(include-text setgroups-shim-c "../../bootstrap/setgroups-shim.c")
+(define setgroups-shim
+  (package "setgroups-shim" ruix-system
+    (phase-derivation
+     "gcc" "bin/gcc"
+     (list (package-input "gcc" "gcc-13.4.0" "out")
+           (package-input "binutils" "binutils-2.43.1" "out")
+           (package-input "musl" system-musl "out"))
+     (list (ordinary-output "out"))
+     (list
+      (build-phase
+       "compile"
+       (list "@input:gcc/bin/gcc" "--sysroot=@input:musl" "-shared" "-fPIC" "-O2" "-Wall" "-Werror"
+             "-o" "@output:out/setgroups-shim.so" "setgroups-shim.c")
+       (list (environment "PATH" "@input:gcc/bin:@input:binutils/bin"))
+       (list "gcc" "binutils" "musl") (list "out")
+       (list) (configure-options) (working-directory "@build")
+       (list (generated-file "setgroups-shim.c" setgroups-shim-c)))))))
+
 (define system-x86_64
   (declarations
    tools-x86_64-2
@@ -122,5 +144,6 @@
                 system-musl-mounts)
    (system-step "linux-headers-6.12.73" linux-headers-6.12.73-sh (list "linux-6.12.73.tar.xz") "" ""
                 (list) (list) (list) (list))
-   core-profile))
+   core-profile
+   setgroups-shim))
 

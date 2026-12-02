@@ -16,7 +16,7 @@ is measured.
 | R2.1 | stage0-posix 1.9.1 from its hex0 seed, plus a functional check derivation | Done (gate record below) |
 | R2.2–R2.9 | i386 chain: GNU Mes 0.28 → TinyCC 0.9.26/0.9.27 → make, bash, coreutils … → musl 1.1.24 → binutils 2.30 → GCC 4.0.4 → GCC 4.7.4 (C++) | Done (gate record below) |
 | R2.10–R2.11 | GCC 10.5 as an i686 → x86_64-musl cross compiler with binutils 2.43.1 and musl 1.2.5, then native x86_64 binutils 2.43.1 and GCC 13.4.0, the toolchain that replaces the Buildroot SDK | Done (record below) |
-| R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Built (record below); reproducibility gate and Phase 5 image boot pending |
+| R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Built; Phase 5 QEMU gate passed with the R2-built kernel and profile (record below); reproducibility run pending |
 | R1, R3–R6 | Remaining ladder steps | Not started |
 
 This host no longer has the Buildroot-era Phase 6 store, so the R2 chain is
@@ -310,12 +310,26 @@ packages. Per-step entries: `tools-x86_64.scm`, `system-x86_64.scm`,
   host make, the Perl seed, kernel host tools and Alpine ELF packages, and
   the Rust build helpers. `r2-system.scm`'s closure is fetched source
   archives only (`after-r2-system.json`).
-- **Not yet done.** The Phase 5 two-generation QEMU gate needs
-  `qemu-system-x86_64`, which this host lacks, so the R2-built kernel,
-  BusyBox and profile have not been booted. That gate also still uses the
-  host-built `ruix-init` and setgroups shim (R5 and R1), and the full core
-  profile's uutils (R4). Comparison with the SDK-built outputs needs the
-  Phase 6 store, which is not on this host.
+- **Phase 5 QEMU gate passed (2026-12-02)** with the R2-built kernel,
+  BusyBox (initramfs), core profile and setgroups shim (now the
+  `setgroups-shim` derivation, compiled by GCC 13.4.0, rather than a
+  host-compiled seed): two generations, host SSH into each, `ruix image
+  select` rollback, and the mutable-data fixture surviving it
+  (`docs/phase7-records/r2.12-system/qemu-gate.txt`; TCG, no KVM). PID 1
+  (`ruix-init`) is still built by the host Rust toolchain (R4/R5). Getting
+  there fixed three problems that had nothing to do with R2:
+  `ruix image` staged directories under the caller's umask, so on a host
+  with umask 002 `/etc/ruix/ssh` was group-writable and sshd's StrictModes
+  refused the key (directories are now normalized, see
+  `staged_directory_modes_do_not_depend_on_the_umask`); the gate script
+  looked for `ruix-init: services started`, which `ruix-init` has printed as
+  `ruix-init: N services started` since before the last run; and debugfs
+  refused the hard-stopped root filesystem's stale bitmaps, so the final
+  reads use `debugfs -c`.
+- **Not yet done.** The two-store reproducibility run of `r2-system.scm`
+  is in progress. Comparison with the SDK-built outputs needs the Phase 6
+  store, which is not on this host. The full core profile's uutils wait for
+  R4.
 
 ## Execution assumptions (kernel and orchestrator)
 

@@ -10,4 +10,5 @@
         (root "openssh-9.9p2" "out")
         (root "linux-headers-6.12.73" "out")
         (root "openssl-3.6.0" "out")
-        (root "core-profile" "out"))
+        (root "core-profile" "out")
+        (root "setgroups-shim" "out"))

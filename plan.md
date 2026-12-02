@@ -355,10 +355,12 @@ promise or expand an earlier phase.
   `docs/phase7-records/r2.12-system/`). Engine: `live-bootstrap-shell-step`
   chooses the step shell (R2 IR unchanged); the output audit no longer
   fails when a profile link coincides with a declared runtime mount.
-  Remaining for the R2.12 gate: the two-store reproducibility run, and the
-  Phase 5 QEMU boot of the R2-built kernel and profile (no qemu on this
-  host), which still uses the host-built `ruix-init` and setgroups shim.
-  Record: `docs/phase7-bootstrap.md`.
+  On 2026-12-02 the Phase 5 QEMU gate passed with the R2-built kernel,
+  BusyBox, core profile and a store-built setgroups shim (PID 1 still
+  host-built); it needed `ruix image` to stop inheriting the caller's umask
+  for staged directories, an updated `ruix-init` startup assertion and
+  `debugfs -c` for the hard-stopped root filesystem. Remaining for R2.12:
+  the two-store reproducibility run. Record: `docs/phase7-bootstrap.md`.
 - **Phase 7 — 2026-11-28/29 (R2.2–R2.11: hex0 to a native x86_64 GCC
   13.4.0, on the new LXC development host):** `ruix build
   scheme/chains/r2.scm` builds 74 derivations from the stage0-posix
@@ -585,8 +587,8 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   chain from the hex0 seed reaches a static native x86_64-musl GCC 13.4.0
   (via the i386 chain to GCC 4.7.4 and a GCC 10.5 cross compiler), and
   R2.12 rebuilds the Phase 3–5 system packages, core profile and kernel on
-  it (`scheme/chains/r2-system.scm`); its reproducibility and QEMU boot
-  gates are pending. Phase 4
+  it (`scheme/chains/r2-system.scm`), booting in the Phase 5 QEMU gate;
+  its reproducibility run is pending. Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,

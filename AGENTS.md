@@ -69,7 +69,9 @@ with `ruix image select`, and checks mutable-data survival; run it with a fresh
 `/ruix/generations/<id>` (accounts, `/etc` files, profile); the initramfs
 installs the selected view and `ruix-init` applies its static files at boot.
 The gate script takes its store, kernel, BusyBox and shim from `RUIX_*`
-variables and has not been rerun since this layout change;
+variables; it passed on 2026-12-02 with the R2.12 kernel, BusyBox,
+`core-profile` and `setgroups-shim` outputs (TCG; record in
+`docs/phase7-records/r2.12-system/qemu-gate.txt`);
 mutable `/var/data` remains shared across generation rollbacks. Follow the phase
 gates and update the plan's progress record and this file as scope or commands
 change.
