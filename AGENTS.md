@@ -48,7 +48,9 @@ native x86_64-musl GCC 13.4.0 (per-step entries: `stage0`, `mes`, `tcc`,
 x86_64 build tools, the Phase 3–5 system packages (musl, BusyBox, zlib,
 OpenSSL, OpenSSH, Linux headers), a helper-free `core-profile` and the
 Linux 6.12.73 kernel (entries `tools-x86_64`, `system-x86_64`,
-`linux-x86_64`); `bootstrap/examples/` remain the SDK-era recipes. Heavy
+`linux-x86_64`); `bootstrap/examples/` remain the SDK-era recipes. The
+builder sets `RUIX_BUILD_CORES` (host value or available parallelism, not
+hashed) in every sandbox; heavy R4 steps use it for `make -j`. Heavy
 builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted build scripts live in
 `scheme/lib/kaem/` and `scheme/lib/bash/` and are read with the
 `include-text` form; `live-bootstrap-check` derivations compare outputs with

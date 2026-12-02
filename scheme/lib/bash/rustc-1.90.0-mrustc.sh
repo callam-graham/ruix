@@ -1,0 +1,72 @@
+# rustc 1.90.0 and cargo, compiled by mrustc 0.12.0 for ruix (Phase 7 R4).
+#
+# Follows mrustc's build-1.90.0.sh: patch the rustc source with mrustc's
+# rustc-1.90.0-src.patch, build the standard library (LIBS), then rustc
+# (with LLVM) and cargo with minicargo. Differences:
+#   - the rustc source is the pinned .tar.xz, unpacked here and marked
+#     extracted, so minicargo.mk downloads nothing;
+#   - mrustc and minicargo are the prebuilt ones (MRUSTC), not rebuilt;
+#   - target x86_64-unknown-linux-musl, with gcc/g++ wrappers that name the
+#     system musl (MUSL) as sysroot and link statically, for mrustc's C
+#     output and for the C/C++ the build scripts compile (rustc_llvm's
+#     wrapper, cargo's vendored OpenSSL, libgit2, curl);
+#   - LLVM is the separately built llvm-rust-1.90.0 (LLVM).
+# The tests of build-1.90.0.sh are not run. The output's rustc has no
+# matching standard library yet: the next step builds one with it.
+
+src_unpack() {
+    # build.sh enters "${dirname}" after unpacking.
+    dirname=mrustc
+    cp -R "${MRUSTC}/share/mrustc" mrustc
+    chmod -R u+w mrustc
+    cd mrustc
+    xz -dc "${DISTFILES}/rustc-1.90.0-src.tar.xz" | tar --no-same-owner -xf -
+    touch rustc-1.90.0-src/extracted
+    cd ..
+}
+
+src_prepare() {
+    shim="${base_dir}/../shim"
+    mkdir -p "${shim}"
+    printf '#!/bin/sh\nexec gcc --sysroot=%s -static "$@"\n' "${MUSL}" > "${shim}/musl-cc"
+    printf '#!/bin/sh\nexec g++ --sysroot=%s -static "$@"\n' "${MUSL}" > "${shim}/musl-c++"
+    chmod 755 "${shim}/musl-cc" "${shim}/musl-c++"
+    CC="${shim}/musl-cc"
+    CXX="${shim}/musl-c++"
+    export CC CXX
+    export CC_x86_64_unknown_linux_musl="${CC}" CXX_x86_64_unknown_linux_musl="${CXX}"
+    export CC_x86_64_linux_musl="${CC}"
+    export MRUSTC_PATH="${MRUSTC}/share/mrustc/bin/mrustc"
+    export MRUSTC_TARGET_VER=1.90
+    # rustc_llvm links the static LLVM and libstdc++.
+    export LLVM_STATIC_STDCPP="$(g++ --sysroot="${MUSL}" -print-file-name=libstdc++.a)"
+}
+
+src_configure() {
+    :
+}
+
+mrustc_make() {
+    make -f minicargo.mk \
+        RUSTC_VERSION=1.90.0 OUTDIR_SUF=-1.90.0 \
+        MRUSTC_TARGET=x86_64-unknown-linux-musl RUSTC_TARGET=x86_64-unknown-linux-musl \
+        MRUSTC="${MRUSTC}/share/mrustc/bin/mrustc" MINICARGO="${MRUSTC}/share/mrustc/bin/minicargo" \
+        LLVM_CONFIG="${LLVM}/bin/llvm-config" \
+        PARLEVEL="${RUIX_BUILD_CORES:-1}" "$@"
+}
+
+src_compile() {
+    out=output-1.90.0-x86_64-unknown-linux-musl
+    mrustc_make RUSTCSRC
+    mrustc_make LIBS
+    RUSTC_INSTALL_BINDIR=bin mrustc_make "${out}/rustc"
+    "./${out}/rustc" --version
+    mrustc_make "${out}/cargo"
+    "./${out}/cargo" --version
+}
+
+src_install() {
+    out=output-1.90.0-x86_64-unknown-linux-musl
+    mkdir -p "${PREFIX}/bin"
+    cp "${out}/rustc" "${out}/cargo" "${PREFIX}/bin/"
+}

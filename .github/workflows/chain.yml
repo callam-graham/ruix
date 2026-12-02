@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - &setup
         name: Sandbox and work directory
         run: |
@@ -64,11 +64,11 @@ jobs:
         run: |
           tar -C "$WORK" -cf - store | zstd -T0 -3 -o "$WORK/store.tar.zst"
           ls -l "$WORK/store.tar.zst"; df -h /mnt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: record-r2-system
           path: /mnt/ruix/record
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: store-r2-system
           path: /mnt/ruix/store.tar.zst
@@ -80,12 +80,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - *setup
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p ruix-cli --bin ruix
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: store-r2-system
           path: /mnt/ruix
@@ -103,11 +103,11 @@ jobs:
               print(f"{path}|{digest}")' "$WORK/store/metadata.sqlite" > "$WORK/record/outputs.txt"
           wc -l "$WORK/record/outputs.txt"
       - *pack
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: record-r3
           path: /mnt/ruix/record
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: store-r3
           path: /mnt/ruix/store.tar.zst
