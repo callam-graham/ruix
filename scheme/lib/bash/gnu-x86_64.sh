@@ -26,6 +26,12 @@ src_prepare() {
 }
 
 src_configure() {
+    # gnulib's getcwd probes create very deep directory trees, so their
+    # results depend on the build host's filesystem (on GitHub's runners
+    # they select the replacement getcwd, on the development host musl's).
+    # Pinned to musl's getcwd so outputs do not depend on the host.
+    gl_cv_func_getcwd_path_max=yes \
+    gl_cv_func_getcwd_succeeds_beyond_4k=yes \
     /bin/sh ./configure \
         --prefix="${PREFIX}" \
         --build=x86_64-unknown-linux-musl \

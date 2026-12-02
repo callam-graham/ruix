@@ -335,6 +335,16 @@ packages. Per-step entries: `tools-x86_64.scm`, `system-x86_64.scm`,
   (`docs/phase7-records/r2.12-system/gate/`, finished 2026-12-02). The run
   evaluated the module before `setgroups-shim` was added, so the shim is
   not yet covered.
+- **Cross-machine check (2026-12-02): failed, fixed.** On GitHub's runners
+  (`chain.yml`), 101 of the 106 recorded outputs matched; coreutils,
+  findutils, tar, m4 and bison did not. Their binaries gained gnulib's
+  replacement `getcwd` (`rpl_getcwd`) there: gnulib's `getcwd` probes build
+  very deep directory trees, so their result depends on the build host's
+  filesystem. `scheme/lib/bash/gnu-x86_64.sh` now pins
+  `gl_cv_func_getcwd_path_max` and `gl_cv_func_getcwd_succeeds_beyond_4k`
+  to musl's `getcwd`. This changes every derivation from the x86_64 tools
+  on, so `gate/outputs.txt` describes the earlier recipes until it is
+  regenerated and checked on a second machine.
 - **Not yet done.** Comparison with the SDK-built outputs needs the Phase 6
   store, which is not on this host. The full core profile's uutils wait for
   R4.
