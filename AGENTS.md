@@ -43,7 +43,12 @@ only x86 past Mes; builds need a host kernel with IA32 emulation.
 `ruix build scheme/chains/r2.scm` goes from the hex0 seed to a static
 native x86_64-musl GCC 13.4.0 (per-step entries: `stage0`, `mes`, `tcc`,
 `kaem-tools`, `musl-boot`, `musl-tools`, `binutils-boot`, `gcc-boot`,
-`gcc-deps`, `gcc-4.7.4`, `cross-x86_64`, `native-x86_64`). Heavy
+`gcc-deps`, `gcc-4.7.4`, `cross-x86_64`, `native-x86_64`).
+`ruix build scheme/chains/r2-system.scm` (R2.12) continues with static
+x86_64 build tools, the Phase 3–5 system packages (musl, BusyBox, zlib,
+OpenSSL, OpenSSH, Linux headers), a helper-free `core-profile` and the
+Linux 6.12.73 kernel (entries `tools-x86_64`, `system-x86_64`,
+`linux-x86_64`); `bootstrap/examples/` remain the SDK-era recipes. Heavy
 builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted build scripts live in
 `scheme/lib/kaem/` and `scheme/lib/bash/` and are read with the
 `include-text` form; `live-bootstrap-check` derivations compare outputs with

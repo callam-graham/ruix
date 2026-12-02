@@ -1,0 +1,437 @@
+{
+  "closure_derivations": 25,
+  "counts": {
+    "fetched": 0,
+    "host-system": 0,
+    "local-file": 0,
+    "unrecorded": 0,
+    "unregistered": 32
+  },
+  "derivations": [
+    "core-profile"
+  ],
+  "external_inputs": [],
+  "format": "ruix-seeds-v1",
+  "roots": [
+    {
+      "id": "de050e4ac7261553e157a1f929b34b2d7233128cb6b25ca001baf5076534c2f6",
+      "name": "core-profile",
+      "output": "out"
+    }
+  ],
+  "seeds": [
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "busybox-builder",
+      "origins": [],
+      "path": "/ruix/store/3zopklrlig3bq67swxmy5tglpcr5feyxk3he7yfdkmg6dph262bq-busybox-builder",
+      "provenance": "unregistered",
+      "sha256": "3cb37458215d67997208057ad42518aec8406fff4fa8e8d0f3c0e685f48c059c",
+      "used_by": [
+        "busybox-package"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "uutils-vendor",
+      "origins": [],
+      "path": "/ruix/store/54qyunwmfcsu5ykmdblfwkneldwacafqok5irlpbe2ahnebozt6a-uutils-vendor",
+      "provenance": "unregistered",
+      "sha256": "d9221a204f5135748b0dcbd63ada4b76328c1283b826e675f73fd2724a97dac6",
+      "used_by": [
+        "uutils-vendor-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "runner",
+      "origins": [],
+      "path": "/ruix/store/6acyzbiymoqwcwgsjta6cvpj3w2damtezwf4oza32ms6jc3nqewq-runner",
+      "provenance": "unregistered",
+      "sha256": "2312da3b61868aca111d8d8cbd29cf497edec0cd1a5440825173d6d18a53c42e",
+      "used_by": [
+        "busybox-tar"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gnu-link-source",
+      "origins": [],
+      "path": "/ruix/store/7p4db6r6q4rjj2xfezipwopqkkhhy7s4c76bsnnanc6bpyptlu6q-gnu-link-source",
+      "provenance": "unregistered",
+      "sha256": "b41654c5e692275abd6f5b5e2b08f1ca182239a596256343ae99850b21919d27",
+      "used_by": [
+        "gnu-link-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "musl-loader",
+      "origins": [],
+      "path": "/ruix/store/a7etcw7m4yvzakib3routgtneipvgsgbqzoqaw544dcypnsvnqpa-musl-loader",
+      "provenance": "unregistered",
+      "sha256": "54e966cc767c4ecd36ace6cfcfea3ffcb4c725bd078aed3f7995c14f20a0b440",
+      "used_by": [
+        "busybox-package",
+        "musl",
+        "openssh",
+        "zlib"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "cargo-helper",
+      "origins": [],
+      "path": "/ruix/store/b37dq2m7d5nfts4mpvz7h3gljfohg56yvwge4hcpllif7at4vfja-cargo-helper",
+      "provenance": "unregistered",
+      "sha256": "c43688be6b3dc24b7676b83425d3d1248ad4caba70e31f21bb9c8dc9d1ef3308",
+      "used_by": [
+        "uutils-echo"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "bzip-libs-source",
+      "origins": [],
+      "path": "/ruix/store/b4ld5fcopisqdd7kk43sngbvzsec24nibprsl54mra7q2fgjtlfq-bzip-libs-source",
+      "provenance": "unregistered",
+      "sha256": "abe8e5b96cffbd4d941a05eba35c4f08eca2bba69b879618ffa4679ce2ae3acd",
+      "used_by": [
+        "bzip-libs"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "busybox",
+      "origins": [],
+      "path": "/ruix/store/bqebqsgjhv2efrjn5cfevz2byrpsqajohdok3iyx2qj63iqicyuq-busybox",
+      "provenance": "unregistered",
+      "sha256": "b7b1e25a39e5795e35ab1ae023762173fc084b5fc3eaa62741d93c6f056f138d",
+      "used_by": [
+        "busybox-package",
+        "musl",
+        "openssh",
+        "zlib"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gnu-libs-source",
+      "origins": [],
+      "path": "/ruix/store/daatso6p5vj2lhsclfnzhz732nlrvvuhrytylqxxphxlz56c7e7a-gnu-libs-source",
+      "provenance": "unregistered",
+      "sha256": "2280a78917c4f6e09ec4ce8e3b1bc9c368b3881376ba6baa515b0d2057e6a46c",
+      "used_by": [
+        "gnu-libs"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "busybox-config",
+      "origins": [],
+      "path": "/ruix/store/enhizmzvwvpgbo77zetgeay5cohq5ysvyec7uf4bkxlglbo4yibq-busybox-config",
+      "provenance": "unregistered",
+      "sha256": "57c2b2c003f8457d977fb145f0d5867383e0bda11180670ff59ee0a9ab13c14a",
+      "used_by": [
+        "busybox-package"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "rustc-wrapper",
+      "origins": [],
+      "path": "/ruix/store/ewxccxvukhcmfklyv3vyiqhyanihuqm36kuvzaeyeh2nik4avdaq-rustc-wrapper",
+      "provenance": "unregistered",
+      "sha256": "46a9757e8a13a0f1f41ee579e636a19d6bf999bba35644213fa1b29820815b2f",
+      "used_by": [
+        "uutils-echo"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "musl-builder",
+      "origins": [],
+      "path": "/ruix/store/fpftdp7nj5jthtmgbple2hvbccaggapbgrwgjqpezrtgwkvqta4q-musl-builder",
+      "provenance": "unregistered",
+      "sha256": "6587d0b37ac393161cfa55059ad02f39944c31bdb4006a05e74c233464166719",
+      "used_by": [
+        "musl"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "uutils-source",
+      "origins": [],
+      "path": "/ruix/store/gj5bhpo2xlo5aqpx65xglouq2qou3u7c4glw4l3uxga7qzawe3oa-uutils-source",
+      "provenance": "unregistered",
+      "sha256": "a179dc3f3af0389cbd0a8d238ea047abbd72b47225bb49cbadb9a3824a44938e",
+      "used_by": [
+        "uutils-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "openssh-source",
+      "origins": [],
+      "path": "/ruix/store/h2ai6oig7mlgjhr5goabchyye3mycfuedfkjkkpu35sxhxkrmv4q-openssh-source",
+      "provenance": "unregistered",
+      "sha256": "91aadb603e08cc285eddf965e1199d02585fa94d994d6cae5b41e1721e215673",
+      "used_by": [
+        "openssh-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "host-make",
+      "origins": [],
+      "path": "/ruix/store/iovtnaybgbkcz34h6xltnqku6kallc4qvve5gneavx7piiyfn42a-host-make",
+      "provenance": "unregistered",
+      "sha256": "8a229baf64671988cfb5af43ba3070c6ce7214cf32bcf96155115559d1466fa7",
+      "used_by": [
+        "busybox-package",
+        "musl",
+        "openssh",
+        "zlib"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "loader-selector",
+      "origins": [],
+      "path": "/ruix/store/ipzowgtjxigazubv72c4qxbclz4dazb4vq6sp76aasscptsy5ala-loader-selector",
+      "provenance": "unregistered",
+      "sha256": "bb8a18021e9f1206c0450a786409ffbebe63f78411f9d33277a1d1606ddbee13",
+      "used_by": [
+        "rebuilt-loader"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "zlib-source",
+      "origins": [],
+      "path": "/ruix/store/j5yqfjtcftkozil3qh25c2fe44fuxv6ry7trufwvjsjm3wixrjda-zlib-source",
+      "provenance": "unregistered",
+      "sha256": "d7a0654783a4da529d1bb793b7ad9c3318020af77667bcae35f95d0e42a792f3",
+      "used_by": [
+        "zlib-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "rustc-source",
+      "origins": [],
+      "path": "/ruix/store/kegupkijxnif5c3cva7d2kpgkyl6hmqhhrlgriz4q5vhufxs77jq-rustc-source",
+      "provenance": "unregistered",
+      "sha256": "e974f036b28565f37c0f3bd92ddefa809bee16c04f9dcf07b9ed96e05aaaf7c4",
+      "used_by": [
+        "rustc-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "bzip-tool-source",
+      "origins": [],
+      "path": "/ruix/store/lgdictguwlzbc4xack7eu64d5eudthnhavsnchtz4b57ixrva5yq-bzip-tool-source",
+      "provenance": "unregistered",
+      "sha256": "73c91e1c22b53ac6923ed29bb7b8b0fcde315bb7c69634e51e6ec6efd3f53351",
+      "used_by": [
+        "bzip-tool"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "cargo-source",
+      "origins": [],
+      "path": "/ruix/store/mwe7qetsq4nxtyxkmv5663ckomxvmmalnmbrta67fs6ie2ixikxq-cargo-source",
+      "provenance": "unregistered",
+      "sha256": "ea1de9f9e23107d97ee2b41a72c552f34064a593da503789218387aee59f3ba4",
+      "used_by": [
+        "cargo-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "zlib-builder",
+      "origins": [],
+      "path": "/ruix/store/niytvokz7g35mloi6ck5u7drvcip4r64r4ifekelktkpt753wn4q-zlib-builder",
+      "provenance": "unregistered",
+      "sha256": "58bc72356cd05ce58d7ad5861d8852710cd7b9168cd27a4fcb2c2fb543ea404e",
+      "used_by": [
+        "zlib"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "buildroot-sdk",
+      "origins": [],
+      "path": "/ruix/store/phpiops3vwh7z6xldgyiku45hylfec4lorysi3nicwr7ykydfy5q-buildroot-sdk",
+      "provenance": "unregistered",
+      "sha256": "d5d85d17acbaa79ba685686866329734f3925d2ec5f07b4c80f43c7273f72406",
+      "used_by": [
+        "buildroot-sdk-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "openssh-builder",
+      "origins": [],
+      "path": "/ruix/store/qycwvgwourxli355hbmw7mqdyp7hbataqce47q7o7534gpxkynwq-openssh-builder",
+      "provenance": "unregistered",
+      "sha256": "002698f9cdb990e03ae69eb01b7dccb515348f4baa09f6c399c7cf991941436f",
+      "used_by": [
+        "openssh"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "hoststd-source",
+      "origins": [],
+      "path": "/ruix/store/ra5lbt7qbnthwozecwzssfshbod2liurhj5da3hyiyun7ry2wsjq-hoststd-source",
+      "provenance": "unregistered",
+      "sha256": "fa3ff450172a16c026944030230c5069947af93c728d9179971d44e5e0cfb561",
+      "used_by": [
+        "hoststd-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "busybox-source",
+      "origins": [],
+      "path": "/ruix/store/rvj3nvum6k3s5l7e3fmmytbmycg7j576o3psyh5kbcfpe4564u7a-busybox-source",
+      "provenance": "unregistered",
+      "sha256": "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4",
+      "used_by": [
+        "busybox-tar"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "targetstd-source",
+      "origins": [],
+      "path": "/ruix/store/t2azrlumbiysi6e6gzcmxck3j7fzpy3k32xgrkq7xygvamdfskqa-targetstd-source",
+      "provenance": "unregistered",
+      "sha256": "bd9f35880de21dab0e387e84009c00001ae7836a4ba565cb16823f13f75f325f",
+      "used_by": [
+        "targetstd-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "unpacker",
+      "origins": [],
+      "path": "/ruix/store/tq67gk5zmyutub6npxtpdvqzefjqae27y72txhyyugx2qosej5pq-unpacker",
+      "provenance": "unregistered",
+      "sha256": "5b13129c48fdf5d687334818ed4d28f6a9ba1fa56454c78e4da781a0b2568cb3",
+      "used_by": [
+        "buildroot-sdk-tree",
+        "busybox-tree",
+        "bzip-libs",
+        "bzip-tool",
+        "cargo-tree",
+        "gnu-libs",
+        "gnu-link-tree",
+        "hoststd-tree",
+        "musl-tree",
+        "openssh-tree",
+        "rustc-tree",
+        "ssl-tree",
+        "targetstd-tree",
+        "uutils-tree",
+        "uutils-vendor-tree",
+        "zlib-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "musl-source",
+      "origins": [],
+      "path": "/ruix/store/tumbsg6fkkmerixgcroeaietskgnnxarhcsnapr26tdjks3u4eoa-musl-source",
+      "provenance": "unregistered",
+      "sha256": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4",
+      "used_by": [
+        "musl-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "ssl-tools",
+      "origins": [],
+      "path": "/ruix/store/ty5az5oad25xbfq343dwa3n33zxvmwtdzyoq7fez3v4z6tkzsbqa-ssl-tools",
+      "provenance": "unregistered",
+      "sha256": "4b2fad8596a6f6f7350952be0fb468d11fd88826bcb76feef96429a93d141a1b",
+      "used_by": [
+        "ssl-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gnu-loader",
+      "origins": [],
+      "path": "/ruix/store/ui4q5j4cikycfnmlppjtlfhhmgyvlm4bywborxror6d7sghfc66a-gnu-loader",
+      "provenance": "unregistered",
+      "sha256": "438c546d8e8cc48496bf3a95f753051afd9db66a629a74e31a9ded71586b56e0",
+      "used_by": [
+        "busybox-package",
+        "busybox-tar",
+        "musl",
+        "openssh",
+        "uutils-echo",
+        "zlib"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "sysroot-helper",
+      "origins": [],
+      "path": "/ruix/store/wpmqe2to4n2if4muxs2lux4muhfqwovfqtwbvyrifu6lolni4b2a-sysroot-helper",
+      "provenance": "unregistered",
+      "sha256": "cabd8f6d9295ed02c56f817d180095c0b8100643a2d02a820e2ed8a3230b61c5",
+      "used_by": [
+        "rust-sysroot"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "profile-helper",
+      "origins": [],
+      "path": "/ruix/store/xngv2e3vpws7aqqp6lsyloqku6pddzwrajmt4s7tf3apgxutyurq-profile-helper",
+      "provenance": "unregistered",
+      "sha256": "a37aee44c5ec3ed64c855fe0255a5b0fa9eb7742f7163a74287a6858ac4b93fc",
+      "used_by": [
+        "core-profile"
+      ]
+    }
+  ]
+}

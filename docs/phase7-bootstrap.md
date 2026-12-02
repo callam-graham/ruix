@@ -16,7 +16,7 @@ is measured.
 | R2.1 | stage0-posix 1.9.1 from its hex0 seed, plus a functional check derivation | Done (gate record below) |
 | R2.2–R2.9 | i386 chain: GNU Mes 0.28 → TinyCC 0.9.26/0.9.27 → make, bash, coreutils … → musl 1.1.24 → binutils 2.30 → GCC 4.0.4 → GCC 4.7.4 (C++) | Done (gate record below) |
 | R2.10–R2.11 | GCC 10.5 as an i686 → x86_64-musl cross compiler with binutils 2.43.1 and musl 1.2.5, then native x86_64 binutils 2.43.1 and GCC 13.4.0, the toolchain that replaces the Buildroot SDK | Done (record below) |
-| R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Next |
+| R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Built (record below); reproducibility gate and Phase 5 image boot pending |
 | R1, R3–R6 | Remaining ladder steps | Not started |
 
 This host no longer has the Buildroot-era Phase 6 store, so the R2 chain is
@@ -246,6 +246,76 @@ GCC 13.4.0, and the reproducibility gate above covers them.
   fsync-bound on this disk): the GCC 10.5 cross chain 57 min, native
   binutils and GCC 13.4.0 about 35 min; publishing each unpacked GCC
   source tree takes several minutes.
+
+## R2.12 record: the system on the R2 toolchain (2026-12-01)
+
+`ruix build scheme/chains/r2-system.scm` (106 derivations, 57 pinned
+source archives) builds, from the hex0 seed, what the Phase 3–5 system
+took from the Buildroot SDK, the BusyBox and musl-loader seeds, host make,
+the host Perl seed, Debian bison/flex packages and Alpine libelf/libcrypto
+packages. Per-step entries: `tools-x86_64.scm`, `system-x86_64.scm`,
+`linux-x86_64.scm`.
+
+| Step | Library | Result |
+|---|---|---|
+| Build tools | `scheme/lib/tools-x86_64.scm` | Static x86_64 make 4.4.1, bash 5.2.15, coreutils 9.4, sed 4.8, grep 3.12, gawk 5.3.0, diffutils 3.10, findutils 4.10.0, patch 2.8, tar 1.34, gzip 1.13, xz 5.6.4, bzip2 1.0.8, m4 1.4.19; then bison 3.8.2, flex 2.6.4, bc 1.08.1, Perl 5.42.0 |
+| System packages | `scheme/lib/system-x86_64.scm` | Linux 6.12.73 UAPI headers; musl 1.2.5 (with its loader, and the UAPI headers in `include/`, so it is a complete sysroot); BusyBox 1.37.0 (`bootstrap/busybox/ruix.config`); zlib 1.3.2; OpenSSL 3.6.0 (static libcrypto); OpenSSH 9.9p2 with OpenSSL; `core-profile` |
+| Kernel | `scheme/lib/linux-x86_64.scm` | libelf from elfutils 0.191 (static); `linux-config-6.12.73` (`x86_64_defconfig`, as in Phase 3) and `linux-6.12.73` (`bzImage`) |
+
+- **Same versions and configurations** as the SDK-era recipes
+  (`bootstrap/examples/`, `crates/source/src/bin/ruix-*-build.rs`), built
+  by the native GCC 13.4.0 instead of the Buildroot cross compiler, and
+  driven by scripts in `scheme/lib/bash/` instead of the Rust build helpers.
+  Differences: OpenSSH links libcrypto statically (the Phase 5 profile
+  carried Alpine's `libcrypto.so.3`); OpenSSL is 3.6.0 (live-bootstrap's
+  pin) rather than Alpine's 3.3.7; Perl is 5.42.0 built from source rather
+  than the host's Debian 5.40.1; zlib is static.
+- **Build tools.** The i686 tools configure modern packages but cannot
+  build BusyBox or Linux (which needs make ≥ 4.0 and bash ≥ 4.2). Each tool
+  is configured by the i686 tools plus make 4.4.1, independently of the
+  others, and linked statically (`gcc --sysroot` naming the static-only
+  musl). make and bash run under bash 2.05b as `/bin/sh`; every later step
+  runs under bash 5.2 (xz's configure rejects 2.05b as not POSIX). Versions
+  follow live-bootstrap's release-tarball pins where it has them, so their
+  hashes match its `sources` files; make 4.4.1, coreutils 9.4 and
+  findutils 4.10.0 were checked against GNU signatures, and xz's `.tar.gz`
+  (the unpack builtin reads no `.tar.bz2`) against Lasse Collin's signature
+  and live-bootstrap's `.tar.bz2` tree.
+- **Fixes needed:** bash 5.2 as in live-bootstrap (empty `strtoimax.c`,
+  fixed `PIPESIZE`, `/dev/fd` answers); `FORCE_UNSAFE_CONFIGURE` for tar
+  and coreutils (sandbox builds run as uid 0 in their user namespace);
+  `tar --no-same-owner` for tarballs with non-root owners; Perl's
+  `config.over` pins `uname`, host and date answers, and `-Dcc` carries the
+  sysroot; elfutils' configure gets `none required` answers for argp, fts
+  and obstack (musl lacks them; libelf doesn't use them) and only
+  `libelf.a` is built; kernel host programs link statically against the
+  system musl (they need UAPI headers), and a `pkg-config` shim answers for
+  libelf and libcrypto.
+- **Profile without a helper.** `core-profile` is the Phase 5 image's
+  profile (BusyBox as `bin/busybox`, `bin/sh`, `bin/ip`; the musl loader;
+  `ssh`, `ssh-keygen`, `sshd`, `sshd-session`) assembled by staging
+  `symlink` operations and copied out with coreutils `cp`, instead of the
+  `ruix-profile` helper. The uutils entries wait for a source-built Rust
+  (R4). In a sandbox with only the store and the musl loader, BusyBox runs
+  and `sshd -V` reports `OpenSSH_9.9p2, OpenSSL 3.6.0`.
+- **Engine fix.** The output audit recreates a profile's `bin`/`lib`
+  links inside its runtime view; a profile that also declares the musl
+  loader as a runtime mount (needed for its input audit) failed with
+  `EEXIST`. The declared mount now takes precedence
+  (`profile_links_may_coincide_with_runtime_mounts_in_the_output_audit`).
+- **Seed closure before and after.** `ruix seeds` for the SDK-era
+  entries (`docs/phase7-records/r2.12-system/before-*.json`):
+  `full-core-profile.scm` has 32 seeds and `linux-kernel.scm` 13, among
+  them the Buildroot SDK, BusyBox, musl loader, GNU loader and libraries,
+  host make, the Perl seed, kernel host tools and Alpine ELF packages, and
+  the Rust build helpers. `r2-system.scm`'s closure is fetched source
+  archives only (`after-r2-system.json`).
+- **Not yet done.** The Phase 5 two-generation QEMU gate needs
+  `qemu-system-x86_64`, which this host lacks, so the R2-built kernel,
+  BusyBox and profile have not been booted. That gate also still uses the
+  host-built `ruix-init` and setgroups shim (R5 and R1), and the full core
+  profile's uutils (R4). Comparison with the SDK-built outputs needs the
+  Phase 6 store, which is not on this host.
 
 ## Execution assumptions (kernel and orchestrator)
 

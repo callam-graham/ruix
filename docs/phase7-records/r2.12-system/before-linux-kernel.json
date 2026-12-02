@@ -1,0 +1,189 @@
+{
+  "closure_derivations": 8,
+  "counts": {
+    "fetched": 0,
+    "host-system": 0,
+    "local-file": 0,
+    "unrecorded": 0,
+    "unregistered": 13
+  },
+  "derivations": [
+    "linux-kernel"
+  ],
+  "external_inputs": [],
+  "format": "ruix-seeds-v1",
+  "roots": [
+    {
+      "id": "484cae941b1b3768b7249d7d566b5a1b3f3dfbd203bc73b526b01fa01cf9c5e9",
+      "name": "linux-kernel",
+      "output": "out"
+    }
+  ],
+  "seeds": [
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "kernel-builder",
+      "origins": [],
+      "path": "/ruix/store/3fxveior4fjtn4e2eklnk5spetgvwr3sbgq7e4mekhngfmvxw2sq-kernel-builder",
+      "provenance": "unregistered",
+      "sha256": "d167092e59a63588ac4ca427a2d37713071118ca97696a51d560cd16954f7df8",
+      "used_by": [
+        "linux-kernel"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "musl-loader",
+      "origins": [],
+      "path": "/ruix/store/a7etcw7m4yvzakib3routgtneipvgsgbqzoqaw544dcypnsvnqpa-musl-loader",
+      "provenance": "unregistered",
+      "sha256": "54e966cc767c4ecd36ace6cfcfea3ffcb4c725bd078aed3f7995c14f20a0b440",
+      "used_by": [
+        "linux-config",
+        "linux-kernel"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "busybox",
+      "origins": [],
+      "path": "/ruix/store/bqebqsgjhv2efrjn5cfevz2byrpsqajohdok3iyx2qj63iqicyuq-busybox",
+      "provenance": "unregistered",
+      "sha256": "b7b1e25a39e5795e35ab1ae023762173fc084b5fc3eaa62741d93c6f056f138d",
+      "used_by": [
+        "linux-config",
+        "linux-kernel"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gnu-libs-source",
+      "origins": [],
+      "path": "/ruix/store/daatso6p5vj2lhsclfnzhz732nlrvvuhrytylqxxphxlz56c7e7a-gnu-libs-source",
+      "provenance": "unregistered",
+      "sha256": "2280a78917c4f6e09ec4ce8e3b1bc9c368b3881376ba6baa515b0d2057e6a46c",
+      "used_by": [
+        "gnu-libs"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "linux-config-builder",
+      "origins": [],
+      "path": "/ruix/store/fyeg3a72mleygdjm6kh7st4izs3dcjmtqykfcvvivke2fozsq4cq-linux-config-builder",
+      "provenance": "unregistered",
+      "sha256": "c9f4f9315fd97fc1ebd9c8ac88cab454d624b368e74323fc5792a964ffee6fed",
+      "used_by": [
+        "linux-config"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "host-make",
+      "origins": [],
+      "path": "/ruix/store/iovtnaybgbkcz34h6xltnqku6kallc4qvve5gneavx7piiyfn42a-host-make",
+      "provenance": "unregistered",
+      "sha256": "8a229baf64671988cfb5af43ba3070c6ce7214cf32bcf96155115559d1466fa7",
+      "used_by": [
+        "linux-config",
+        "linux-kernel"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "linux-source",
+      "origins": [],
+      "path": "/ruix/store/loef7rlyjyh5peyca4qchyf4nm5mbkdq43q33rgnxvlzdwcqf5ha-linux-source",
+      "provenance": "unregistered",
+      "sha256": "4059d394cbf8e9548df36d37e0b8a80c4409ac4e14ecc5019a72a770ef7b41ba",
+      "used_by": [
+        "linux-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "buildroot-sdk",
+      "origins": [],
+      "path": "/ruix/store/phpiops3vwh7z6xldgyiku45hylfec4lorysi3nicwr7ykydfy5q-buildroot-sdk",
+      "provenance": "unregistered",
+      "sha256": "d5d85d17acbaa79ba685686866329734f3925d2ec5f07b4c80f43c7273f72406",
+      "used_by": [
+        "buildroot-sdk-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "unpacker",
+      "origins": [],
+      "path": "/ruix/store/tq67gk5zmyutub6npxtpdvqzefjqae27y72txhyyugx2qosej5pq-unpacker",
+      "provenance": "unregistered",
+      "sha256": "5b13129c48fdf5d687334818ed4d28f6a9ba1fa56454c78e4da781a0b2568cb3",
+      "used_by": [
+        "buildroot-sdk-tree",
+        "elf-tree",
+        "gnu-libs",
+        "ktools-tree",
+        "linux-tree",
+        "perl-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gnu-loader",
+      "origins": [],
+      "path": "/ruix/store/ui4q5j4cikycfnmlppjtlfhhmgyvlm4bywborxror6d7sghfc66a-gnu-loader",
+      "provenance": "unregistered",
+      "sha256": "438c546d8e8cc48496bf3a95f753051afd9db66a629a74e31a9ded71586b56e0",
+      "used_by": [
+        "linux-config",
+        "linux-kernel"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "kernel-host-tools",
+      "origins": [],
+      "path": "/ruix/store/w7rbz3qoefash2pe4uc3xgbny444ri62lo622gpdqbocfjmflrta-kernel-host-tools",
+      "provenance": "unregistered",
+      "sha256": "e57e699af69e8a4830f7a2437a8d23a539a6a0844e83381455d251cc82f40aea",
+      "used_by": [
+        "ktools-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "elf-tools",
+      "origins": [],
+      "path": "/ruix/store/xh3ketmrftprb2c7va3vb4ofpue3vtgubz5zwa5o2jbs6eu7c5na-elf-tools",
+      "provenance": "unregistered",
+      "sha256": "4b2fad8596a6f6f7350952be0fb468d11fd88826bcb76feef96429a93d141a1b",
+      "used_by": [
+        "elf-tree"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "perl-source",
+      "origins": [],
+      "path": "/ruix/store/yszkrfro36mapna2vn2mbxpq5c7hd3qb3zqww6jawxg7hfxko2la-perl-source",
+      "provenance": "unregistered",
+      "sha256": "338d444324aba7ecf946cdc4cc46fd6b74afe0966284cadb4dbba63bab4eda79",
+      "used_by": [
+        "perl-tree"
+      ]
+    }
+  ]
+}

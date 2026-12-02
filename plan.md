@@ -339,6 +339,26 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 7 — 2026-12-01 (R2.12: the system on the R2 toolchain):**
+  `ruix build scheme/chains/r2-system.scm` builds, from the hex0 seed and
+  57 pinned source archives, static x86_64 build tools (make 4.4.1, bash
+  5.2, coreutils 9.4, sed, grep, gawk, diffutils, findutils, patch, tar,
+  gzip, xz, bzip2, m4, bison, flex, bc, Perl 5.42.0), then the Phase 3–5
+  system packages with their SDK-era versions and configurations: musl
+  1.2.5 (a complete sysroot with the Linux 6.12.73 UAPI headers), BusyBox
+  1.37.0, zlib, OpenSSL 3.6.0 (static libcrypto), OpenSSH 9.9p2 with
+  OpenSSL, libelf (elfutils 0.191) and Linux 6.12.73 (`x86_64_defconfig`,
+  `bzImage`), plus the Phase 5 core profile assembled by staging
+  operations rather than the `ruix-profile` helper. No Buildroot SDK,
+  BusyBox, musl-loader, host make, host Perl, Debian bison/flex or Alpine
+  library seed remains in these closures (before/after `ruix seeds` in
+  `docs/phase7-records/r2.12-system/`). Engine: `live-bootstrap-shell-step`
+  chooses the step shell (R2 IR unchanged); the output audit no longer
+  fails when a profile link coincides with a declared runtime mount.
+  Remaining for the R2.12 gate: the two-store reproducibility run, and the
+  Phase 5 QEMU boot of the R2-built kernel and profile (no qemu on this
+  host), which still uses the host-built `ruix-init` and setgroups shim.
+  Record: `docs/phase7-bootstrap.md`.
 - **Phase 7 — 2026-11-28/29 (R2.2–R2.11: hex0 to a native x86_64 GCC
   13.4.0, on the new LXC development host):** `ruix build
   scheme/chains/r2.scm` builds 74 derivations from the stage0-posix
@@ -563,8 +583,10 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 - **Current state:** Phases 0–5 are complete; Phase 6 (self-hosting toolchains)
   remains open, and Phase 7 (source bootstrap) is in progress at R2: the
   chain from the hex0 seed reaches a static native x86_64-musl GCC 13.4.0
-  (via the i386 chain to GCC 4.7.4 and a GCC 10.5 cross compiler); moving
-  the Phase 3–6 entry points onto it (R2.12) is next. Phase 4
+  (via the i386 chain to GCC 4.7.4 and a GCC 10.5 cross compiler), and
+  R2.12 rebuilds the Phase 3–5 system packages, core profile and kernel on
+  it (`scheme/chains/r2-system.scm`); its reproducibility and QEMU boot
+  gates are pending. Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,
