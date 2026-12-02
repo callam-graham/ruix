@@ -1,0 +1,115 @@
+# Phase 7 source-chain builds on GitHub's runners, one job per stage so each
+# fits the 6-hour job limit (R2.12 from hex0 took 4.75 h on two cores).
+# Each job starts from the previous stage's store, uploaded as an artifact,
+# and uploads its own for the next stage.
+#
+# r2-system builds from the hex0 seed in a fresh store and compares every
+# output with the hashes recorded on the development host
+# (docs/phase7-records/r2.12-system/gate/outputs.txt): an independent
+# reproduction on different hardware. The seed closure must be fetched
+# source only.
+name: chain
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scheme/**"
+      - "crates/builder/**"
+      - "crates/evaluator/**"
+      - "crates/store/**"
+      - "bootstrap/test-source-chain.sh"
+      - ".github/workflows/chain.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chain
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUIX: target/release/ruix
+  WORK: /mnt/ruix
+
+jobs:
+  r2-system:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - &setup
+        name: Sandbox and work directory
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap zstd
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --unshare-user --uid 0 --ro-bind / / true
+          sudo mkdir -p "$WORK/tmp"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          nproc; free -g; df -h / /mnt
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p ruix-cli --bin ruix
+      - name: Build from hex0 and compare with the recorded outputs
+        env:
+          TMPDIR: /mnt/ruix/tmp
+          RUIX_KEEP_STORE: /mnt/ruix/store
+          RUIX_REFERENCE_OUTPUTS: docs/phase7-records/r2.12-system/gate/outputs.txt
+        run: bootstrap/test-source-chain.sh scheme/chains/r2-system.scm "$WORK/record"
+      - &pack
+        name: Pack the store
+        run: |
+          tar -C "$WORK" -cf - store | zstd -T0 -3 -o "$WORK/store.tar.zst"
+          ls -l "$WORK/store.tar.zst"; df -h /mnt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: record-r2-system
+          path: /mnt/ruix/record
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-r2-system
+          path: /mnt/ruix/store.tar.zst
+          compression-level: 0
+          retention-days: 14
+
+  r3:
+    needs: r2-system
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p ruix-cli --bin ruix
+      - uses: actions/download-artifact@v4
+        with:
+          name: store-r2-system
+          path: /mnt/ruix
+      - name: Unpack the R2.12 store
+        run: zstd -dc "$WORK/store.tar.zst" | tar -C "$WORK" -xf - && rm "$WORK/store.tar.zst"
+      - name: Build R3 (Perl, Python, CMake)
+        env:
+          TMPDIR: /mnt/ruix/tmp
+        run: |
+          "$RUIX" build scheme/chains/r3.scm --store "$WORK/store"
+          mkdir -p "$WORK/record"
+          "$RUIX" seeds --json scheme/chains/r3.scm --store "$WORK/store" > "$WORK/record/seeds.json"
+          python3 -I -c 'import sqlite3, sys
+          for path, digest in sqlite3.connect(sys.argv[1]).execute("SELECT path, hash FROM outputs ORDER BY path"):
+              print(f"{path}|{digest}")' "$WORK/store/metadata.sqlite" > "$WORK/record/outputs.txt"
+          wc -l "$WORK/record/outputs.txt"
+      - *pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: record-r3
+          path: /mnt/ruix/record
+      - uses: actions/upload-artifact@v4
+        with:
+          name: store-r3
+          path: /mnt/ruix/store.tar.zst
+          compression-level: 0
+          retention-days: 14

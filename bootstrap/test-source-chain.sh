@@ -13,6 +13,15 @@
 # outputs (for long chains: R2 takes hours per build on two cores). Every
 # output of the fresh build must exist in DIR with the same hash.
 #
+# With RUIX_REFERENCE_OUTPUTS=FILE, the chain is built once and compared
+# with a recorded outputs list (the `outputs.txt` of a gate record, written
+# on another machine): every recorded output must be built with the same
+# hash; outputs the record does not list are reported, not failed.
+#
+# With RUIX_KEEP_STORE=DIR (a nonexistent or empty directory), the single
+# build of either reference mode uses DIR instead of a temporary store and
+# keeps it (CI uploads it for the next stage).
+#
 # Needs network access for the pinned sources, /usr/bin/bwrap, and a built
 # target/debug/ruix. Exits 77 when a prerequisite is unavailable.
 set -euo pipefail
@@ -32,16 +41,35 @@ outputs() {
 for path, digest in sqlite3.connect(sys.argv[1]).execute("SELECT path, hash FROM outputs ORDER BY path"):
     print(f"{path}|{digest}")' "$1/metadata.sqlite"
 }
+store=$tmp/a
+if [[ -n "${RUIX_KEEP_STORE:-}" ]]; then
+  [[ -n "${RUIX_REFERENCE_STORE:-}${RUIX_REFERENCE_OUTPUTS:-}" ]] \
+    || { echo "RUIX_KEEP_STORE needs a reference mode" >&2; exit 2; }
+  store=$RUIX_KEEP_STORE
+fi
 if [[ -n "${RUIX_REFERENCE_STORE:-}" ]]; then
   echo "== build a: $entry (reference: $RUIX_REFERENCE_STORE)"
-  "$ruix" build "$entry" --store "$tmp/a"
-  missing=$(join -t'|' -v1 <(outputs "$tmp/a") <(outputs "$RUIX_REFERENCE_STORE") | cut -d'|' -f1)
-  if [[ -n "$missing" ]] || ! join -t'|' <(outputs "$tmp/a") <(outputs "$RUIX_REFERENCE_STORE") \
+  "$ruix" build "$entry" --store "$store"
+  missing=$(join -t'|' -v1 <(outputs "$store") <(outputs "$RUIX_REFERENCE_STORE") | cut -d'|' -f1)
+  if [[ -n "$missing" ]] || ! join -t'|' <(outputs "$store") <(outputs "$RUIX_REFERENCE_STORE") \
       | awk -F'|' '$2 != $3 { print "differs: " $1; bad = 1 } END { exit bad }'; then
     echo "FAIL: outputs differ from, or are absent in, the reference store: $missing" >&2
     exit 1
   fi
-  echo "ok: $(outputs "$tmp/a" | wc -l) output(s) bit-identical to the reference store"
+  echo "ok: $(outputs "$store" | wc -l) output(s) bit-identical to the reference store"
+elif [[ -n "${RUIX_REFERENCE_OUTPUTS:-}" ]]; then
+  echo "== build a: $entry (reference: $RUIX_REFERENCE_OUTPUTS)"
+  "$ruix" build "$entry" --store "$store"
+  outputs "$store" > "$tmp/built.txt"
+  sort "$RUIX_REFERENCE_OUTPUTS" > "$tmp/recorded.txt"
+  missing=$(join -t'|' -v2 "$tmp/built.txt" "$tmp/recorded.txt" | cut -d'|' -f1)
+  if [[ -n "$missing" ]] || ! join -t'|' "$tmp/built.txt" "$tmp/recorded.txt" \
+      | awk -F'|' '$2 != $3 { print "differs: " $1; bad = 1 } END { exit bad }'; then
+    echo "FAIL: recorded outputs differ or were not built: $missing" >&2
+    exit 1
+  fi
+  join -t'|' -v1 "$tmp/built.txt" "$tmp/recorded.txt" | cut -d'|' -f1 | sed 's/^/not in the record: /'
+  echo "ok: $(wc -l < "$tmp/recorded.txt") recorded output(s) bit-identical"
 else
   for run in a b; do
     echo "== build $run: $entry"
@@ -54,8 +82,8 @@ else
   echo "ok: $(outputs "$tmp/a" | wc -l) output(s) bit-identical across two stores"
 fi
 
-"$ruix" seeds --json "$entry" --store "$tmp/a" > "$tmp/seeds.json"
-"$ruix" seeds --inventory --json --store "$tmp/a" > "$tmp/inventory.json"
+"$ruix" seeds --json "$entry" --store "$store" > "$tmp/seeds.json"
+"$ruix" seeds --inventory --json --store "$store" > "$tmp/inventory.json"
 python3 - "$tmp/seeds.json" <<'PY'
 import json, sys
 doc = json.load(open(sys.argv[1]))
@@ -71,6 +99,6 @@ if [[ -n "$record" ]]; then
   mkdir -p "$record"
   cp "$tmp/seeds.json" "$record/seeds.json"
   cp "$tmp/inventory.json" "$record/inventory.json"
-  outputs "$tmp/a" > "$record/outputs.txt"
+  outputs "$store" > "$record/outputs.txt"
   echo "recorded gate documents in $record"
 fi

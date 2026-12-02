@@ -54,8 +54,14 @@ builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted bu
 `include-text` form; `live-bootstrap-check` derivations compare outputs with
 live-bootstrap's published checksums. `bootstrap/test-source-chain.sh`
 checks reproducibility (two fresh stores, or one against
-`RUIX_REFERENCE_STORE`) and a fetched-source-only seed closure; it needs
-network. `cargo test -p ruix-cli --test phase7_r2` checks the R2 entries
+`RUIX_REFERENCE_STORE`, or once against a recorded `outputs.txt` with
+`RUIX_REFERENCE_OUTPUTS`; `RUIX_KEEP_STORE` keeps that build's store) and a
+fetched-source-only seed closure; it needs network. The repository is
+public at github.com/callam-graham/ruix (`origin`; commit as the account's
+noreply address). `.github/workflows/ci.yml` runs fmt, check,
+`check-recipes` and the workspace tests with Bubblewrap on every push;
+`chain.yml` rebuilds R2.12 from hex0 against the recorded gate outputs,
+then R3, one 6-hour job per stage, passing stores as artifacts. `cargo test -p ruix-cli --test phase7_r2` checks the R2 entries
 without building. `ruix gc` refuses a store
 with no generation or `ruix root` roots unless `--allow-no-roots`, and
 supports `--dry-run`. Phase 5 image choice:

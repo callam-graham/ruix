@@ -1,0 +1,54 @@
+# Fast checks on every push and pull request: formatting, compilation, the
+# workspace tests (with Bubblewrap and unprivileged user namespaces, so the
+# sandbox tests really run) and recipe validation. The source-chain builds
+# are in chain.yml.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Sandbox prerequisites
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap
+          # Ubuntu 24.04 confines unprivileged user namespaces with AppArmor;
+          # ruix's sandbox needs them.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --unshare-user --uid 0 --ro-bind / / true
+      - run: cargo check --workspace --all-targets
+      - name: Validate recipes
+        run: cargo run -q -p ruix-cli --bin ruix -- check-recipes --scheme scheme
+      - name: Tests
+        env:
+          RUIX_TEST_AMBIENT: secret
+        run: cargo test --workspace
