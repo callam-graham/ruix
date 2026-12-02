@@ -74,8 +74,13 @@ jobs:
           unzip -p "$WORK/store.zip" store.tar.zst | zstd -dc | tar -C "$WORK" -xf -
           rm "$WORK/store.zip"
           du -sh "$WORK/store"
-      - name: Build R2.12 and compare with the recorded outputs
+      - name: Build R2.12
         timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r2-system.scm --store "$WORK/store"'
+      # A mismatch is reported but does not stop the later stages here;
+      # reproduce.yml is the strict check.
+      - name: Compare with the recorded outputs
+        continue-on-error: true
         env:
           RUIX_KEEP_STORE: /mnt/ruix/store
           RUIX_REFERENCE_OUTPUTS: docs/phase7-records/r2.12-system/gate/outputs.txt
