@@ -349,7 +349,10 @@ promise or expand an earlier phase.
   starts from mrustc 0.12.0, which bootstraps rustc 1.90.0 (upstream
   verifies it against 1.91.1), so eight x.py builds remain to 1.98.1;
   `scheme/lib/rust-bootstrap.scm` builds mrustc and the LLVM 20 that rustc
-  1.90.0 ships.
+  1.90.0 ships. The R2.12 reproducibility gate passed: a fresh store
+  rebuilt from hex0 matched the dev store on all 106 outputs
+  (`docs/phase7-records/r2.12-system/gate/`; the later `setgroups-shim`
+  recipe is not covered).
 - **Phase 7 — 2026-12-01 (R2.12: the system on the R2 toolchain):**
   `ruix build scheme/chains/r2-system.scm` builds, from the hex0 seed and
   57 pinned source archives, static x86_64 build tools (make 4.4.1, bash

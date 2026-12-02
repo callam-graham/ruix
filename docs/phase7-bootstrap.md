@@ -16,7 +16,7 @@ is measured.
 | R2.1 | stage0-posix 1.9.1 from its hex0 seed, plus a functional check derivation | Done (gate record below) |
 | R2.2–R2.9 | i386 chain: GNU Mes 0.28 → TinyCC 0.9.26/0.9.27 → make, bash, coreutils … → musl 1.1.24 → binutils 2.30 → GCC 4.0.4 → GCC 4.7.4 (C++) | Done (gate record below) |
 | R2.10–R2.11 | GCC 10.5 as an i686 → x86_64-musl cross compiler with binutils 2.43.1 and musl 1.2.5, then native x86_64 binutils 2.43.1 and GCC 13.4.0, the toolchain that replaces the Buildroot SDK | Done (record below) |
-| R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Built; Phase 5 QEMU gate passed with the R2-built kernel and profile (record below); reproducibility run pending |
+| R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Built; Phase 5 QEMU gate passed with the R2-built kernel and profile; reproducibility gate passed (106 outputs bit-identical; record below) |
 | R3 | Perl, Python and CMake from source on the R2 toolchain; policy for pregenerated files | Done (record below) |
 | R4 | Rust: mrustc 0.12.0 → rustc 1.90.0 → … → 1.98.1 | In progress: mrustc and LLVM 20 building |
 | R1, R5, R6 | Remaining ladder steps | Not started |
@@ -328,8 +328,14 @@ packages. Per-step entries: `tools-x86_64.scm`, `system-x86_64.scm`,
   `ruix-init: N services started` since before the last run; and debugfs
   refused the hard-stopped root filesystem's stale bitmaps, so the final
   reads use `debugfs -c`.
-- **Not yet done.** The two-store reproducibility run of `r2-system.scm`
-  is in progress. Comparison with the SDK-built outputs needs the Phase 6
+- **Reproducibility.** `bootstrap/test-source-chain.sh` rebuilt
+  `r2-system.scm` from hex0 in a fresh store against the dev store
+  (`RUIX_REFERENCE_STORE`): all 106 outputs bit-identical, seed closure 57
+  fetched source archives with no external inputs
+  (`docs/phase7-records/r2.12-system/gate/`, finished 2026-12-02). The run
+  evaluated the module before `setgroups-shim` was added, so the shim is
+  not yet covered.
+- **Not yet done.** Comparison with the SDK-built outputs needs the Phase 6
   store, which is not on this host. The full core profile's uutils wait for
   R4.
 
