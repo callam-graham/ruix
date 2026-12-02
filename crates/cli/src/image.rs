@@ -134,6 +134,34 @@ pub fn root_sectors(size_mib: u64) -> Result<u32, String> {
     Ok((size_mib * 2048) as u32)
 }
 
+/// Clear group and world write permission on every directory under `dir`
+/// (symlinks are not followed), except sticky directories such as /tmp.
+/// Staging directories are created under the caller's umask, and mke2fs -d
+/// and cpio copy their modes: without this, an image built with umask 002
+/// has group-writable /etc directories, which sshd's StrictModes rejects.
+fn normalize_dir_modes(dir: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(dir).map_err(|e| format!("inspect {}: {e}", dir.display()))?;
+    if !meta.is_dir() {
+        return Ok(());
+    }
+    let mode = meta.permissions().mode() & 0o7777;
+    if mode & 0o1000 == 0 && mode & 0o022 != 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(mode & !0o022))
+            .map_err(|e| format!("chmod {}: {e}", dir.display()))?;
+    }
+    for entry in fs::read_dir(dir).map_err(|e| format!("read {}: {e}", dir.display()))? {
+        let entry = entry.map_err(|e| format!("read entry in {}: {e}", dir.display()))?;
+        if entry
+            .file_type()
+            .map_err(|e| format!("inspect {}: {e}", entry.path().display()))?
+            .is_dir()
+        {
+            normalize_dir_modes(&entry.path())?;
+        }
+    }
+    Ok(())
+}
+
 fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| format!("create {}: {e}", dst.display()))?;
     for entry in fs::read_dir(src).map_err(|e| format!("read {}: {e}", src.display()))? {
@@ -635,6 +663,7 @@ pub fn assemble_image(
         fs::Permissions::from_mode(0o755),
     )
     .map_err(|e| format!("chmod PID 1: {e}"))?;
+    normalize_dir_modes(&initrd)?;
     let initrd_path = scratch.path().join("initramfs.cpio.gz");
     let cpio = Command::new("sh")
         .arg("-c")
@@ -650,6 +679,7 @@ pub fn assemble_image(
     fs::copy(&initrd_path, root.join("boot/initramfs.cpio.gz"))
         .map_err(|e| format!("copy initramfs into root: {e}"))?;
 
+    normalize_dir_modes(&root)?;
     let root_image = scratch.path().join("root.ext4");
     let status = Command::new(&tools.mke2fs)
         .args([
@@ -909,6 +939,34 @@ pub fn select_in_config(contents: &str, label: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn staged_directory_modes_do_not_depend_on_the_umask() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("root");
+        fs::create_dir_all(root.join("etc/ruix/ssh")).unwrap();
+        fs::create_dir_all(root.join("tmp")).unwrap();
+        for (dir, mode) in [
+            ("", 0o775),
+            ("etc", 0o777),
+            ("etc/ruix", 0o775),
+            ("etc/ruix/ssh", 0o770),
+        ] {
+            fs::set_permissions(root.join(dir), fs::Permissions::from_mode(mode)).unwrap();
+        }
+        fs::set_permissions(root.join("tmp"), fs::Permissions::from_mode(0o1777)).unwrap();
+        fs::write(root.join("etc/file"), b"x").unwrap();
+        fs::set_permissions(root.join("etc/file"), fs::Permissions::from_mode(0o664)).unwrap();
+        normalize_dir_modes(&root).unwrap();
+        let mode = |p: &str| fs::metadata(root.join(p)).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode(""), 0o755);
+        assert_eq!(mode("etc"), 0o755);
+        assert_eq!(mode("etc/ruix"), 0o755);
+        assert_eq!(mode("etc/ruix/ssh"), 0o750);
+        assert_eq!(mode("tmp"), 0o1777);
+        assert_eq!(mode("etc/file"), 0o664, "files keep their modes");
+    }
+
     use super::*;
     use ruix_common::{AccountSpec, SystemManifest};
 
