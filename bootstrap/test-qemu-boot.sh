@@ -139,7 +139,7 @@ boot_vm() {
   active_qemu_pid=
   grep -Fq 'initramfs: manifest discovered' "$serial"
   grep -Fq 'ruix-init: PID 1 loaded manifest' "$serial"
-  grep -Fq 'ruix-init: services started' "$serial"
+  grep -Eq 'ruix-init: [0-9]+ services started' "$serial"
   grep -Fq "$marker" "$serial"
   echo "QEMU $label serial assertions passed"
 }
@@ -147,7 +147,9 @@ boot_vm second RUIX_GENERATION_SECOND
 boot_vm first RUIX_GENERATION_FIRST
 root_ext4="$work/root-part.ext4"
 dd if="$image" of="$root_ext4" bs=512 skip=133120 status=none
-debugfs_cat() { debugfs -R "cat $1" "$root_ext4" 2>/dev/null; }
+# The VM is stopped without unmounting, so the bitmaps may be stale:
+# read in catastrophic (read-only, bitmap-ignoring) mode.
+debugfs_cat() { debugfs -c -R "cat $1" "$root_ext4" 2>/dev/null; }
 [[ $(debugfs_cat /etc/ruix/revision) == first ]]
 [[ $(debugfs_cat /var/data/fixture) == 'ruix phase5 mutable fixture v1' ]]
 echo 'first-generation revision and persisted mutable-data fixture assertions passed via debugfs'
