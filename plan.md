@@ -339,6 +339,17 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 7 — 2026-12-02 (R3: Perl, Python and CMake from source; R4 begun):**
+  `ruix build scheme/chains/r3.scm` builds static Perl 5.42.0 (R2.12),
+  Python 3.13.9 (all stdlib extension modules built in) and CMake 3.31.10
+  from 52 fetched source archives, replacing the host Perl seed and the
+  python-build-standalone runtime; the pregenerated-file policy (trusted as
+  part of the pinned source, never silently regenerated, listed per
+  package, regeneration deferred) is in `docs/phase7-bootstrap.md`. R4
+  starts from mrustc 0.12.0, which bootstraps rustc 1.90.0 (upstream
+  verifies it against 1.91.1), so eight x.py builds remain to 1.98.1;
+  `scheme/lib/rust-bootstrap.scm` builds mrustc and the LLVM 20 that rustc
+  1.90.0 ships.
 - **Phase 7 — 2026-12-01 (R2.12: the system on the R2 toolchain):**
   `ruix build scheme/chains/r2-system.scm` builds, from the hex0 seed and
   57 pinned source archives, static x86_64 build tools (make 4.4.1, bash
