@@ -59,20 +59,21 @@ src_configure() {
 }
 
 mrustc_make() {
-    # OUTDIR_SUF from the environment, as in build-1.90.0.sh: minicargo.mk
-    # appends -$(MRUSTC_TARGET) to it, which a command-line value would
-    # prevent. LLVM_CONFIG must be on the command line to replace its
-    # in-tree LLVM.
+    # A native build: this mrustc's default target is
+    # x86_64-unknown-linux-musl, so there is no MRUSTC_TARGET. (With one,
+    # minicargo looks for the host libraries of build scripts and proc
+    # macros in a second, non-cross output directory.) OUTDIR_SUF from the
+    # environment, as in build-1.90.0.sh; LLVM_CONFIG on the command line,
+    # to replace minicargo.mk's in-tree LLVM.
     OUTDIR_SUF=-1.90.0 make -f minicargo.mk \
-        RUSTC_VERSION=1.90.0 \
-        MRUSTC_TARGET=x86_64-unknown-linux-musl RUSTC_TARGET=x86_64-unknown-linux-musl \
+        RUSTC_VERSION=1.90.0 RUSTC_TARGET=x86_64-unknown-linux-musl \
         MRUSTC="${MRUSTC}/share/mrustc/bin/mrustc" MINICARGO="${MRUSTC}/share/mrustc/bin/minicargo" \
         LLVM_CONFIG="${LLVM}/bin/llvm-config" \
         PARLEVEL="${RUIX_BUILD_CORES:-1}" "$@"
 }
 
 src_compile() {
-    out=output-1.90.0-x86_64-unknown-linux-musl
+    out=output-1.90.0
     mrustc_make RUSTCSRC
     mrustc_make LIBS
     RUSTC_INSTALL_BINDIR=bin mrustc_make "${out}/rustc"
@@ -82,7 +83,7 @@ src_compile() {
 }
 
 src_install() {
-    out=output-1.90.0-x86_64-unknown-linux-musl
+    out=output-1.90.0
     mkdir -p "${PREFIX}/bin"
     cp "${out}/rustc" "${out}/cargo" "${PREFIX}/bin/"
 }

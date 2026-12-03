@@ -16,7 +16,7 @@ is measured.
 | R2.1 | stage0-posix 1.9.1 from its hex0 seed, plus a functional check derivation | Done (gate record below) |
 | R2.2–R2.9 | i386 chain: GNU Mes 0.28 → TinyCC 0.9.26/0.9.27 → make, bash, coreutils … → musl 1.1.24 → binutils 2.30 → GCC 4.0.4 → GCC 4.7.4 (C++) | Done (gate record below) |
 | R2.10–R2.11 | GCC 10.5 as an i686 → x86_64-musl cross compiler with binutils 2.43.1 and musl 1.2.5, then native x86_64 binutils 2.43.1 and GCC 13.4.0, the toolchain that replaces the Buildroot SDK | Done (record below) |
-| R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Built; Phase 5 QEMU gate passed with the R2-built kernel and profile; reproducibility gate passed (106 outputs bit-identical; record below) |
+| R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Built; Phase 5 QEMU gate passed with the R2-built kernel and profile; reproducibility gate passed (106 outputs bit-identical on the development host; after the getcwd pin, 107 outputs bit-identical across two independent GitHub runs; record below) |
 | R3 | Perl, Python and CMake from source on the R2 toolchain; policy for pregenerated files | Done (record below) |
 | R4 | Rust: mrustc 0.12.0 → rustc 1.90.0 → … → 1.98.1 | In progress: mrustc built; LLVM 20 and rustc 1.90.0 by mrustc building |
 | R1, R5, R6 | Remaining ladder steps | Not started |
@@ -354,8 +354,9 @@ packages. Per-step entries: `tools-x86_64.scm`, `system-x86_64.scm`,
   `gate/` now holds the record of `reproduce.yml` run 47029186769
   (2026-12-03): 107 outputs (the earlier 106 and `setgroups-shim`, added
   to R2.12 for the QEMU gate), 57 fetched source archives; the 78 outputs
-  before the x86_64 tools kept their hashes. Verification by a second run
-  is pending.
+  before the x86_64 tools kept their hashes. **Verified:** run 47158043557,
+  a second independent from-hex0 build, reproduced all 107 outputs
+  bit-identically. Not yet repeated on the development host.
 - **Not yet done.** Comparison with the SDK-built outputs needs the Phase 6
   store, which is not on this host. The full core profile's uutils wait for
   R4.

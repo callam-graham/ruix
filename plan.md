@@ -339,6 +339,17 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 7 — 2026-12-03 (R2.12 cross-run reproducibility; builds on GitHub):**
+  The repository moved to github.com/callam-graham/ruix; heavy builds run
+  on GitHub's runners (`chain.yml` incremental, `reproduce.yml` from hex0).
+  GitHub's first build differed from the development host in five GNU
+  tools, whose gnulib `getcwd` probes depend on the host filesystem; the
+  probes are now pinned. Two independent from-hex0 GitHub runs then agreed
+  on all 107 R2.12 outputs (record run 47029186769, verify run
+  47158043557; `docs/phase7-records/r2.12-system/gate/`). A check on the
+  development host is repeated periodically and before ruix is put into
+  use. R4: mrustc builds the rustc 1.90.0 standard library on GitHub;
+  rustc itself is in progress.
 - **Phase 7 — 2026-12-02 (R3: Perl, Python and CMake from source; R4 begun):**
   `ruix build scheme/chains/r3.scm` builds static Perl 5.42.0 (R2.12),
   Python 3.13.9 (all stdlib extension modules built in) and CMake 3.31.10
