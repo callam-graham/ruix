@@ -4,7 +4,8 @@
 # rustc-1.90.0-src.patch, build the standard library (LIBS), then rustc
 # (with LLVM) and cargo with minicargo. Differences:
 #   - the rustc source is the pinned .tar.xz, unpacked here and marked
-#     extracted, so minicargo.mk downloads nothing;
+#     extracted (with a placeholder .tar.gz), so minicargo.mk downloads
+#     nothing;
 #   - mrustc and minicargo are the prebuilt ones (MRUSTC), not rebuilt;
 #   - target x86_64-unknown-linux-musl, with gcc/g++ wrappers that name the
 #     system musl (MUSL) as sysroot and link statically, for mrustc's C
@@ -21,6 +22,10 @@ src_unpack() {
     chmod -R u+w mrustc
     cd mrustc
     xz -dc "${DISTFILES}/rustc-1.90.0-src.tar.xz" | tar --no-same-owner -xf -
+    # minicargo.mk's `extracted` depends on rustc-1.90.0-src.tar.gz, which it
+    # would download with curl: an empty, older placeholder satisfies it.
+    : > rustc-1.90.0-src.tar.gz
+    touch -d @0 rustc-1.90.0-src.tar.gz
     touch rustc-1.90.0-src/extracted
     cd ..
 }
