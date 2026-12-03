@@ -1,0 +1,168 @@
+# Roadmap after Phase 7 (draft proposal)
+
+Status: **draft for review**, written 2026-12-03 while Phase 7 builds run.
+Nothing here is adopted into [the plan](../plan.md) until it is agreed; the
+agreed parts become Phases 8 onward there, with the usual gates.
+
+## Where ruix stands against Guix
+
+When Phase 7 is complete, ruix has Guix's core model: recipes evaluated into
+derivations, an isolated input-addressed store, system generations with
+reboot rollback, service composition with a Rust PID 1, and a source
+bootstrap from a small seed (hex0 to GCC, then Rust from mrustc). What it
+lacks is most of Guix's day-to-day use:
+
+| Guix feature | ruix after Phase 7 |
+|---|---|
+| Substitutes (signed binary downloads) | none: every machine builds everything |
+| Channels, `guix pull`, `describe`, `time-machine` | the repository checkout is the only source of recipes |
+| Per-user profiles (`install`, `remove`, `upgrade`, roll back) | system generations only |
+| `guix shell` (ad hoc and container environments) | none |
+| `guix pack` (tarballs, Docker/OCI images) | none |
+| `guix home` | none |
+| Live `system reconfigure` | new generations need a reboot |
+| `guix deploy`, installer | none |
+| Grafts (fast security updates) | none: a fix rebuilds every dependent |
+| Breadth: thousands of packages, importers, `refresh`, `lint`, CVE checks | about 100 bootstrap and system packages |
+| The Guix manual | developer documents only |
+
+## Proposed phases
+
+The order follows dependency and value. Substitutes come first, because every
+later phase is impractical if each machine must rebuild the toolchain (R2
+alone is about four hours on GitHub's runners).
+
+### Phase 8: Signed substitutes
+
+**Scope:** Let a machine download an output built elsewhere instead of
+building it, trusting only outputs signed by a key it has authorised.
+
+**Deliverables:**
+- A deterministic archive of a store output (sorted entries, modes,
+  symlinks; no timestamps or owners), compressed with zstd and split into
+  parts below a size limit (GitHub release assets must be under 2 GiB).
+- A signed info document per output: store path, derivation key, content
+  hash (the `outputs.hash` the store already records), references, archive
+  parts with their hashes and sizes, and an Ed25519 signature over all of it.
+- `ruix publish` (write archives and info documents for a set of roots) and
+  substitution in `ruix build`: before building a derivation, look its
+  output up on the configured substitute URLs; accept it only if the info
+  document is signed by an authorised key, every archive hash matches, and
+  the unpacked output has the signed content hash; otherwise build.
+- Host-independent URL layout, so a server is just a base URL:
+  `<base>/info/<path-hash>` and `<base>/archive/<archive-hash>`. Several
+  URLs are tried in order (for example a homelab mirror, then GitHub).
+- `chain.yml` publishes the outputs of each successful stage, signing in CI.
+
+**Gate:** a fresh machine builds the R2.12 system with every output
+substituted (no local builds); a tampered archive, an unsigned or
+wrongly-signed info document, and a content-hash mismatch are each refused
+and fall back to building; a sample of substituted outputs is rebuilt
+locally and matches (`RUIX_REFERENCE_OUTPUTS`).
+
+**Decisions for the user:** where substitutes are hosted (see below) and
+where the signing key lives.
+
+### Phase 9: Channels and updates
+
+**Scope:** Recipes come from versioned, authenticated channels rather than
+the checkout.
+
+**Deliverables:** a channel is a Git repository of Steel recipes; `ruix pull`
+fetches the configured channels, authenticates the new commits (signed by
+keys the channel authorises, following Guix's channel authentication), and
+records them in a lock file; `ruix describe` prints the channel commits in
+use; `ruix time-machine` evaluates with older commits. Substitutes are
+looked up by the same derivation keys, so a pulled channel finds the
+outputs CI built for that commit.
+
+**Gate:** two machines on the same channel commits evaluate identical
+derivations; an unauthorised commit is refused; a pull followed by a
+rollback restores the earlier recipes.
+
+### Phase 10: User profiles and environments
+
+**Scope:** Package management for users, not only systems.
+
+**Deliverables:** per-user profiles with generations (`ruix install`,
+`remove`, `upgrade`, `list-generations`, `roll-back`); `ruix shell` for
+ad hoc environments, with `--container` using the existing sandbox;
+`ruix pack` producing relocatable tarballs and OCI images; later,
+`ruix home` for declarative per-user configuration.
+
+**Gate:** a user installs, upgrades and rolls back packages without root;
+`ruix shell --container` runs a command that sees only the requested
+packages; a packed OCI image runs under a standard container runtime.
+
+### Phase 11: Live system operations
+
+**Scope:** Change running systems safely.
+
+**Deliverables:** `ruix system reconfigure` switching to a new generation
+without a reboot (activation plus supervisor service replacement, with
+reboot still available for kernel changes); `ruix deploy` for remote
+machines over SSH (copy closures, substituting where possible, then
+activate); an installer image.
+
+**Gate:** a service configuration change is applied live in the QEMU
+system, a failed activation leaves the old generation running, and a
+remote QEMU machine is deployed over SSH.
+
+### Phase 12: Security updates and breadth
+
+**Scope:** Keep systems patched and grow the package set.
+
+**Deliverables:** grafts (substitute a fixed dependency into existing
+outputs by rewriting references, without rebuilding dependents);
+importers (crates.io first, then others) and an updater (`ruix refresh`);
+`ruix lint`; a CVE check against package versions; the packages a homelab
+server needs (web server, databases, container runtime, monitoring); a
+second architecture (aarch64) once the bootstrap allows.
+
+**Gate:** a grafted fix reaches a system without rebuilding dependents and
+the graft is visible in `ruix describe`; a set of homelab services runs from
+ruix packages.
+
+### Documentation (from R5 onward, alongside the phases)
+
+User-friendly documentation, written once the command-line interface
+settles after R5 and R6 (earlier text would need rewriting):
+- a manual in mdBook, published with GitHub Pages: installation, concepts
+  (store, derivations, generations, rollback, substitutes), a cookbook for
+  common homelab tasks, and the recipe-writing guide;
+- a command reference generated from the CLI definitions, so it cannot
+  drift;
+- each phase's gate includes the documentation of what it added.
+
+## Substitute hosting options
+
+GitHub can host the substitutes themselves, not only the recipes:
+
+| Option | Limits (GitHub's documentation) | Fit |
+|---|---|---|
+| **Release assets** | each file under 2 GiB, up to 1000 per release; no limit on total size or download bandwidth | **good**: plain HTTPS downloads, so a client needs no special protocol; large outputs split into parts; one release per published batch |
+| **Container registry (GHCR)** | free for public packages, no stated limits | good: content-addressed blobs suit store outputs, but clients must speak the OCI registry protocol (an anonymous token exchange first) |
+| **GitHub Pages** | site at most 1 GB, about 100 GB a month of bandwidth (soft limit) | too small for outputs; suitable for the documentation |
+| **Actions artifacts** | expire (at most 90 days), and downloads need a GitHub token | not suitable for clients; fine for CI hand-off (as now) |
+| **Git LFS** | metered storage and bandwidth | not suitable |
+
+Recommendation: **release assets** for the archives and info documents, with
+the URL layout above kept host-independent, so a homelab mirror (or GHCR,
+or another server) can be added later as just another URL. A homelab
+mirror also keeps a copy if GitHub's terms change.
+
+Trust: substitutes built on GitHub's runners are only as trustworthy as
+those runners and the signing key. The reproducibility checks (two
+independent GitHub runs, and periodic rebuilds on the homelab) are what
+make it reasonable to accept them; the gate requires a local spot check.
+
+## Open questions
+
+1. Substitute hosting: release assets (recommended), GHCR, or a homelab
+   server.
+2. Signing key custody: a GitHub Actions secret (simplest; CI signs), or a
+   key kept offline that signs CI's results after a homelab check (slower,
+   stronger).
+3. Phase order: is substitutes, channels, user profiles, live operations,
+   then breadth right for how ruix will be used?
+4. Which homelab services should Phase 12 package first?
