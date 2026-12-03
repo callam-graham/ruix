@@ -8,176 +8,176 @@
     "unregistered": 0
   },
   "derivations": [
+    "musl-1.2.5",
+    "diffutils-3.10",
+    "make-4.4.1",
+    "xz-5.6.4",
+    "coreutils-9.4",
+    "bash-5.2.15",
+    "m4-1.4.19",
+    "bison-3.8.2",
+    "bc-1.08.1",
+    "patch-2.8",
+    "linux-headers-6.12.73",
+    "grep-3.12",
     "tar-1.34",
+    "linux-6.12.73",
+    "bzip2-1.0.8-x86_64",
+    "setgroups-shim",
+    "core-profile",
     "linux-config-6.12.73",
     "busybox-1.37.0",
-    "m4-1.4.19",
-    "openssl-3.6.0",
-    "diffutils-3.10",
-    "findutils-4.10.0",
-    "setgroups-shim",
-    "grep-3.12",
-    "musl-1.2.5",
-    "openssh-9.9p2",
-    "bzip2-1.0.8-x86_64",
-    "bash-5.2.15",
-    "zlib-1.3.2",
-    "core-profile",
-    "gzip-1.13",
-    "patch-2.8",
-    "bison-3.8.2",
-    "xz-5.6.4",
-    "gawk-5.3.0",
-    "linux-headers-6.12.73",
-    "linux-6.12.73",
-    "perl-5.42.0",
     "sed-4.8",
+    "zlib-1.3.2",
+    "openssl-3.6.0",
+    "findutils-4.10.0",
     "flex-2.6.4",
-    "make-4.4.1",
-    "bc-1.08.1",
-    "coreutils-9.4"
+    "perl-5.42.0",
+    "gawk-5.3.0",
+    "openssh-9.9p2",
+    "gzip-1.13"
   ],
   "external_inputs": [],
   "format": "ruix-seeds-v1",
   "roots": [
     {
-      "id": "062cc37311868a75180d16d771416f4f17b1142123eda159fae054572ddf77c6",
-      "name": "tar-1.34",
-      "output": "out"
-    },
-    {
-      "id": "09625f65bf9ca8720cc7850837cd3d289b250b6a56f1f9b3435abb9dca37b667",
-      "name": "linux-config-6.12.73",
-      "output": "out"
-    },
-    {
-      "id": "10c1ea8a1dce08c3d687a7d0dd565f2b76c3af77723b7894d11437ebf3cc8eb5",
-      "name": "busybox-1.37.0",
-      "output": "out"
-    },
-    {
-      "id": "1a5b7ce00b3830fda9b38ff055a59f5ac537600d17f4329fe69de43a4e711998",
-      "name": "m4-1.4.19",
-      "output": "out"
-    },
-    {
-      "id": "22290880eb94ad5ab52a3e9b7f952e918827f36109b4bf09bf39b1f513250eae",
-      "name": "openssl-3.6.0",
-      "output": "out"
-    },
-    {
-      "id": "224a1410b06de48cf23f33080051436a63118adeab224d6d88d216a13d67b854",
-      "name": "diffutils-3.10",
-      "output": "out"
-    },
-    {
-      "id": "2461757cbbf1982d238d413c864c3a16e9deb9d49e9ef3cd5f794de56b5b5fe0",
-      "name": "findutils-4.10.0",
-      "output": "out"
-    },
-    {
-      "id": "2597ede6902cc7d92df91aab887659f80c479590246501597ed0320cdc18116c",
-      "name": "setgroups-shim",
-      "output": "out"
-    },
-    {
-      "id": "25c4689eed39723d02a6023953c4e2f647212525b7cef8bbca486aef94a7c7ff",
-      "name": "grep-3.12",
-      "output": "out"
-    },
-    {
-      "id": "2c499e4b925a2faf6e5bafe37216787f1334878b9c0e971941bb7096a6924c43",
+      "id": "042b1f38bb73a6b7eb42ac7c3436519fe5d1bfc03b4266e922bbcc1c83d98514",
       "name": "musl-1.2.5",
       "output": "out"
     },
     {
-      "id": "2cb7c5d51b4128039c5981453aec2d6624037cb1de199898d5e1c0b0f7a18fe3",
-      "name": "openssh-9.9p2",
+      "id": "0c17c8f69c9e2bb065a08e001cfec5acf6d2991c55d2b2f6be5f186b4a247ab3",
+      "name": "diffutils-3.10",
       "output": "out"
     },
     {
-      "id": "309a3c985b1f006c0ad79a17457a13488eb4f7fc9457af72bd7869506f70075d",
-      "name": "bzip2-1.0.8-x86_64",
-      "output": "out"
-    },
-    {
-      "id": "3f8b2db707325ae2db54d0192b00abf766f59ee0fbe562de32a0a2a5e36c67fb",
-      "name": "bash-5.2.15",
-      "output": "out"
-    },
-    {
-      "id": "47bfaed88938368c8ec0041547c25453ece5fc98194ef715837b8961ce8e2894",
-      "name": "zlib-1.3.2",
-      "output": "out"
-    },
-    {
-      "id": "64749f49c9f7a228956e8c41ac3f4539bcbab2e707b5e867b6b1672c4096e09b",
-      "name": "core-profile",
-      "output": "out"
-    },
-    {
-      "id": "64cedd1ff9fca1c1be131ff9059e1f1f40e128a08ec9dde3585dd1dbce71182a",
-      "name": "gzip-1.13",
-      "output": "out"
-    },
-    {
-      "id": "89c05ab53f73937568dde2fff9dd68fef52a876bf1a905817ba3b1f9961be6a5",
-      "name": "patch-2.8",
-      "output": "out"
-    },
-    {
-      "id": "8bb90e2bf1201e76716094247a28fe985155cce085757d973b9dfe415d74628f",
-      "name": "bison-3.8.2",
-      "output": "out"
-    },
-    {
-      "id": "8c937d7070568031eb0645be5dabada5c10cc11f5466052a397dc36fe3089235",
-      "name": "xz-5.6.4",
-      "output": "out"
-    },
-    {
-      "id": "981155767ec11a2f3f3df90a2154c9a9bc5a1dc88e06c10c6e1289a7af04e653",
-      "name": "gawk-5.3.0",
-      "output": "out"
-    },
-    {
-      "id": "a48b4990f32f539061f0dbbcbfbc45ab835678e9d2e808b6bf3b7d7b5dbf2d86",
-      "name": "linux-headers-6.12.73",
-      "output": "out"
-    },
-    {
-      "id": "a4a075858f76404febee5881e0e45015f3223ae6f37c47817bf165aed225e368",
-      "name": "linux-6.12.73",
-      "output": "out"
-    },
-    {
-      "id": "ab1c956798421c8ffee7237d235867fcf70d07a94c24a4c3a9b054b741fdc95c",
-      "name": "perl-5.42.0",
-      "output": "out"
-    },
-    {
-      "id": "b64e212c0f16f1fe564c0f52dffe8f0412fe98e79a070042ac3f75c03eb8c5ea",
-      "name": "sed-4.8",
-      "output": "out"
-    },
-    {
-      "id": "b7340825abf0310fb43cfe6ac3e7c11dd1ea5fad9d9196cafa4d20dba6707837",
-      "name": "flex-2.6.4",
-      "output": "out"
-    },
-    {
-      "id": "bc7d655cb25d999fa5f435a0e29506878c2cd390757e5d98c5f97433bcffff9b",
+      "id": "141abf6789e21e4c204692c2537dbc4e7601ca74a63a656ed0d4a4bc3b850120",
       "name": "make-4.4.1",
       "output": "out"
     },
     {
-      "id": "de52284d2503e5888b9c999fe68d2e3cdfec39ede0c1890b822d4e6d3aba8d76",
+      "id": "171cc73440f736a1a91e9400daa110ee8746dab5da02d165b50dee601a911501",
+      "name": "xz-5.6.4",
+      "output": "out"
+    },
+    {
+      "id": "46946a94f763a688b2f6d4dc1b25ba6651b620df03cf433f39bd87af6520ec86",
+      "name": "coreutils-9.4",
+      "output": "out"
+    },
+    {
+      "id": "4779d01dc6019bce408909a268db1f9c46a0f4432db7139c9c2b467a3c61441b",
+      "name": "bash-5.2.15",
+      "output": "out"
+    },
+    {
+      "id": "47d8fcbe4861feb1fad4c9f8fb38f7259a7cc6c01bc88320158cfdcbd1e3c701",
+      "name": "m4-1.4.19",
+      "output": "out"
+    },
+    {
+      "id": "4954e0df73d2376fab1123d856d84979870b38097a7183cc2ea3afb6f6eefa57",
+      "name": "bison-3.8.2",
+      "output": "out"
+    },
+    {
+      "id": "53ef795cb8c84617332bf3fab075a8b4a6296f25062c334a1fcaa45d766250c9",
       "name": "bc-1.08.1",
       "output": "out"
     },
     {
-      "id": "f653d1b61c9b861caf27e3b572b252cf7aec74144b857269fa56b8857b57c89f",
-      "name": "coreutils-9.4",
+      "id": "5b5743a6934c69f5bfd938b9be5b8463fe3c39cfe33acf6e1c56bb322d7c00de",
+      "name": "patch-2.8",
+      "output": "out"
+    },
+    {
+      "id": "5d63046751dba6b33cb3b884f74780354bef2715cd0aced47cdc788ad20878f3",
+      "name": "linux-headers-6.12.73",
+      "output": "out"
+    },
+    {
+      "id": "75cbe20839b647dd78d84acb3276f08477c771fa779a13ec3ce1b615b3bb685c",
+      "name": "grep-3.12",
+      "output": "out"
+    },
+    {
+      "id": "7c87179c4be37fd1ddb3f585edc383da998e86896de1ebaedc95b02472ffb04e",
+      "name": "tar-1.34",
+      "output": "out"
+    },
+    {
+      "id": "807a9d98010403e4c2d005ddd0249c363aa62349860df89bee83056a07d0c3e1",
+      "name": "linux-6.12.73",
+      "output": "out"
+    },
+    {
+      "id": "8cf0600b0b06ff103d2622e4d3e878df80a898b56764fe747ac5eea9cf764b50",
+      "name": "bzip2-1.0.8-x86_64",
+      "output": "out"
+    },
+    {
+      "id": "9b38e6f50d3a2ca57a2aa3fe460512dfe5f8d5f09b7c3f80e650db238419c2a1",
+      "name": "setgroups-shim",
+      "output": "out"
+    },
+    {
+      "id": "a8dafdee4e028ae527262b695f06ba61ebb79df662db46ddf2f04e7eb1d4c02e",
+      "name": "core-profile",
+      "output": "out"
+    },
+    {
+      "id": "b2cb9c0c08ca32a23d9bbe5c07c775749138fe5882033e55d83a1489fb852669",
+      "name": "linux-config-6.12.73",
+      "output": "out"
+    },
+    {
+      "id": "b43f04b040fe9f059d920edf0c5646c072092e9ce2a1293396c5b894a8b7f665",
+      "name": "busybox-1.37.0",
+      "output": "out"
+    },
+    {
+      "id": "c236c2b5b0d25e4c283ba64269d1df8b2817182884d43ee77597301b978075ea",
+      "name": "sed-4.8",
+      "output": "out"
+    },
+    {
+      "id": "c54b81ba8d8384c0533c5aca59b9b1acb88701f4f0a41199ecb7b618023311c6",
+      "name": "zlib-1.3.2",
+      "output": "out"
+    },
+    {
+      "id": "cf910ab2434910703d37601aab943bfecb6fe5d727f423a96c5e2bbd354ab39c",
+      "name": "openssl-3.6.0",
+      "output": "out"
+    },
+    {
+      "id": "d939a75424834db3b9ed30a70d471ed0759a0ef8953453df27ca1dbd65187eec",
+      "name": "findutils-4.10.0",
+      "output": "out"
+    },
+    {
+      "id": "d9c055acf37a5147591feb7a2f3840712587b8dfdd88fcf023c0444b4cc01b3e",
+      "name": "flex-2.6.4",
+      "output": "out"
+    },
+    {
+      "id": "dbca00345e3d0232e03053cc6811c90cf3e7193b629113fd035b6e36b796d34a",
+      "name": "perl-5.42.0",
+      "output": "out"
+    },
+    {
+      "id": "e42f5b80d7c01ddb002ec959b9977c200cd9490cfa64a6e10691aeb40a5c3d00",
+      "name": "gawk-5.3.0",
+      "output": "out"
+    },
+    {
+      "id": "e877a06af946aff82719a63c7d8cca3e1cdc06925cf520ee4c7ee34d82c9c699",
+      "name": "openssh-9.9p2",
+      "output": "out"
+    },
+    {
+      "id": "f39f02878083fc8ecafd9b3089b73ed39a1f673e9896a112af77b8410afc623a",
+      "name": "gzip-1.13",
       "output": "out"
     }
   ],
@@ -208,7 +208,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://ftpmirror.gnu.org/gnu/gmp/gmp-6.2.1.tar.xz"
+          "location": "https://mirrors.kernel.org/gnu/gmp/gmp-6.2.1.tar.xz"
         }
       ],
       "path": "/ruix/store/2dydukwlq5jj3ybqwtkimy5rhowhuffwzhm7owy7qw6jvuaaeuxq-gmp-6.2.1.tar.xz",
@@ -374,7 +374,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://ftpmirror.gnu.org/gnu/patch/patch-2.8.tar.xz"
+          "location": "https://mirrors.kernel.org/gnu/patch/patch-2.8.tar.xz"
         }
       ],
       "path": "/ruix/store/67rxc7o72lrvceoe5hcedltvg3bvxvq32yampc2j24kb2lt2nkha-patch-2.8.tar.xz",
@@ -518,7 +518,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://ftpmirror.gnu.org/gnu/bc/bc-1.08.1.tar.xz"
+          "location": "https://mirrors.kernel.org/gnu/bc/bc-1.08.1.tar.xz"
         }
       ],
       "path": "/ruix/store/ihv3lpslkngk77a5xuu23eqsx5w4yt4z26atrslh3w3eptwqp52q-bc-1.08.1.tar.xz",
@@ -572,7 +572,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://ftpmirror.gnu.org/gnu/mpc/mpc-1.3.1.tar.gz"
+          "location": "https://mirrors.kernel.org/gnu/mpc/mpc-1.3.1.tar.gz"
         }
       ],
       "path": "/ruix/store/jdxlzb7hlrkzp7wme72o4yo5a56xukhpvvg6qzktxuwx5yfmnh6a-mpc-1.3.1.tar.gz",
@@ -590,7 +590,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://ftpmirror.gnu.org/gnu/grep/grep-3.12.tar.xz"
+          "location": "https://mirrors.kernel.org/gnu/grep/grep-3.12.tar.xz"
         }
       ],
       "path": "/ruix/store/kld2ve4eqoisy4ubbyopd7mirys5pipxlbhhp4bhl7md3efn4t5a-grep-3.12.tar.xz",
@@ -881,7 +881,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://ftpmirror.gnu.org/gnu/gcc/gcc-4.7.4/gcc-4.7.4.tar.bz2"
+          "location": "https://mirrors.kernel.org/gnu/gcc/gcc-4.7.4/gcc-4.7.4.tar.bz2"
         }
       ],
       "path": "/ruix/store/racpefpjanj3tqtzfe7rojaj7663cu6gx5efjj3rzptmh2bnimra-gcc-4.7.4.tar.bz2",
@@ -1030,7 +1030,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://ftpmirror.gnu.org/gnu/sed/sed-4.0.9.tar.gz"
+          "location": "https://mirrors.kernel.org/gnu/sed/sed-4.0.9.tar.gz"
         }
       ],
       "path": "/ruix/store/v7t24oy6ow23yk4rlzqc3niizt7tr6vt2ddstp5b5u6ga54ykhaq-sed-4.0.9.tar.gz",
@@ -1180,7 +1180,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://ftpmirror.gnu.org/gnu/make/make-3.82.tar.bz2"
+          "location": "https://mirrors.kernel.org/gnu/make/make-3.82.tar.bz2"
         }
       ],
       "path": "/ruix/store/yxyctdgjo3lsd6dln65zud47ulzr3uefnhz4ju6ikooec4j3qk3a-make-3.82.tar.bz2",

@@ -351,6 +351,11 @@ packages. Per-step entries: `tools-x86_64.scm`, `system-x86_64.scm`,
   same kind of hardware, so a build on the development host
   (`RUIX_REFERENCE_OUTPUTS`, about three hours from the x86_64 tools on)
   is repeated periodically, and at least once before ruix is put into use.
+  `gate/` now holds the record of `reproduce.yml` run 47029186769
+  (2026-12-03): 107 outputs (the earlier 106 and `setgroups-shim`, added
+  to R2.12 for the QEMU gate), 57 fetched source archives; the 78 outputs
+  before the x86_64 tools kept their hashes. Verification by a second run
+  is pending.
 - **Not yet done.** Comparison with the SDK-built outputs needs the Phase 6
   store, which is not on this host. The full core profile's uutils wait for
   R4.
