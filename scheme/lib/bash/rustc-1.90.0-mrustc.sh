@@ -74,6 +74,10 @@ mrustc_make() {
 
 src_compile() {
     out=output-1.90.0
+    # mrustc segfaulted on crossbeam-epoch with the default stack limit,
+    # likely deep recursion: raise the limit as far as allowed.
+    ulimit -s unlimited 2>/dev/null || ulimit -s "$(ulimit -H -s)"
+    echo "stack limit: $(ulimit -s)"
     mrustc_make RUSTCSRC
     mrustc_make LIBS
     RUSTC_INSTALL_BINDIR=bin mrustc_make "${out}/rustc"
