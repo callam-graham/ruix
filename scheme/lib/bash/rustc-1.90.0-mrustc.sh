@@ -50,6 +50,10 @@ src_prepare() {
     export CC_x86_64_linux_musl="${CC}"
     export MRUSTC_PATH="${MRUSTC}/share/mrustc/bin/mrustc"
     export MRUSTC_TARGET_VER=1.90
+    # cargo refuses to start without a home directory (even for --version).
+    HOME="${base_dir}/../home"
+    mkdir -p "${HOME}"
+    export HOME
     # rustc_llvm links the static LLVM and libstdc++.
     export LLVM_STATIC_STDCPP="$(g++ --sysroot="${MUSL}" -print-file-name=libstdc++.a)"
 }
