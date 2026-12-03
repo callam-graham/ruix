@@ -423,6 +423,25 @@ CMake's bundled third-party sources as shipped.
   `x86_64-unknown-linux-musl`, with the pinned `.tar.xz` source unpacked in
   place (minicargo.mk downloads nothing) and `gcc`/`g++` wrappers naming the
   system musl, for mrustc's C output and the build scripts' C/C++.
+  Findings from getting it to build on GitHub:
+  - the build is native (this mrustc's default target is
+    `x86_64-unknown-linux-musl`): with `MRUSTC_TARGET`, minicargo looks for
+    the host standard library of build scripts and proc macros in a second
+    output directory;
+  - `OUTDIR_SUF` must come from the environment, since minicargo.mk appends
+    to it;
+  - minicargo.mk's `extracted` target needs a placeholder `.tar.gz`, or it
+    downloads one;
+  - Rust's `unwind` crate links `libgcc_s` on musl without `crt-static`;
+    the wrappers search a directory where `libgcc_s.a` is `libgcc.a`
+    (mrustc passes libraries in a response file, so rewriting arguments
+    does not work);
+  - mrustc 0.12.0 corrupts its heap type-checking `crossbeam-epoch`; the
+    recipe applies upstream fix aea331a4 (mrustc issue #388).
+- Expected next, from mrustc issue #388 (StageX, also musl): the
+  mrustc-built rustc 1.90.0 can stop with "ran out of TLS keys", since it
+  uses more thread-local keys than musl's `PTHREAD_KEYS_MAX` (128); see
+  rust-lang/rust#155758 and #156743.
 - Heavy steps take their parallelism from `RUIX_BUILD_CORES`, which the
   builder sets in every sandbox at run time (the host's `RUIX_BUILD_CORES`,
   else the available parallelism) and which is not part of any
