@@ -22,6 +22,10 @@
 # DIR (new, or an existing store to build on) instead of a temporary store
 # and keeps it (CI uploads it for the next stage).
 #
+# With RUIX_RECORD_ONLY=1, the chain is built once in a fresh store and not
+# compared: the first half of a cross-run check, whose outputs.txt a later
+# run verifies with RUIX_REFERENCE_OUTPUTS. Needs a record directory.
+#
 # Needs network access for the pinned sources, /usr/bin/bwrap, and a built
 # target/debug/ruix. Exits 77 when a prerequisite is unavailable.
 set -euo pipefail
@@ -57,6 +61,11 @@ if [[ -n "${RUIX_REFERENCE_STORE:-}" ]]; then
     exit 1
   fi
   echo "ok: $(outputs "$store" | wc -l) output(s) bit-identical to the reference store"
+elif [[ -n "${RUIX_RECORD_ONLY:-}" ]]; then
+  [[ -n "$record" ]] || { echo "RUIX_RECORD_ONLY needs a record directory" >&2; exit 2; }
+  echo "== build a: $entry (record only, not compared)"
+  "$ruix" build "$entry" --store "$store"
+  echo "ok: $(outputs "$store" | wc -l) output(s) recorded for a later comparison"
 elif [[ -n "${RUIX_REFERENCE_OUTPUTS:-}" ]]; then
   echo "== build a: $entry (reference: $RUIX_REFERENCE_OUTPUTS)"
   "$ruix" build "$entry" --store "$store"

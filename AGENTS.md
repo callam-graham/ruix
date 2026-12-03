@@ -57,7 +57,8 @@ builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted bu
 live-bootstrap's published checksums. `bootstrap/test-source-chain.sh`
 checks reproducibility (two fresh stores, or one against
 `RUIX_REFERENCE_STORE`, or once against a recorded `outputs.txt` with
-`RUIX_REFERENCE_OUTPUTS`; `RUIX_KEEP_STORE` keeps that build's store) and a
+`RUIX_REFERENCE_OUTPUTS`; `RUIX_KEEP_STORE` keeps that build's store;
+`RUIX_RECORD_ONLY=1` builds once and only records) and a
 fetched-source-only seed closure; it needs network. The repository is
 public at github.com/callam-graham/ruix (`origin`; commit as the account's
 noreply address). `.github/workflows/ci.yml` runs fmt, check,
@@ -66,7 +67,8 @@ noreply address). `.github/workflows/ci.yml` runs fmt, check,
 compared with the recorded gate outputs, R3, R4 `r4-llvm.scm`, R4
 `r4.scm`), one 6-hour job per stage, saving the cumulative store after
 each; `reproduce.yml` rebuilds R2.12 from hex0 in a fresh store monthly or
-on demand. Heavy builds run on GitHub (16 GB runners), not the 2-core
+on demand (dispatch input `record` writes a new `outputs.txt` to commit
+and verify with a second run after recipe changes). Heavy builds run on GitHub (16 GB runners), not the 2-core
 development host. `cargo test -p ruix-cli --test phase7_r2` checks the R2 entries
 without building. `ruix gc` refuses a store
 with no generation or `ruix root` roots unless `--allow-no-roots`, and

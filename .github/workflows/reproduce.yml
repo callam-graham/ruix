@@ -4,11 +4,19 @@
 # (docs/phase7-records/r2.12-system/gate/outputs.txt), and the seed closure
 # required to be fetched source only. An independent reproduction on
 # different hardware; monthly and on demand (chain.yml builds
-# incrementally).
+# incrementally). Dispatched with `record`, it builds once without
+# comparing and uploads a new outputs.txt: after a recipe change, commit
+# that record, then dispatch again without `record` to verify it on a
+# second, independent runner.
 name: reproduce
 
 on:
   workflow_dispatch:
+    inputs:
+      record:
+        description: Record new outputs instead of comparing with gate/outputs.txt
+        type: boolean
+        default: false
   schedule:
     - cron: "17 5 1 * *"
 
@@ -43,9 +51,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release -p ruix-cli --bin ruix
-      - name: Build from hex0 and compare with the recorded outputs
+      - name: Build from hex0 and compare with (or record) the outputs
         env:
-          RUIX_REFERENCE_OUTPUTS: docs/phase7-records/r2.12-system/gate/outputs.txt
+          RUIX_RECORD_ONLY: ${{ inputs.record && '1' || '' }}
+          RUIX_REFERENCE_OUTPUTS: ${{ !inputs.record && 'docs/phase7-records/r2.12-system/gate/outputs.txt' || '' }}
         run: bootstrap/test-source-chain.sh scheme/chains/r2-system.scm "$WORK/record"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

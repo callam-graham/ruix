@@ -344,7 +344,13 @@ packages. Per-step entries: `tools-x86_64.scm`, `system-x86_64.scm`,
   `gl_cv_func_getcwd_path_max` and `gl_cv_func_getcwd_succeeds_beyond_4k`
   to musl's `getcwd`. This changes every derivation from the x86_64 tools
   on, so `gate/outputs.txt` describes the earlier recipes until it is
-  regenerated and checked on a second machine.
+  regenerated and checked on a second machine. The new record is made by
+  two independent from-hex0 GitHub runs: `reproduce.yml` dispatched with
+  `record` writes `outputs.txt` (`RUIX_RECORD_ONLY=1`), and a second
+  dispatch without it verifies the committed record. Both runs use the
+  same kind of hardware, so a build on the development host
+  (`RUIX_REFERENCE_OUTPUTS`, about three hours from the x86_64 tools on)
+  is repeated periodically, and at least once before ruix is put into use.
 - **Not yet done.** Comparison with the SDK-built outputs needs the Phase 6
   store, which is not on this host. The full core profile's uutils wait for
   R4.
