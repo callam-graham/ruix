@@ -34,25 +34,14 @@ src_prepare() {
     shim="${base_dir}/../shim"
     mkdir -p "${shim}"
     # Rust's unwind crate links libgcc_s on musl unless crt-static, which
-    # mrustc does not set; this static-only GCC has no libgcc_s, and its
-    # unwinder is in libgcc.a, so -lgcc_s (mrustc passes `-l gcc_s`) becomes
-    # -lgcc.
-    for tool in cc:gcc c++:g++; do
-        cat > "${shim}/musl-${tool%%:*}" <<EOF
-#!/bin/sh
-prev=
-for a; do
-    shift
-    case \$prev:\$a in
-        -l:gcc_s) a=gcc ;;
-        *:-lgcc_s) a=-lgcc ;;
-    esac
-    set -- "\$@" "\$a"
-    prev=\$a
-done
-exec ${tool#*:} --sysroot=${MUSL} -static "\$@"
-EOF
-    done
+    # mrustc does not set. This static-only GCC has no libgcc_s; its
+    # unwinder is in libgcc.a, so the wrappers search a directory where
+    # libgcc_s.a is libgcc.a. (mrustc passes libraries in a response file,
+    # so rewriting -lgcc_s in the wrappers' arguments would not work.)
+    mkdir -p "${shim}/lib"
+    ln -s "$(gcc -print-libgcc-file-name)" "${shim}/lib/libgcc_s.a"
+    printf '#!/bin/sh\nexec gcc --sysroot=%s -static -L%s "$@"\n' "${MUSL}" "${shim}/lib" > "${shim}/musl-cc"
+    printf '#!/bin/sh\nexec g++ --sysroot=%s -static -L%s "$@"\n' "${MUSL}" "${shim}/lib" > "${shim}/musl-c++"
     chmod 755 "${shim}/musl-cc" "${shim}/musl-c++"
     CC="${shim}/musl-cc"
     CXX="${shim}/musl-c++"
