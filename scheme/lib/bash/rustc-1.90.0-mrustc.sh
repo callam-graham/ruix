@@ -35,13 +35,20 @@ src_prepare() {
     mkdir -p "${shim}"
     # Rust's unwind crate links libgcc_s on musl unless crt-static, which
     # mrustc does not set; this static-only GCC has no libgcc_s, and its
-    # unwinder is in libgcc.a, so -lgcc_s becomes -lgcc.
+    # unwinder is in libgcc.a, so -lgcc_s (mrustc passes `-l gcc_s`) becomes
+    # -lgcc.
     for tool in cc:gcc c++:g++; do
         cat > "${shim}/musl-${tool%%:*}" <<EOF
 #!/bin/sh
+prev=
 for a; do
     shift
-    case \$a in -lgcc_s) set -- "\$@" -lgcc ;; *) set -- "\$@" "\$a" ;; esac
+    case \$prev:\$a in
+        -l:gcc_s) a=gcc ;;
+        *:-lgcc_s) a=-lgcc ;;
+    esac
+    set -- "\$@" "\$a"
+    prev=\$a
 done
 exec ${tool#*:} --sysroot=${MUSL} -static "\$@"
 EOF
