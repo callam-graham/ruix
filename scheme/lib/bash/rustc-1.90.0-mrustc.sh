@@ -33,8 +33,19 @@ src_unpack() {
 src_prepare() {
     shim="${base_dir}/../shim"
     mkdir -p "${shim}"
-    printf '#!/bin/sh\nexec gcc --sysroot=%s -static "$@"\n' "${MUSL}" > "${shim}/musl-cc"
-    printf '#!/bin/sh\nexec g++ --sysroot=%s -static "$@"\n' "${MUSL}" > "${shim}/musl-c++"
+    # Rust's unwind crate links libgcc_s on musl unless crt-static, which
+    # mrustc does not set; this static-only GCC has no libgcc_s, and its
+    # unwinder is in libgcc.a, so -lgcc_s becomes -lgcc.
+    for tool in cc:gcc c++:g++; do
+        cat > "${shim}/musl-${tool%%:*}" <<EOF
+#!/bin/sh
+for a; do
+    shift
+    case \$a in -lgcc_s) set -- "\$@" -lgcc ;; *) set -- "\$@" "\$a" ;; esac
+done
+exec ${tool#*:} --sysroot=${MUSL} -static "\$@"
+EOF
+    done
     chmod 755 "${shim}/musl-cc" "${shim}/musl-c++"
     CC="${shim}/musl-cc"
     CXX="${shim}/musl-c++"
