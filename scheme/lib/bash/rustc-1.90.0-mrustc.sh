@@ -59,8 +59,12 @@ src_configure() {
 }
 
 mrustc_make() {
-    make -f minicargo.mk \
-        RUSTC_VERSION=1.90.0 OUTDIR_SUF=-1.90.0 \
+    # OUTDIR_SUF from the environment, as in build-1.90.0.sh: minicargo.mk
+    # appends -$(MRUSTC_TARGET) to it, which a command-line value would
+    # prevent. LLVM_CONFIG must be on the command line to replace its
+    # in-tree LLVM.
+    OUTDIR_SUF=-1.90.0 make -f minicargo.mk \
+        RUSTC_VERSION=1.90.0 \
         MRUSTC_TARGET=x86_64-unknown-linux-musl RUSTC_TARGET=x86_64-unknown-linux-musl \
         MRUSTC="${MRUSTC}/share/mrustc/bin/mrustc" MINICARGO="${MRUSTC}/share/mrustc/bin/minicargo" \
         LLVM_CONFIG="${LLVM}/bin/llvm-config" \
