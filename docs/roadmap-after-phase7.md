@@ -66,7 +66,13 @@ falls back to building on any failure; `ruix publish` and
 entirely from substitutes published from the development store. On main,
 `chain.yml` publishes each stage to the release `substitutes-<stage>`,
 signed by `ruix-github-1` (`keys/substitutes.pub`; the secret is only in
-the RUIX_SUBSTITUTE_KEY Actions secret). Next: the gate below.
+the RUIX_SUBSTITUTE_KEY Actions secret). First result (2026-12-04): a
+fresh, empty store on the development host built `r2-system.scm` from
+the `substitutes-r2-system` release in 4 min 25 s (`built 0, substituted
+25, reused 3`; about 245 MiB downloaded), and all 40 outputs it holds
+are identical to the R2.12 reproducibility record. Gate items still
+open: the tamper/untrusted-key checks against the published release (so
+far covered by tests), and a local rebuild of a sample.
 
 **Gate:** a fresh machine builds the R2.12 system with every output
 substituted (no local builds); a tampered archive, an unsigned or
