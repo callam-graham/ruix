@@ -1,7 +1,6 @@
 use super::{Error, Result, Store, hash_file};
 use ruix_common::{BuildPlan, Derivation, Input, Output};
 use rusqlite::{OptionalExtension, params};
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
@@ -584,55 +583,13 @@ pub(crate) fn remove_tree(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-// Canonical tree stream: one tag, u64 big-endian length + bytes for names,
-// symlink targets and file contents, plus an executable flag for files. Directory
-// entries are bytewise sorted. All other metadata is intentionally ignored.
+// The content hash: SHA-256 of the canonical tree stream (`ruix-tree-v1`),
+// which is also the substitute archive format (ruix-substitute's archive).
 pub(super) fn content_hash(path: &Path) -> Result<String> {
-    fn item(path: &Path, h: &mut Sha256) -> Result<()> {
-        let m = fs::symlink_metadata(path)?;
-        let ty = m.file_type();
-        if ty.is_file() {
-            h.update(b"f");
-            h.update([u8::from(m.permissions().mode() & 0o111 != 0)]);
-            h.update(m.len().to_be_bytes());
-            let mut f = File::open(path)?;
-            let mut b = [0u8; 65536];
-            loop {
-                let n = f.read(&mut b)?;
-                if n == 0 {
-                    break;
-                }
-                h.update(&b[..n]);
-            }
-        } else if ty.is_dir() {
-            h.update(b"d");
-            let mut entries = fs::read_dir(path)?.collect::<std::io::Result<Vec<_>>>()?;
-            entries.sort_by(|a, b| a.file_name().as_bytes().cmp(b.file_name().as_bytes()));
-            h.update((entries.len() as u64).to_be_bytes());
-            for e in entries {
-                let name = e.file_name();
-                h.update((name.as_bytes().len() as u64).to_be_bytes());
-                h.update(name.as_bytes());
-                item(&e.path(), h)?;
-            }
-        } else if ty.is_symlink() {
-            let target = fs::read_link(path)?;
-            let bytes = target.as_os_str().as_bytes();
-            h.update(b"l");
-            h.update((bytes.len() as u64).to_be_bytes());
-            h.update(bytes);
-        } else {
-            return Err(Error::Build(format!(
-                "unsupported output file type: {}",
-                path.display()
-            )));
-        }
-        Ok(())
-    }
-    let mut h = Sha256::new();
-    h.update(b"ruix-tree-v1\n");
-    item(path, &mut h)?;
-    Ok(format!("{:x}", h.finalize()))
+    ruix_substitute::archive::tree_hash(path).map_err(|e| match e {
+        ruix_substitute::Error::Io(e) => Error::Io(e),
+        other => Error::Build(other.to_string()),
+    })
 }
 fn normalize_and_sync(
     path: &Path,
