@@ -146,6 +146,22 @@ GitHub can host the substitutes themselves, not only the recipes:
 | **Actions artifacts** | expire (at most 90 days), and downloads need a GitHub token | not suitable for clients; fine for CI hand-off (as now) |
 | **Git LFS** | metered storage and bandwidth | not suitable |
 
+How Guix does it, for comparison: Guix runs its own build farms, on
+donated and sponsored hardware. `ci.guix.gnu.org` (built by Cuirass) and
+`bordeaux.guix.gnu.org` (built by the Build Coordinator, on separate
+infrastructure) are the default substitute servers, each with its own
+signing key, and both build the whole package set continuously for several
+architectures. They serve substitutes with `guix publish`, a dynamic server
+that answers per-output queries; anyone can run it to share their own
+builds. `guix challenge` compares the outputs different servers (or a local
+build) give for the same derivation, and `guix weather` reports substitute
+coverage. ruix's plan maps onto this: GitHub's runners are the build farm,
+`ruix publish` writes static files (so any static host works, with no server
+to run), the two-run reproducibility check is a challenge between two
+builds, and a `ruix challenge` command comparing servers and local builds
+can follow. The difference in scale: Guix's farms build everything, ruix's
+CI builds what its chain workflows cover.
+
 Recommendation: **release assets** for the archives and info documents, with
 the URL layout above kept host-independent, so a homelab mirror (or GHCR,
 or another server) can be added later as just another URL. A homelab
@@ -156,13 +172,14 @@ those runners and the signing key. The reproducibility checks (two
 independent GitHub runs, and periodic rebuilds on the homelab) are what
 make it reasonable to accept them; the gate requires a local spot check.
 
+## Decisions (2026-12-03)
+
+- Substitute hosting: GitHub release assets, behind host-independent base
+  URLs (the user leans this way; a homelab mirror can be added later).
+- Signing key custody: a GitHub Actions secret; CI signs what it builds.
+
 ## Open questions
 
-1. Substitute hosting: release assets (recommended), GHCR, or a homelab
-   server.
-2. Signing key custody: a GitHub Actions secret (simplest; CI signs), or a
-   key kept offline that signs CI's results after a homelab check (slower,
-   stronger).
-3. Phase order: is substitutes, channels, user profiles, live operations,
+1. Phase order: is substitutes, channels, user profiles, live operations,
    then breadth right for how ruix will be used?
-4. Which homelab services should Phase 12 package first?
+2. Which homelab services should Phase 12 package first?
