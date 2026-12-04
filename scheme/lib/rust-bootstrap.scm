@@ -9,7 +9,9 @@
 ;; musl bootstrap (codeberg.org/stagex/stagex, packages/core/rust): a GCC
 ;; with shared target libraries for the dynamically linked rustc that
 ;; mrustc's run_rustc and x.py build, and a musl with 256 thread-local keys
-;; for the mrustc-built rustc, which uses more than musl's 128.
+;; for the mrustc-built rustc, which uses more than musl's 128; that rustc
+;; is dynamically linked (for dlopen of proc macros) with that musl as its
+;; interpreter.
 (import "platform.scm")
 (import "live-bootstrap.scm")
 (import "tools-x86_64.scm")
@@ -24,8 +26,9 @@
 
 ;; The system musl with PTHREAD_KEYS_MAX 256 (glibc's value) instead of
 ;; 128, as StageX does: the rustc mrustc builds runs out of thread-local
-;; keys ("ran out of TLS keys", mrustc issue #388). Only that rustc, which
-;; is linked statically, uses it; rustc builds by rustc do not need it.
+;; keys ("ran out of TLS keys", mrustc issue #388). Only that rustc uses
+;; it, as its C library and program interpreter (it is dynamically linked,
+;; so that it can load proc macros); rustc builds by rustc do not need it.
 (define rust-musl "musl-1.2.5-keys256")
 (define rust-musl-sh
   (string-append
@@ -60,8 +63,10 @@ src_prepare() {
                 (list (environment "LINUX_HEADERS" "@input:linux-headers-6.12.73")) (list))
    ;; perl-5.42.0 configures cargo's vendored OpenSSL.
    (system-step "rustc-1.90.0-mrustc" rustc-1.90.0-mrustc-sh (list "rustc-1.90.0-src.tar.xz") "" "" (list)
-                (list rust-musl "mrustc-0.12.0" "llvm-rust-1.90.0" "perl-5.42.0" "python-3.13.9")
+                (list rust-musl "gcc-13.4.0-shared" "mrustc-0.12.0" "llvm-rust-1.90.0" "perl-5.42.0"
+                      "python-3.13.9")
                 (list (environment "MUSL" (string-append "@input:" rust-musl))
+                      (environment "GCC" "@input:gcc-13.4.0-shared")
                       (environment "MRUSTC" "@input:mrustc-0.12.0")
                       (environment "LLVM" "@input:llvm-rust-1.90.0"))
                 (list))
@@ -85,7 +90,8 @@ src_prepare() {
    ;; mrustc's run_rustc: the standard library and an optimised,
    ;; dynamically linked rustc 1.90.0, built by the mrustc-built rustc.
    (system-step "rustc-1.90.0-run" rustc-1.90.0-run-sh (list "rustc-1.90.0-src.tar.xz") "" "" (list)
-                (list system-musl "mrustc-0.12.0" "llvm-rust-1.90.0" "rustc-1.90.0-mrustc"
+                ;; rust-musl: the mrustc-built rustc's C library and interpreter.
+                (list system-musl rust-musl "mrustc-0.12.0" "llvm-rust-1.90.0" "rustc-1.90.0-mrustc"
                       "gcc-13.4.0-shared")
                 (list (environment "MUSL" (string-append "@input:" system-musl))
                       (environment "MRUSTC" "@input:mrustc-0.12.0")

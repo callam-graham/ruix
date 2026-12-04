@@ -443,6 +443,11 @@ CMake's bundled third-party sources as shipped.
   more thread-local keys than musl's `PTHREAD_KEYS_MAX` (128); see
   rust-lang/rust#155758 and #156743. As StageX does, it is linked against
   `musl-1.2.5-keys256` (256 keys, glibc's value); only that rustc uses it.
+  It is dynamically linked (with gcc-13.4.0-shared's libgcc_s and
+  libstdc++), with that musl's `libc.so` as its program interpreter:
+  statically linked, it could not find its sysroot (`dladdr` fails) nor
+  load proc macros (no `dlopen`). Its sysroot lookup also falls back to
+  the executable's path when `dladdr` fails.
 - The rest of R4 follows StageX's musl bootstrap
   (codeberg.org/stagex/stagex, `packages/core/rust`), adapted from its
   clang/libc++ toolchain to GCC: `gcc-13.4.0-shared` (GCC with

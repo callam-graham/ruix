@@ -7,10 +7,11 @@
 #     extracted (with a placeholder .tar.gz), so minicargo.mk downloads
 #     nothing;
 #   - mrustc and minicargo are the prebuilt ones (MRUSTC), not rebuilt;
-#   - target x86_64-unknown-linux-musl, with gcc/g++ wrappers that name the
-#     system musl (MUSL) as sysroot and link statically, for mrustc's C
-#     output and for the C/C++ the build scripts compile (rustc_llvm's
-#     wrapper, cargo's vendored OpenSSL, libgit2, curl);
+#   - target x86_64-unknown-linux-musl, with gcc/g++ wrappers for the GCC
+#     with shared target libraries (GCC) that link dynamically against the
+#     256-key musl (MUSL), for mrustc's C output and for the C/C++ the
+#     build scripts compile (rustc_llvm's wrapper, cargo's vendored
+#     OpenSSL, libgit2, curl);
 #   - LLVM is the separately built llvm-rust-1.90.0 (LLVM).
 # The tests of build-1.90.0.sh are not run. The output's rustc has no
 # matching standard library yet: the next step builds one with it.
@@ -56,15 +57,15 @@ src_unpack() {
 src_prepare() {
     shim="${base_dir}/../shim"
     mkdir -p "${shim}"
-    # Rust's unwind crate links libgcc_s on musl unless crt-static, which
-    # mrustc does not set. This static-only GCC has no libgcc_s; its
-    # unwinder is in libgcc.a, so the wrappers search a directory where
-    # libgcc_s.a is libgcc.a. (mrustc passes libraries in a response file,
-    # so rewriting -lgcc_s in the wrappers' arguments would not work.)
-    mkdir -p "${shim}/lib"
-    ln -s "$(gcc -print-libgcc-file-name)" "${shim}/lib/libgcc_s.a"
-    printf '#!/bin/sh\nexec gcc --sysroot=%s -static -L%s "$@"\n' "${MUSL}" "${shim}/lib" > "${shim}/musl-cc"
-    printf '#!/bin/sh\nexec g++ --sysroot=%s -static -L%s "$@"\n' "${MUSL}" "${shim}/lib" > "${shim}/musl-c++"
+    # rustc and cargo are linked dynamically, as StageX's are: rustc loads
+    # proc-macro crates with dlopen, which a static musl program cannot do.
+    # The C library is the 256-key musl (MUSL), also as the program
+    # interpreter (not the system /lib one, which has 128 keys); libgcc_s
+    # and libstdc++ come from the GCC with shared target libraries (GCC).
+    for tool in cc:gcc c++:g++; do
+        printf '#!/bin/sh\nexec %s/bin/%s --sysroot=%s -Wl,--dynamic-linker=%s/lib/libc.so -Wl,-rpath,%s/lib -Wl,-rpath,%s/lib64 "$@"\n' \
+            "${GCC}" "${tool#*:}" "${MUSL}" "${MUSL}" "${MUSL}" "${GCC}" > "${shim}/musl-${tool%%:*}"
+    done
     chmod 755 "${shim}/musl-cc" "${shim}/musl-c++"
     CC="${shim}/musl-cc"
     CXX="${shim}/musl-c++"
@@ -78,7 +79,7 @@ src_prepare() {
     mkdir -p "${HOME}"
     export HOME
     # rustc_llvm links the static LLVM and libstdc++.
-    export LLVM_STATIC_STDCPP="$(g++ --sysroot="${MUSL}" -print-file-name=libstdc++.a)"
+    export LLVM_STATIC_STDCPP="$("${CXX}" -print-file-name=libstdc++.a)"
 }
 
 src_configure() {
