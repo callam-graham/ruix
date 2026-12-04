@@ -1561,6 +1561,7 @@ dependencies = [
  "ruix-common",
  "ruix-evaluator",
  "ruix-store",
+ "ruix-substitute",
  "ruix-supervisor",
  "rusqlite",
  "serde_json",

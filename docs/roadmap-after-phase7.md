@@ -54,6 +54,18 @@ building it, trusting only outputs signed by a key it has authorised.
   URLs are tried in order (for example a homelab mirror, then GitHub).
 - `chain.yml` publishes the outputs of each successful stage, signing in CI.
 
+**Progress (branch `substitutes`, 2026-12-04):** the `ruix-substitute`
+crate (archive = the store's canonical `ruix-tree-v1` stream, so an
+archive's SHA-256 is the content hash; signed info documents; named
+Ed25519 keys; zstd parts of at most 1 GiB; verified restore);
+`ruix build --substitute-urls "<url> ..." --trusted-keys <file>` tries
+substitutes before realising a derivation's inputs, substitutes runtime
+references first, fetches sources only for derivations it builds, and
+falls back to building on any failure; `ruix publish` and
+`ruix substitute-key generate`. A fresh store built the stage0 chain
+entirely from substitutes published from the development store. Next:
+publishing from `chain.yml` to GitHub releases, then the gate below.
+
 **Gate:** a fresh machine builds the R2.12 system with every output
 substituted (no local builds); a tampered archive, an unsigned or
 wrongly-signed info document, and a content-hash mismatch are each refused

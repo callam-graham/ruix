@@ -15,6 +15,7 @@ mod build;
 mod gc;
 mod inventory;
 mod source;
+mod substitute;
 pub use build::{BuildReport, OutputMetadata};
 pub use gc::{GcOptions, GcRoot};
 pub use inventory::{
@@ -22,6 +23,7 @@ pub use inventory::{
     normalize_host_path,
 };
 pub use ruix_source::{ArchiveFormat, unpack_archive};
+pub use substitute::Substituter;
 
 #[derive(Debug, Error)]
 pub enum Error {

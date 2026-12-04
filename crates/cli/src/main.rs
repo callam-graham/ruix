@@ -311,6 +311,10 @@ fn open_store(
 fn usage() -> &'static str {
     concat!(
         "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n",
+        "                  [--substitute-urls \"<url> ...\" --trusted-keys <file>]\n",
+        "       ruix publish <store-path>... --secret-key <file> --to <directory>\n",
+        "                  [--part-size <bytes>] [--store <directory>]\n",
+        "       ruix substitute-key generate <name> --secret-out <file>\n",
         "       ruix eval <module.scm>\n",
         "       ruix check-repo [--scheme <directory>]\n",
         "       ruix check-recipes [--scheme <directory>]\n",
@@ -746,8 +750,60 @@ fn run() -> Result<(), String> {
                 .map_err(|e| format!("import-seed: {e}"))?;
             println!("{result}");
         }
+        "publish" => {
+            let (paths, opts) = options(rest, &["--store", "--secret-key", "--to", "--part-size"])?;
+            let (Some(key), Some(to)) = (opts.get("--secret-key"), opts.get("--to")) else {
+                return Err(usage().into());
+            };
+            if paths.is_empty() {
+                return Err(usage().into());
+            }
+            let text = fs::read_to_string(key).map_err(|e| format!("{key}: {e}"))?;
+            let key = ruix_substitute::keys::SecretKey::parse(&text)
+                .map_err(|e| format!("secret key: {e}"))?;
+            let part_size = match opts.get("--part-size") {
+                Some(n) => n.parse().map_err(|_| format!("invalid --part-size {n}"))?,
+                None => ruix_substitute::pack::DEFAULT_PART_SIZE,
+            };
+            let store = ruix_store::Store::open_read_only(
+                opts.get("--store").map(String::as_str).unwrap_or(".ruix"),
+            )
+            .map_err(|e| format!("open store: {e}"))?;
+            let written = store
+                .publish(&paths, &key, Path::new(to), part_size)
+                .map_err(|e| format!("publish: {e}"))?;
+            for path in &written {
+                println!("{path}");
+            }
+            eprintln!("published {} output(s) to {to}", written.len());
+        }
+        "substitute-key" => {
+            let (pos, opts) = options(rest, &["--secret-out"])?;
+            let words: Vec<&str> = pos.iter().map(String::as_str).collect();
+            let (["generate", name], Some(out)) = (words.as_slice(), opts.get("--secret-out"))
+            else {
+                return Err(usage().into());
+            };
+            let key = ruix_substitute::keys::SecretKey::generate(name)
+                .map_err(|e| format!("generate key: {e}"))?;
+            {
+                use std::io::Write;
+                use std::os::unix::fs::OpenOptionsExt;
+                let mut file = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(out)
+                    .map_err(|e| format!("{out}: {e}"))?;
+                writeln!(file, "{}", key.to_text()).map_err(|e| format!("{out}: {e}"))?;
+            }
+            println!("{}", key.public().to_text());
+        }
         "build" => {
-            let (pos, opts) = options(rest, &["--store", "--bwrap"])?;
+            let (pos, opts) = options(
+                rest,
+                &["--store", "--bwrap", "--substitute-urls", "--trusted-keys"],
+            )?;
             if pos.len() != 1 {
                 return Err(usage().into());
             }
@@ -762,12 +818,29 @@ fn run() -> Result<(), String> {
                     .map(String::as_str)
                     .unwrap_or("/usr/bin/bwrap"),
             );
+            let substituter = match (opts.get("--substitute-urls"), opts.get("--trusted-keys")) {
+                (None, None) => None,
+                (Some(urls), Some(keys)) => {
+                    let text = fs::read_to_string(keys).map_err(|e| format!("{keys}: {e}"))?;
+                    let trusted = ruix_store::Substituter::parse_trusted_keys(&text)
+                        .map_err(|e| format!("{keys}: {e}"))?;
+                    Some(
+                        ruix_store::Substituter::new(
+                            urls.split_whitespace().map(str::to_string).collect(),
+                            trusted,
+                        )
+                        .map_err(|e| format!("substitutes: {e}"))?,
+                    )
+                }
+                _ => return Err("--substitute-urls and --trusted-keys go together".into()),
+            };
             let result = store
-                .build(&plan, bwrap)
+                .build_with(&plan, bwrap, substituter.as_ref())
                 .map_err(|e| format!("build: {e}"))?;
             eprintln!(
-                "built {}, reused {} derivation(s)",
+                "built {}, substituted {}, reused {} derivation(s)",
                 result.built.len(),
+                result.substituted.len(),
                 result.reused.len()
             );
             for root in plan.roots {

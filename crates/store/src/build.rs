@@ -19,6 +19,8 @@ pub struct OutputMetadata {
 pub struct BuildReport {
     pub built: Vec<String>,
     pub reused: Vec<String>,
+    /// Derivations whose outputs were downloaded as signed substitutes.
+    pub substituted: Vec<String>,
 }
 
 impl Store {
@@ -145,6 +147,16 @@ impl Store {
 
     /// Validate the whole graph and every seed before executing anything.
     pub fn build(&mut self, plan: &BuildPlan, bwrap: &Path) -> Result<BuildReport> {
+        self.build_with(plan, bwrap, None)
+    }
+    /// As `build`, first trying to download each missing derivation's
+    /// outputs from `substituter` (falling back to building them).
+    pub fn build_with(
+        &mut self,
+        plan: &BuildPlan,
+        bwrap: &Path,
+        substituter: Option<&crate::Substituter>,
+    ) -> Result<BuildReport> {
         self.writable()?;
         plan.validate()?;
         let all: BTreeMap<String, &Derivation> = plan
@@ -164,31 +176,47 @@ impl Store {
         }
         // IR v5: fetch pinned sources the store does not hold yet. The
         // orchestrator downloads and verifies them by SHA-256 itself, so
-        // only the fixed seed bytes ever enter a build sandbox.
-        for d in &plan.derivations {
-            for input in d.inputs.values() {
-                if let Input::Seed { sha256, name } = input
-                    && let Some(source) = plan.sources.get(name)
-                    && source.sha256 == *sha256
-                    && self.seed_record(&input.seed_path()?)?.is_none()
-                {
-                    self.fetch_declared_source(name, source)?;
-                }
-            }
-        }
-        for d in &plan.derivations {
-            for input in d.inputs.values() {
-                if matches!(input, Input::Seed { .. } | Input::SeedTree { .. }) {
-                    self.verify_seed(input)?;
-                }
+        // only the fixed seed bytes ever enter a build sandbox. With
+        // substitutes, this happens per derivation, only for those that are
+        // built (build_one), so substituted outputs need no sources.
+        if substituter.is_none() {
+            for d in &plan.derivations {
+                self.prepare_seeds(d, plan)?;
             }
         }
         let mut report = BuildReport::default();
         let mut done = BTreeSet::new();
         for root in &plan.roots {
-            self.build_one(&root.id, &all, &mut done, &mut report, bwrap)?;
+            self.build_one(
+                &root.id,
+                plan,
+                &all,
+                &mut done,
+                &mut report,
+                bwrap,
+                substituter,
+            )?;
         }
         Ok(report)
+    }
+    /// Fetch the declared sources `d` uses that the store lacks, then
+    /// verify all of its seeds.
+    fn prepare_seeds(&mut self, d: &Derivation, plan: &BuildPlan) -> Result<()> {
+        for input in d.inputs.values() {
+            if let Input::Seed { sha256, name } = input
+                && let Some(source) = plan.sources.get(name)
+                && source.sha256 == *sha256
+                && self.seed_record(&input.seed_path()?)?.is_none()
+            {
+                self.fetch_declared_source(name, source)?;
+            }
+        }
+        for input in d.inputs.values() {
+            if matches!(input, Input::Seed { .. } | Input::SeedTree { .. }) {
+                self.verify_seed(input)?;
+            }
+        }
+        Ok(())
     }
     /// Try each declared URL in order until one yields the pinned bytes.
     fn fetch_declared_source(
@@ -214,23 +242,35 @@ impl Store {
             failures.join("; ")
         )))
     }
+    #[allow(clippy::too_many_arguments)]
     fn build_one(
         &mut self,
         id: &str,
+        plan: &BuildPlan,
         all: &BTreeMap<String, &Derivation>,
         done: &mut BTreeSet<String>,
         report: &mut BuildReport,
         bwrap: &Path,
+        substituter: Option<&crate::Substituter>,
     ) -> Result<()> {
         if done.contains(id) {
             return Ok(());
         }
         let d = all[id];
+        // A substituted output needs only its runtime references, not its
+        // build inputs, so try substitutes before realising the inputs.
+        if let Some(substituter) = substituter
+            && self.substitute_derivation(id, d, substituter)
+        {
+            report.substituted.push(id.into());
+            done.insert(id.into());
+            return Ok(());
+        }
         for input in d.inputs.values() {
             if let Input::Derivation { id, .. } = input
                 && all.contains_key(id)
             {
-                self.build_one(id, all, done, report, bwrap)?;
+                self.build_one(id, plan, all, done, report, bwrap, substituter)?;
             }
         }
         for input in d.inputs.values() {
@@ -268,6 +308,9 @@ impl Store {
         }
         if existing != 0 {
             return Err(Error::Build(format!("incomplete registration for {id}")));
+        }
+        if substituter.is_some() {
+            self.prepare_seeds(d, plan)?;
         }
         let temp = if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
             tempfile::Builder::new()
@@ -393,10 +436,25 @@ impl Store {
                 refs.into_iter().collect::<Vec<_>>(),
             ));
         }
-        // Publish all outputs before a single metadata transaction. On any error,
-        // remove unregistered objects; a process crash is handled by recover().
+        self.register_outputs(id, &results)?;
+        report.built.push(id.into());
+        done.insert(id.into());
+        Ok(())
+    }
+}
+
+impl Store {
+    /// Move finished outputs (logical path, output name, staged path, content
+    /// hash, references) into the store and register them in one metadata
+    /// transaction. On any error, unregistered objects are removed; a
+    /// process crash is handled by recover().
+    pub(super) fn register_outputs(
+        &mut self,
+        id: &str,
+        results: &[(String, String, PathBuf, String, Vec<String>)],
+    ) -> Result<()> {
         let publish = (|| -> Result<()> {
-            for (logical, _, path, _, _) in &results {
+            for (logical, _, path, _, _) in results {
                 let dest = self.backing_path(logical)?;
                 if fs::symlink_metadata(&dest).is_ok() {
                     return Err(Error::Build(format!(
@@ -422,7 +480,7 @@ impl Store {
             }
             File::open(self.root.join("store"))?.sync_all()?;
             let tx = self.db.transaction()?;
-            for (logical, name, _, hash, refs) in &results {
+            for (logical, name, _, hash, refs) in results {
                 let refs = serde_json::to_string(refs).map_err(|e| Error::Build(e.to_string()))?;
                 tx.execute(
                     "INSERT INTO outputs (derivation,name,path,hash,refs) VALUES (?1,?2,?3,?4,?5)",
@@ -435,10 +493,7 @@ impl Store {
         if publish.is_err() {
             self.recover()?;
         }
-        publish?;
-        report.built.push(id.into());
-        done.insert(id.into());
-        Ok(())
+        publish
     }
 }
 
@@ -591,7 +646,7 @@ pub(super) fn content_hash(path: &Path) -> Result<String> {
         other => Error::Build(other.to_string()),
     })
 }
-fn normalize_and_sync(
+pub(super) fn normalize_and_sync(
     path: &Path,
     candidates: &Candidates,
     refs: &mut BTreeSet<String>,
