@@ -438,10 +438,20 @@ CMake's bundled third-party sources as shipped.
     does not work);
   - mrustc 0.12.0 corrupts its heap type-checking `crossbeam-epoch`; the
     recipe applies upstream fix aea331a4 (mrustc issue #388).
-- Expected next, from mrustc issue #388 (StageX, also musl): the
-  mrustc-built rustc 1.90.0 can stop with "ran out of TLS keys", since it
-  uses more thread-local keys than musl's `PTHREAD_KEYS_MAX` (128); see
-  rust-lang/rust#155758 and #156743.
+- From mrustc issue #388 (StageX, also musl): the mrustc-built rustc
+  1.90.0 stops with "ran out of TLS keys" in `run_rustc`, since it uses
+  more thread-local keys than musl's `PTHREAD_KEYS_MAX` (128); see
+  rust-lang/rust#155758 and #156743. As StageX does, it is linked against
+  `musl-1.2.5-keys256` (256 keys, glibc's value); only that rustc uses it.
+- The rest of R4 follows StageX's musl bootstrap
+  (codeberg.org/stagex/stagex, `packages/core/rust`), adapted from its
+  clang/libc++ toolchain to GCC: `gcc-13.4.0-shared` (GCC with
+  `libgcc_s.so` and `libstdc++.so`, which the dynamically linked rustc
+  needs); mrustc's `run_rustc` (a standard library, then an optimised,
+  dynamically linked rustc 1.90.0, with `-Ctarget-feature=-crt-static`);
+  then x.py builds 1.91.1, 1.92.0, 1.93.1, 1.94.1, 1.95.0, 1.96.1, 1.97.1
+  and 1.98.1, each by the previous one (`crt-static=false`, `musl-root`,
+  the shared LLVM where the version accepts it).
 - Heavy steps take their parallelism from `RUIX_BUILD_CORES`, which the
   builder sets in every sandbox at run time (the host's `RUIX_BUILD_CORES`,
   else the available parallelism) and which is not part of any

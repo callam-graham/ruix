@@ -5,7 +5,11 @@
 ;;
 ;; Step 1: mrustc and LLVM; step 2: rustc 1.90.0 and cargo by mrustc. mrustc's tag archive and
 ;; rustc's source are pinned by hash; rustc 1.90.0's source was checked
-;; against the Rust release signing key.
+;; against the Rust release signing key. The later steps follow StageX's
+;; musl bootstrap (codeberg.org/stagex/stagex, packages/core/rust): a GCC
+;; with shared target libraries for the dynamically linked rustc that
+;; mrustc's run_rustc and x.py build, and a musl with 256 thread-local keys
+;; for the mrustc-built rustc, which uses more than musl's 128.
 (import "platform.scm")
 (import "live-bootstrap.scm")
 (import "tools-x86_64.scm")
@@ -15,6 +19,23 @@
 (include-text mrustc-0.12.0-sh "bash/mrustc-0.12.0.sh")
 (include-text llvm-rust-1.90.0-sh "bash/llvm-rust-1.90.0.sh")
 (include-text rustc-1.90.0-mrustc-sh "bash/rustc-1.90.0-mrustc.sh")
+(include-text gcc-13.4.0-shared-sh "bash/gcc-13.4.0-shared.sh")
+
+;; The system musl with PTHREAD_KEYS_MAX 256 (glibc's value) instead of
+;; 128, as StageX does: the rustc mrustc builds runs out of thread-local
+;; keys ("ran out of TLS keys", mrustc issue #388). Only that rustc, which
+;; is linked statically, uses it; rustc builds by rustc do not need it.
+(define rust-musl "musl-1.2.5-keys256")
+(define rust-musl-sh
+  (string-append
+   musl-1.2.5-system-sh
+   "
+# musl-1.2.5-keys256: the system musl with 256 thread-local keys.
+src_prepare() {
+    sed -i -E 's/^#define PTHREAD_KEYS_MAX[ ]+128$/#define PTHREAD_KEYS_MAX 256/' include/limits.h
+    grep -q '^#define PTHREAD_KEYS_MAX 256$' include/limits.h
+}
+"))
 
 (define rust-bootstrap
   (declarations
@@ -33,10 +54,30 @@
                 (list system-musl "cmake-3.31.10" "python-3.13.9")
                 (list (environment "MUSL" (string-append "@input:" system-musl)))
                 (list))
+   (system-step rust-musl rust-musl-sh (list "musl-1.2.5.tar.gz") "" "" (list)
+                (list "linux-headers-6.12.73")
+                (list (environment "LINUX_HEADERS" "@input:linux-headers-6.12.73")) (list))
    ;; perl-5.42.0 configures cargo's vendored OpenSSL.
    (system-step "rustc-1.90.0-mrustc" rustc-1.90.0-mrustc-sh (list "rustc-1.90.0-src.tar.xz") "" "" (list)
-                (list system-musl "mrustc-0.12.0" "llvm-rust-1.90.0" "perl-5.42.0" "python-3.13.9")
-                (list (environment "MUSL" (string-append "@input:" system-musl))
+                (list rust-musl "mrustc-0.12.0" "llvm-rust-1.90.0" "perl-5.42.0" "python-3.13.9")
+                (list (environment "MUSL" (string-append "@input:" rust-musl))
                       (environment "MRUSTC" "@input:mrustc-0.12.0")
                       (environment "LLVM" "@input:llvm-rust-1.90.0"))
-                (list))))
+                (list))
+   (live-bootstrap-shell-step
+    "bash-5.2.15" "gcc-13.4.0-shared" "" "ruix.sh" (list)
+    (list (generated-file "step/ruix.sh" gcc-13.4.0-shared-sh))
+    (append (list system-musl) x86-tools x86-old-tools)
+    (append x86-cc-env
+            (list (environment "MUSL" (string-append "@input:" system-musl))
+                  (environment "STATIC_MUSL" (string-append "@input:" x86-static-musl))
+                  (environment "NATIVE_BINUTILS" "@input:binutils-2.43.1")))
+    (list (list "gcc-src" "gcc-13.4.0-source") (list "gmp-src" "gmp-6.3.0-source")
+          (list "mpfr-src" "mpfr-4.1.1-source") (list "mpc-src" "mpc-1.3.1-source"))
+    (list (copy-tree "gcc-src" "gcc-13.4.0" "src/gcc-13.4.0" "writable")
+          (copy-tree "gmp-src" "gmp-6.3.0" "src/gmp-6.3.0" "writable")
+          (copy-tree "mpfr-src" "mpfr-4.1.1" "src/mpfr-4.1.1" "writable")
+          (copy-tree "mpc-src" "mpc-1.3.1" "src/mpc-1.3.1" "writable"))
+    ;; The target libraries' configure scripts run dynamically linked
+    ;; test programs.
+    system-musl-mounts)))
