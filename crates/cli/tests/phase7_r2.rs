@@ -25,6 +25,7 @@ const CHAINS: &[&str] = &[
     "r3.scm",
     "r4-llvm.scm",
     "r4.scm",
+    "r4-run.scm",
 ];
 
 fn chains_dir() -> std::path::PathBuf {

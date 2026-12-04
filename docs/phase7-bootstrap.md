@@ -452,6 +452,13 @@ CMake's bundled third-party sources as shipped.
   then x.py builds 1.91.1, 1.92.0, 1.93.1, 1.94.1, 1.95.0, 1.96.1, 1.97.1
   and 1.98.1, each by the previous one (`crt-static=false`, `musl-root`,
   the shared LLVM where the version accepts it).
+- ruix's Rust links dynamically: `x86_64-unknown-linux-musl`'s
+  `crt_static_default` is flipped to false in the rustc source (as StageX
+  does for its final build), so rustc links against musl's `libc.so` and
+  GCC's `libgcc_s`/`libstdc++` rather than needing musl's self-contained
+  start files and LLVM's `libunwind.a`. `rustc-1.90.0-run`
+  (`scheme/chains/r4-run.scm`, CI job `r4-run`) builds only run_rustc's
+  rustc and standard library; the mrustc-built cargo is the cargo.
 - Heavy steps take their parallelism from `RUIX_BUILD_CORES`, which the
   builder sets in every sandbox at run time (the host's `RUIX_BUILD_CORES`,
   else the available parallelism) and which is not part of any

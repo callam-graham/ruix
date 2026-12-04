@@ -20,6 +20,7 @@
 (include-text llvm-rust-1.90.0-sh "bash/llvm-rust-1.90.0.sh")
 (include-text rustc-1.90.0-mrustc-sh "bash/rustc-1.90.0-mrustc.sh")
 (include-text gcc-13.4.0-shared-sh "bash/gcc-13.4.0-shared.sh")
+(include-text rustc-1.90.0-run-sh "bash/rustc-1.90.0-run.sh")
 
 ;; The system musl with PTHREAD_KEYS_MAX 256 (glibc's value) instead of
 ;; 128, as StageX does: the rustc mrustc builds runs out of thread-local
@@ -80,4 +81,15 @@ src_prepare() {
           (copy-tree "mpc-src" "mpc-1.3.1" "src/mpc-1.3.1" "writable"))
     ;; The target libraries' configure scripts run dynamically linked
     ;; test programs.
-    system-musl-mounts)))
+    system-musl-mounts)
+   ;; mrustc's run_rustc: the standard library and an optimised,
+   ;; dynamically linked rustc 1.90.0, built by the mrustc-built rustc.
+   (system-step "rustc-1.90.0-run" rustc-1.90.0-run-sh (list "rustc-1.90.0-src.tar.xz") "" "" (list)
+                (list system-musl "mrustc-0.12.0" "llvm-rust-1.90.0" "rustc-1.90.0-mrustc"
+                      "gcc-13.4.0-shared")
+                (list (environment "MUSL" (string-append "@input:" system-musl))
+                      (environment "MRUSTC" "@input:mrustc-0.12.0")
+                      (environment "LLVM" "@input:llvm-rust-1.90.0")
+                      (environment "RUSTC_M" "@input:rustc-1.90.0-mrustc")
+                      (environment "GCC" "@input:gcc-13.4.0-shared"))
+                system-musl-mounts)))

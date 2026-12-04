@@ -188,3 +188,24 @@ jobs:
       - *publish
       - *save
       - *upload
+
+  r4-run:
+    env:
+      STAGE: r4-run
+    needs: r4-rustc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 run_rustc (standard library, optimised rustc 1.90.0)
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-run.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - *publish
+      - *save
+      - *upload

@@ -15,6 +15,16 @@
 # The tests of build-1.90.0.sh are not run. The output's rustc has no
 # matching standard library yet: the next step builds one with it.
 
+# x86_64-unknown-linux-musl links statically by default (crt-static), which
+# needs musl's self-contained start files and LLVM's libunwind.a. ruix's
+# Rust links dynamically against the system musl, with GCC's libgcc_s, as
+# StageX's does: flip the default in the rustc source.
+musl_default_dynamic() {
+    spec="$1/compiler/rustc_target/src/spec/targets/x86_64_unknown_linux_musl.rs"
+    sed -i 's/base.crt_static_default = true;/base.crt_static_default = false;/' "${spec}"
+    grep -q 'base.crt_static_default = false;' "${spec}"
+}
+
 src_unpack() {
     # build.sh enters "${dirname}" after unpacking.
     dirname=mrustc
@@ -22,6 +32,7 @@ src_unpack() {
     chmod -R u+w mrustc
     cd mrustc
     xz -dc "${DISTFILES}/rustc-1.90.0-src.tar.xz" | tar --no-same-owner -xf -
+    musl_default_dynamic rustc-1.90.0-src
     # minicargo.mk's `extracted` depends on rustc-1.90.0-src.tar.gz, which it
     # would download with curl: an empty, older placeholder satisfies it.
     : > rustc-1.90.0-src.tar.gz
