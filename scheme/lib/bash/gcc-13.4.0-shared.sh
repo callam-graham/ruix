@@ -7,6 +7,8 @@
 # as gcc-13.4.0.sh, except: --enable-shared; the sysroot is the system
 # musl (MUSL), whose libc.so the target libraries link against; the
 # compiler's own programs are still static (STATIC_MUSL, LDFLAGS=-static);
+# the shared target libraries get a RUNPATH to their own lib64, so
+# libstdc++.so finds libgcc_s.so.1 (and the ELF audit can resolve it);
 # as/ld are the native binutils (NATIVE_BINUTILS); make runs with
 # RUIX_BUILD_CORES jobs. Sources are unpacked by the orchestrator, so
 # pregenerated files are used as shipped (R3 exception).
@@ -38,6 +40,7 @@ src_configure() {
     CC="gcc --sysroot=${STATIC_MUSL}" \
     CXX="g++ --sysroot=${STATIC_MUSL}" \
     CFLAGS="-O2" CXXFLAGS="-O2" LDFLAGS="-static" \
+    LDFLAGS_FOR_TARGET="-Wl,-rpath,${PREFIX}/lib64" \
     /bin/sh ../configure \
         --prefix="${PREFIX}" \
         --build=x86_64-unknown-linux-musl \
