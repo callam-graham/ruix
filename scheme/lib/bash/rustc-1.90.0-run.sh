@@ -76,6 +76,14 @@ run_rustc_make() {
 src_compile() {
     # Apply mrustc's rustc patch, as the rustc build did.
     OUTDIR_SUF=-1.90.0 make -f minicargo.mk RUSTC_VERSION=1.90.0 RUSTCSRC
+    # rustc finds its sysroot with dladdr, which fails in the statically
+    # linked mrustc-built rustc ("Failed finding sysroot"), unless argv[0]
+    # is a symlink: then the sysroot is the directory above its bin/ (the
+    # one dladdr would give a dynamically linked rustc). So run_rustc's
+    # stage directories link to the mrustc-built rustc and cargo instead
+    # of copying them.
+    sed -i -E 's|^\tcp \$< \$@$|\tln -sf $(abspath $<) $@|' run_rustc/Makefile
+    test "$(grep -cxF "$(printf '\tln -sf $(abspath $<) $@')" run_rustc/Makefile)" = 4
     out=output-1.90.0/prefix
     run_rustc_make "${out}/bin/rustc"
     run_rustc_make "${out}/lib/rustlib/x86_64-unknown-linux-musl/lib/libstd.rlib"
