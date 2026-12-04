@@ -102,8 +102,12 @@ src_install() {
     mkdir -p "${PREFIX}/bin" "${PREFIX}/lib"
     cp "${out}/bin/rustc_binary" "${PREFIX}/bin/rustc"
     cp output-1.90.0/cargo "${PREFIX}/bin/cargo"
+    # lib/: the shared libraries the new rustc was linked against
+    # (run_rustc's lib/, the stage-2 libstd), then the compiler's own
+    # (librustc_driver), without replacing those.
     cp "${out}"/lib/*.so "${PREFIX}/lib/"
-    cp "${out}"/lib/rustlib/x86_64-unknown-linux-musl/lib/librustc_driver-*.so "${PREFIX}/lib/"
+    cp -n "${out}"/lib/rustlib/x86_64-unknown-linux-musl/lib/*.so "${PREFIX}/lib/"
+    ls "${PREFIX}/lib"
     mkdir -p "${PREFIX}/lib/rustlib/x86_64-unknown-linux-musl"
     cp -R "${out}/lib/rustlib/x86_64-unknown-linux-musl/lib" \
         "${PREFIX}/lib/rustlib/x86_64-unknown-linux-musl/"
