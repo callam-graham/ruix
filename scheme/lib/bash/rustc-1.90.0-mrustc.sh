@@ -25,6 +25,17 @@ musl_default_dynamic() {
     grep -q 'base.crt_static_default = false;' "${spec}"
 }
 
+# rustc finds its sysroot with dladdr on its own code, which fails in a
+# statically linked program such as this mrustc-built rustc; rustc 1.90
+# computes the default sysroot even when --sysroot is given, and panics.
+# Fall back to the executable's path instead (run_rustc passes --sysroot).
+# The rustc builds after this one are dynamically linked and unpatched.
+static_rustc_sysroot() {
+    file="$1/compiler/rustc_session/src/filesearch.rs"
+    sed -i 's|^                    return Err("dladdr failed".into());$|                    return std::env::current_exe().map_err(\|e\| e.to_string());|' "${file}"
+    grep -q 'return std::env::current_exe().map_err(|e| e.to_string());' "${file}"
+}
+
 src_unpack() {
     # build.sh enters "${dirname}" after unpacking.
     dirname=mrustc
@@ -33,6 +44,7 @@ src_unpack() {
     cd mrustc
     xz -dc "${DISTFILES}/rustc-1.90.0-src.tar.xz" | tar --no-same-owner -xf -
     musl_default_dynamic rustc-1.90.0-src
+    static_rustc_sysroot rustc-1.90.0-src
     # minicargo.mk's `extracted` depends on rustc-1.90.0-src.tar.gz, which it
     # would download with curl: an empty, older placeholder satisfies it.
     : > rustc-1.90.0-src.tar.gz
