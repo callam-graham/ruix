@@ -161,7 +161,7 @@ fn a_fresh_store_substitutes_the_closure_without_seeds_or_builds() {
     let again = store
         .build_with(&plan, Path::new("/usr/bin/bwrap"), Some(&substituter))
         .unwrap();
-    assert_eq!(again.reused.len(), 2);
+    assert_eq!(again.reused.len(), 1);
     assert!(again.built.is_empty() && again.substituted.is_empty());
 }
 
@@ -219,5 +219,68 @@ fn substitute_settings_are_validated() {
     assert_eq!(
         Substituter::parse_trusted_keys(&text).unwrap(),
         vec![key.public()]
+    );
+}
+
+#[test]
+fn a_root_substituted_as_a_reference_is_reused_without_building_its_inputs() {
+    // base -> a (copies base) -> r (refers to a); roots r, then a. r is
+    // substituted first and a arrives as its reference; reaching root a
+    // must then not realise base, which this store cannot build (no seed).
+    let (_fixture, seed_hash, seed_file) = fixture();
+    let seed = Input::Seed {
+        sha256: seed_hash.clone(),
+        name: "fixture".into(),
+    };
+    let base = drv(&seed, "base", &["write-out", "base"], None);
+    let a = drv(&seed, "a", &["copy-in"], Some(&base));
+    // Roots are processed in ID order: name r so that it comes first.
+    let r = (0..)
+        .map(|i| drv(&seed, &format!("r{i}"), &["write-ref"], Some(&a)))
+        .find(|r| r.id().unwrap() < a.id().unwrap())
+        .unwrap();
+    let mut ds = vec![base.clone(), a.clone(), r.clone()];
+    ds.sort_by_key(|d| d.id().unwrap());
+    let root = |d: &Derivation| OutputRef {
+        id: d.id().unwrap(),
+        output: "out".into(),
+    };
+    let plan = BuildPlan {
+        ir_version: 1,
+        derivations: ds,
+        roots: {
+            let mut roots = vec![root(&r), root(&a)];
+            roots.sort_by(|x, y| x.id.cmp(&y.id));
+            roots
+        },
+        sources: Default::default(),
+    };
+    let temp = tempfile::tempdir().unwrap();
+    let mut source = Store::open(temp.path().join("a")).unwrap();
+    source
+        .import_seed(&seed_file, &seed_hash, "fixture")
+        .unwrap();
+    source.build(&plan, Path::new("/usr/bin/bwrap")).unwrap();
+    let r_path = source
+        .output_metadata(&r.id().unwrap(), "out")
+        .unwrap()
+        .unwrap()
+        .path;
+    let key = SecretKey::generate("test-ci").unwrap();
+    let dir = temp.path().join("cache");
+    source.publish(&[r_path], &key, &dir, 1 << 20).unwrap();
+    let mut store = Store::open(temp.path().join("b")).unwrap();
+    let substituter = Substituter::new(url(&dir), vec![key.public()]).unwrap();
+    let report = store
+        .build_with(&plan, Path::new("/usr/bin/bwrap"), Some(&substituter))
+        .unwrap();
+    assert!(report.built.is_empty(), "{report:?}");
+    assert_eq!(report.substituted, vec![r.id().unwrap()]);
+    assert_eq!(report.reused, vec![a.id().unwrap()]);
+    assert!(
+        store
+            .output_metadata(&base.id().unwrap(), "out")
+            .unwrap()
+            .is_none()
     );
 }

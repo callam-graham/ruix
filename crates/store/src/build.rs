@@ -258,13 +258,21 @@ impl Store {
         }
         let d = all[id];
         // A substituted output needs only its runtime references, not its
-        // build inputs, so try substitutes before realising the inputs.
-        if let Some(substituter) = substituter
-            && self.substitute_derivation(id, d, substituter)
-        {
-            report.substituted.push(id.into());
-            done.insert(id.into());
-            return Ok(());
+        // build inputs, so with substitutes, a derivation whose outputs are
+        // all registered (for example substituted as another's reference)
+        // is reused, and one whose outputs are not is substituted, before
+        // its inputs are realised.
+        if let Some(substituter) = substituter {
+            if self.registered_outputs(id, d)? == d.outputs.len() {
+                report.reused.push(id.into());
+                done.insert(id.into());
+                return Ok(());
+            }
+            if self.substitute_derivation(id, d, substituter) {
+                report.substituted.push(id.into());
+                done.insert(id.into());
+                return Ok(());
+            }
         }
         for input in d.inputs.values() {
             if let Input::Derivation { id, .. } = input
@@ -286,21 +294,7 @@ impl Store {
                 )));
             }
         }
-        let mut existing = 0;
-        for name in d.outputs.keys() {
-            if let Some(meta) = self.output_metadata(id, name)? {
-                let path = self.backing_path(&meta.path)?;
-                verify_read_only(&path)?;
-                let hash = content_hash(&path)?;
-                if hash != meta.hash {
-                    return Err(Error::Build(format!(
-                        "registered output {} is corrupt",
-                        meta.path
-                    )));
-                }
-                existing += 1;
-            }
-        }
+        let existing = self.registered_outputs(id, d)?;
         if existing == d.outputs.len() {
             report.reused.push(id.into());
             done.insert(id.into());
@@ -444,6 +438,26 @@ impl Store {
 }
 
 impl Store {
+    /// How many of `d`'s outputs are registered, each checked against its
+    /// recorded content hash.
+    fn registered_outputs(&self, id: &str, d: &Derivation) -> Result<usize> {
+        let mut existing = 0;
+        for name in d.outputs.keys() {
+            if let Some(meta) = self.output_metadata(id, name)? {
+                let path = self.backing_path(&meta.path)?;
+                verify_read_only(&path)?;
+                let hash = content_hash(&path)?;
+                if hash != meta.hash {
+                    return Err(Error::Build(format!(
+                        "registered output {} is corrupt",
+                        meta.path
+                    )));
+                }
+                existing += 1;
+            }
+        }
+        Ok(existing)
+    }
     /// Move finished outputs (logical path, output name, staged path, content
     /// hash, references) into the store and register them in one metadata
     /// transaction. On any error, unregistered objects are removed; a
