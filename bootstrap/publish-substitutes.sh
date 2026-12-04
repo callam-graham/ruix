@@ -29,7 +29,7 @@ fi
 gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
   | sort > "$work/existing"
 # Existing info documents make `ruix publish` skip those outputs.
-grep '\.info$' "$work/existing" | while read -r name; do
+{ grep '\.info$' "$work/existing" || true; } | while read -r name; do
   gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p "$name" -D "$dir"
 done
 mapfile -t paths < "$roots"

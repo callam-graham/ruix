@@ -20,6 +20,7 @@ on:
       - "crates/evaluator/**"
       - "crates/store/**"
       - "bootstrap/test-source-chain.sh"
+      - "bootstrap/publish-substitutes.sh"
       - ".github/workflows/chain.yml"
 
 permissions:
