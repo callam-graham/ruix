@@ -77,13 +77,21 @@ src_compile() {
     # Apply mrustc's rustc patch, as the rustc build did.
     OUTDIR_SUF=-1.90.0 make -f minicargo.mk RUSTC_VERSION=1.90.0 RUSTCSRC
     # rustc finds its sysroot with dladdr, which fails in the statically
-    # linked mrustc-built rustc ("Failed finding sysroot"), unless argv[0]
-    # is a symlink: then the sysroot is the directory above its bin/ (the
-    # one dladdr would give a dynamically linked rustc). So run_rustc's
-    # stage directories link to the mrustc-built rustc and cargo instead
-    # of copying them.
-    sed -i -E 's|^\tcp \$< \$@$|\tln -sf $(abspath $<) $@|' run_rustc/Makefile
-    test "$(grep -cxF "$(printf '\tln -sf $(abspath $<) $@')" run_rustc/Makefile)" = 4
+    # linked mrustc-built rustc ("Failed finding sysroot"); its argv[0]
+    # fallback tests lib/rustlib relative to the working directory. So each
+    # run_rustc stage's bin/rustc is a wrapper passing --sysroot: the stage
+    # directory, which dladdr would give a dynamically linked rustc. They
+    # are created before make, newer than ../output-1.90.0/rustc, so its
+    # copy rules leave them alone.
+    rustc_m="$(pwd)/output-1.90.0/rustc"
+    for stage in prefix-s prefix-2; do
+        bin="run_rustc/output-1.90.0/${stage}/bin"
+        mkdir -p "${bin}"
+        printf '#!/bin/sh\nexec %s --sysroot "$(dirname "$0")/.." "$@"\n' "${rustc_m}" > "${bin}/rustc"
+        chmod 755 "${bin}/rustc"
+    done
+    cp output-1.90.0/cargo run_rustc/output-1.90.0/prefix-s/bin/cargo
+    run_rustc/output-1.90.0/prefix-s/bin/rustc --version
     out=output-1.90.0/prefix
     run_rustc_make "${out}/bin/rustc"
     run_rustc_make "${out}/lib/rustlib/x86_64-unknown-linux-musl/lib/libstd.rlib"
