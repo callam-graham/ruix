@@ -68,7 +68,16 @@ compared with the recorded gate outputs, R3, R4 `r4-llvm.scm`, R4
 `r4.scm`), one 6-hour job per stage, saving the cumulative store after
 each; `reproduce.yml` rebuilds R2.12 from hex0 in a fresh store monthly or
 on demand (dispatch input `record` writes a new `outputs.txt` to commit
-and verify with a second run after recipe changes). Heavy builds run on GitHub (16 GB runners), not the 2-core
+and verify with a second run after recipe changes). On main, `chain.yml`
+publishes each stage's roots (runtime closures) as signed substitutes to
+the release `substitutes-<stage>` (`bootstrap/publish-substitutes.sh`,
+key `ruix-github-1` in the RUIX_SUBSTITUTE_KEY secret, public key in
+`keys/substitutes.pub`). The `ruix-substitute` crate holds the archive
+(the canonical `ruix-tree-v1` stream behind content hashes), info
+document, key and pack formats; `ruix build --substitute-urls "<url> ..."
+--trusted-keys <file>` substitutes before building, `ruix publish` and
+`ruix substitute-key generate` produce them (roadmap Phase 8,
+`docs/roadmap-after-phase7.md`). Heavy builds run on GitHub (16 GB runners), not the 2-core
 development host. `cargo test -p ruix-cli --test phase7_r2` checks the R2 entries
 without building. `ruix gc` refuses a store
 with no generation or `ruix root` roots unless `--allow-no-roots`, and

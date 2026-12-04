@@ -4,7 +4,10 @@
 # saves the cumulative store as this run's `store` artifact, so a failed
 # stage keeps the earlier stages' work. One job per stage keeps each under
 # the 6-hour job limit. With no earlier store, the first job builds from
-# the hex0 seed. The from-scratch reproduction is reproduce.yml.
+# the hex0 seed. The from-scratch reproduction is reproduce.yml. On main,
+# each stage's roots (with their runtime closures) are published as signed
+# substitutes to the release `substitutes-<stage>`
+# (bootstrap/publish-substitutes.sh, key: the RUIX_SUBSTITUTE_KEY secret).
 name: chain
 
 on:
@@ -20,7 +23,7 @@ on:
       - ".github/workflows/chain.yml"
 
 permissions:
-  contents: read
+  contents: write # substitutes are published as release assets
   actions: read
 
 concurrency:
@@ -37,6 +40,8 @@ jobs:
   r2-system:
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    env:
+      STAGE: r2-system
     steps:
       - uses: actions/checkout@v7
       - &setup
@@ -76,7 +81,7 @@ jobs:
           du -sh "$WORK/store"
       - name: Build R2.12
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r2-system.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r2-system.scm --store "$WORK/store" > "$WORK/roots.txt"'
       # A mismatch is reported but does not stop the later stages here;
       # reproduce.yml is the strict check.
       - name: Compare with the recorded outputs
@@ -85,6 +90,15 @@ jobs:
           RUIX_KEEP_STORE: /mnt/ruix/store
           RUIX_REFERENCE_OUTPUTS: docs/phase7-records/r2.12-system/gate/outputs.txt
         run: bootstrap/test-source-chain.sh scheme/chains/r2-system.scm "$WORK/record"
+      # A publishing failure is reported but does not stop the bootstrap.
+      - &publish
+        name: Publish substitutes
+        if: ${{ success() && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUIX_SUBSTITUTE_KEY: ${{ secrets.RUIX_SUBSTITUTE_KEY }}
+        run: bootstrap/publish-substitutes.sh "$STAGE" "$WORK/roots.txt" "$WORK/store"
       - &save
         name: Pack the store
         if: ${{ !cancelled() }}
@@ -104,6 +118,8 @@ jobs:
           retention-days: 30
 
   r3:
+    env:
+      STAGE: r3
     needs: r2-system
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -124,12 +140,15 @@ jobs:
       - name: Build R3 (Perl, Python, CMake)
         timeout-minutes: 310
         run: |
-          "$RUIX" build scheme/chains/r3.scm --store "$WORK/store"
+          "$RUIX" build scheme/chains/r3.scm --store "$WORK/store" > "$WORK/roots.txt"
           "$RUIX" seeds --json scheme/chains/r3.scm --store "$WORK/store" > "$WORK/seeds-r3.json"
+      - *publish
       - *save
       - *upload
 
   r4-llvm:
+    env:
+      STAGE: r4-llvm
     needs: r3
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -143,11 +162,14 @@ jobs:
       - *unpack
       - name: Build R4 mrustc and LLVM 20
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r4-llvm.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r4-llvm.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - *publish
       - *save
       - *upload
 
   r4-rustc:
+    env:
+      STAGE: r4-rustc
     needs: r4-llvm
     runs-on: ubuntu-24.04
     timeout-minutes: 350
@@ -161,6 +183,7 @@ jobs:
       - *unpack
       - name: Build R4 rustc 1.90.0 by mrustc
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r4.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r4.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - *publish
       - *save
       - *upload

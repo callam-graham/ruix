@@ -63,8 +63,10 @@ substitutes before realising a derivation's inputs, substitutes runtime
 references first, fetches sources only for derivations it builds, and
 falls back to building on any failure; `ruix publish` and
 `ruix substitute-key generate`. A fresh store built the stage0 chain
-entirely from substitutes published from the development store. Next:
-publishing from `chain.yml` to GitHub releases, then the gate below.
+entirely from substitutes published from the development store. On main,
+`chain.yml` publishes each stage to the release `substitutes-<stage>`,
+signed by `ruix-github-1` (`keys/substitutes.pub`; the secret is only in
+the RUIX_SUBSTITUTE_KEY Actions secret). Next: the gate below.
 
 **Gate:** a fresh machine builds the R2.12 system with every output
 substituted (no local builds); a tampered archive, an unsigned or

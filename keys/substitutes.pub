@@ -1,0 +1,5 @@
+# Public keys whose signatures ruix accepts on substitutes (one per line;
+# pass this file to `ruix build --trusted-keys`). ruix-github-1 signs the
+# outputs chain.yml publishes; its secret is the RUIX_SUBSTITUTE_KEY
+# Actions secret and exists nowhere else.
+ruix-github-1:ATtIkDpmvM8e7RS8nvhB0e5s67D0WxKmG9ykR5jZINg=
