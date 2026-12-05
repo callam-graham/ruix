@@ -73,6 +73,8 @@ download-rustc = false
 lld = false
 llvm-tools = false
 deny-warnings = false
+# No tests are run; the external LLVM has no FileCheck.
+codegen-tests = false
 rpath = true
 debuginfo-level = 0
 
