@@ -230,3 +230,66 @@ jobs:
       - *publish
       - *save
       - *upload
+
+  r4-1-95:
+    env:
+      STAGE: r4-1.95.0
+    needs: r4-1-91
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 rustc 1.92.0 to 1.95.0 (x.py)
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-1.95.0.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - *publish
+      - *save
+      - *upload
+
+  r4-llvm22:
+    env:
+      STAGE: r4-llvm22
+    needs: r4-1-95
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 LLVM 22
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-llvm22.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - *publish
+      - *save
+      - *upload
+
+  r4-1-98:
+    env:
+      STAGE: r4-1.98.1
+    needs: r4-llvm22
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 rustc 1.96.1 to 1.98.1 (x.py)
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-1.98.1.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - *publish
+      - *save
+      - *upload

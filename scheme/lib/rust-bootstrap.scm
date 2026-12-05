@@ -20,6 +20,7 @@
 
 (include-text mrustc-0.12.0-sh "bash/mrustc-0.12.0.sh")
 (include-text llvm-rust-1.90.0-sh "bash/llvm-rust-1.90.0.sh")
+(include-text llvm-rust-1.98.1-sh "bash/llvm-rust-1.98.1.sh")
 (include-text rustc-1.90.0-mrustc-sh "bash/rustc-1.90.0-mrustc.sh")
 (include-text gcc-13.4.0-shared-sh "bash/gcc-13.4.0-shared.sh")
 (include-text rustc-1.90.0-run-sh "bash/rustc-1.90.0-run.sh")
@@ -137,4 +138,16 @@ src_prepare() {
    ;; The ladder. LLVM 20 serves 1.91.1 to 1.95.0 (their minimum is 19
    ;; or 20); 1.90.0's cargo is the mrustc-built one, which runs on the
    ;; 256-key musl.
-   (rust-xpy "1.91.1" "rustc-1.90.0-run" "llvm-rust-1.90.0" (list rust-musl))))
+   (rust-xpy "1.91.1" "rustc-1.90.0-run" "llvm-rust-1.90.0" (list rust-musl))
+   (rust-xpy "1.92.0" "rustc-1.91.1" "llvm-rust-1.90.0" (list))
+   (rust-xpy "1.93.1" "rustc-1.92.0" "llvm-rust-1.90.0" (list))
+   (rust-xpy "1.94.1" "rustc-1.93.1" "llvm-rust-1.90.0" (list))
+   (rust-xpy "1.95.0" "rustc-1.94.1" "llvm-rust-1.90.0" (list))
+   ;; 1.96.1 and later need LLVM 21 or later: the LLVM 22 of 1.98.1.
+   (system-step "llvm-rust-1.98.1" llvm-rust-1.98.1-sh (list "rustc-1.98.1-src.tar.xz") "" "" (list)
+                (list system-musl "cmake-3.31.10" "python-3.13.9")
+                (list (environment "MUSL" (string-append "@input:" system-musl)))
+                (list))
+   (rust-xpy "1.96.1" "rustc-1.95.0" "llvm-rust-1.98.1" (list))
+   (rust-xpy "1.97.1" "rustc-1.96.1" "llvm-rust-1.98.1" (list))
+   (rust-xpy "1.98.1" "rustc-1.97.1" "llvm-rust-1.98.1" (list))))
