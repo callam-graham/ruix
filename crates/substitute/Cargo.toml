@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 sha2 = "0.10"
 thiserror = "2"
-zstd = "0.13"
+zstd = { version = "0.13", features = ["zstdmt"] }
 ed25519-dalek = "2"
 base64 = "0.22"
 

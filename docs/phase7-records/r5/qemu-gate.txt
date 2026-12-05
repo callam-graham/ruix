@@ -1,0 +1,17 @@
+# Phase 5 QEMU gate (bootstrap/test-qemu-boot.sh) with the source-built ruix-init (R5), 2026-12-05
+# Host: LXC, Linux 7.0.0-3-pve, QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1), TCG (no /dev/kvm)
+RUIX_PROFILE=/ruix/store/dgsdqldvbjvxxxbwmron3vnhbmlsfz6muckdk3lnttpdk6uu3zka-core-profile-out
+RUIX_KERNEL=/ruix/store/bgsj36npijqcatumv4tosdkvafuw4k4s7wvmxvn3pad3wlgst3sa-linux-6.12.73-out/bzImage
+RUIX_BUSYBOX=/ruix/store/nv7gdhgj244qdj2goyjwbyqaubvhnbydtjtkxrfrae65smwsspfa-busybox-1.37.0-out/bin/busybox
+RUIX_SETGROUPS_SHIM=/ruix/store/scgrn457vxgbx7uyxmwveuvtvl457oetkxmiwihm4tby6b3yy4oa-setgroups-shim-out/setgroups-shim.so
+RUIX_QEMU_INIT=/ruix/store/ff4y7lnluggpnzcrxm346kxb7lbzqu7pfzn5teq2zlrbwj7vhl2a-ruix-out/bin/ruix-init
+ruix-init sha256: daff79632161c3c9009c535833b67909d98e8da4036cad88d516da23bbf81f1d (scheme/chains/r5.scm, ruix 9efb2b4, rustc 1.98.1 from source; output content hash 3ee88fa1... matches the substitutes-r5 release built on GitHub)
+
+QEMU acceleration: TCG (no /dev/kvm)
+QEMU second SSH and active configuration assertions passed
+mutable-data fixture creation assertion passed
+next boot generation: 91bacb81930dce5313b576da2d1d72be0dbe4e9d676785e3c91504360f531c22
+QEMU second serial assertions passed
+QEMU first SSH and active configuration assertions passed
+QEMU first serial assertions passed
+first-generation revision and persisted mutable-data fixture assertions passed via debugfs

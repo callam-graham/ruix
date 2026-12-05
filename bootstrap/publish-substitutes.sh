@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
-# Publish the runtime closure of a chain stage's roots as signed
-# substitutes, to the GitHub release `substitutes-<stage>` (created if
-# missing). Run by chain.yml after a stage builds.
+# Publish a chain stage's outputs as signed substitutes, to the GitHub
+# release `substitutes-<stage>` (created if missing). Run by chain.yml after
+# a stage builds. Every output registered in the store is published unless
+# some `substitutes-*` release already has it: the stage's roots with their
+# runtime closures, and also the build-time tools, so that later recipes
+# can build on the chain from substitutes alone (the first run after this
+# change publishes the earlier stages' build-time outputs too).
 #
 #   bootstrap/publish-substitutes.sh <stage> <roots-file> <store-dir>
 #
 # Needs RUIX (the ruix binary), RUIX_SUBSTITUTE_KEY (the secret signing
 # key's text), GH_TOKEN with contents: write, and GITHUB_REPOSITORY.
-# Outputs already in the release (by their .info document) are skipped;
+# Outputs already in a release (by their .info document) are skipped;
 # parts are uploaded before info documents, so a client never sees a
 # document whose parts are missing (an interrupted upload leaves only
 # unreferenced parts, which the next run reuses).
@@ -28,13 +32,20 @@ if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
 fi
 gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
   | sort > "$work/existing"
-# Existing info documents make `ruix publish` skip those outputs.
-{ grep '\.info$' "$work/existing" || true; } | while read -r name; do
-  gh release download "$tag" --repo "$GITHUB_REPOSITORY" -p "$name" -D "$dir"
+# Every release's info documents make `ruix publish` skip those outputs.
+gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName' \
+  | { grep '^substitutes-' || true; } | while read -r release; do
+  gh release download "$release" --repo "$GITHUB_REPOSITORY" -p '*.info' -D "$dir" --skip-existing \
+    2>/dev/null || true
 done
-mapfile -t paths < "$roots"
+ls "$dir" | sort > "$work/known"
+# The roots, then every other registered output.
+python3 -I -c 'import sqlite3, sys
+for (path,) in sqlite3.connect(sys.argv[1]).execute("SELECT path FROM outputs ORDER BY path"):
+    print(path)' "$store/metadata.sqlite" | cat "$roots" - | awk '!seen[$0]++' > "$work/paths"
+mapfile -t paths < "$work/paths"
 "$RUIX" publish "${paths[@]}" --secret-key "$work/key" --to "$dir" --store "$store"
-ls "$dir" | sort | comm -13 "$work/existing" - > "$work/new"
+ls "$dir" | sort | comm -13 "$work/known" - | comm -13 "$work/existing" - > "$work/new"
 grep -v '\.info$' "$work/new" > "$work/new-parts" || true
 grep '\.info$' "$work/new" > "$work/new-infos" || true
 upload() {

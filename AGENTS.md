@@ -75,7 +75,9 @@ Bubblewrap of `scheme/chains/r5.scm`, the R5 fixed point). R5's
 `scheme/lib/ruix-self.scm` pins a ruix commit; regenerate
 `scheme/lib/ruix-crates.scm` with `bootstrap/gen-ruix-crates.py` when
 moving it. On main, `chain.yml`
-publishes each stage's roots (runtime closures) as signed substitutes to
+publishes every store output no `substitutes-*` release has yet (each
+stage's roots and runtime closures, and the build-time tools, so recipes
+can build on the chain from substitutes alone) as signed substitutes to
 the release `substitutes-<stage>` (`bootstrap/publish-substitutes.sh`,
 key `ruix-github-1` in the RUIX_SUBSTITUTE_KEY secret, public key in
 `keys/substitutes.pub`). The `ruix-substitute` crate holds the archive

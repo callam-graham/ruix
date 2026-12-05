@@ -127,6 +127,11 @@ pub fn pack(path: &Path, dir: &Path, part_size: u64) -> Result<Packed> {
     };
     let mut encoder = zstd::Encoder::new(parts, ZSTD_LEVEL)?;
     encoder.include_checksum(true)?;
+    // Level 19 is slow on one core; the compressed bytes may depend on the
+    // thread count, but outputs are identified by their uncompressed
+    // stream's hash and parts by their own, so any frame is valid.
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    encoder.multithread(u32::try_from(threads).unwrap_or(1))?;
     let mut tee = Tee(encoder, HashSink(Sha256::new()));
     archive::write_tree(path, &mut tee)?;
     let Tee(encoder, HashSink(hasher)) = tee;

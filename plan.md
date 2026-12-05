@@ -344,7 +344,10 @@ promise or expand an earlier phase.
   Cargo.lock) with the source-built cargo 1.98.1, and static Bubblewrap
   0.13.1 with libcap 2.78. On the development host the source-built ruix
   evaluates every module to byte-identical IR, and with the source-built
-  bwrap rebuilds stage0 bit-identically. The R4 reproducibility runs
+  bwrap rebuilds stage0 bit-identically; GitHub's build of both matches the local
+  one bit for bit, and the Phase 5 QEMU gate passes with the source-built
+  `ruix-init` as PID 1. Substitutes now include build-time outputs. The R4
+  reproducibility runs
   (`reproduce-r4.yml`, two from-hex0 builds) and the whole-chain fixed point
   with the source-built tools are pending.
 - **Phase 7 — 2026-12-05 (R4: Rust from source):** rustc 1.98.1 and cargo
