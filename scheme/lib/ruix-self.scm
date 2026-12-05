@@ -13,7 +13,7 @@
 (include-text libcap-2.78-sh "bash/libcap-2.78.sh")
 (include-text bubblewrap-0.13.1-sh "bash/bubblewrap-0.13.1.sh")
 
-(define ruix-self-commit "79f558f50abd5a03a42f5bc15f30720f8ef11abe")
+(define ruix-self-commit "9efb2b4b05a8adc01ec1f84f04d63e91c88e5bd5")
 (define ruix-self-archive (string-append "ruix-" ruix-self-commit ".tar.gz"))
 (define (ruix-crate-file crate) (string-append (car crate) "-" (cadr crate) ".crate"))
 (define (ruix-crate-source crate)
@@ -24,7 +24,7 @@
 
 (define ruix-self
   (declarations
-   (source ruix-self-archive "84e2540d7233c90c97498a26526a3a31f5ebc6a129244cb4d119ed9bf3e4338b"
+   (source ruix-self-archive "9a523208e335a6e32dafe2512c0f41387499f278ce2f51abe87404566282b1bf"
            (list (string-append "https://github.com/callam-graham/ruix/archive/" ruix-self-commit ".tar.gz"))
            "source")
    (apply declarations (map ruix-crate-source ruix-crates))

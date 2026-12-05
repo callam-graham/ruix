@@ -68,7 +68,13 @@ compared with the recorded gate outputs, R3, R4 `r4-llvm.scm`, R4
 `r4.scm`), one 6-hour job per stage, saving the cumulative store after
 each; `reproduce.yml` rebuilds R2.12 from hex0 in a fresh store monthly or
 on demand (dispatch input `record` writes a new `outputs.txt` to commit
-and verify with a second run after recipe changes). On main, `chain.yml`
+and verify with a second run after recipe changes); `reproduce-r4.yml`
+builds from hex0 to rustc 1.98.1 in a fresh store (compare two runs'
+`record-r4`; input `source_tools` builds with the source-built ruix and
+Bubblewrap of `scheme/chains/r5.scm`, the R5 fixed point). R5's
+`scheme/lib/ruix-self.scm` pins a ruix commit; regenerate
+`scheme/lib/ruix-crates.scm` with `bootstrap/gen-ruix-crates.py` when
+moving it. On main, `chain.yml`
 publishes each stage's roots (runtime closures) as signed substitutes to
 the release `substitutes-<stage>` (`bootstrap/publish-substitutes.sh`,
 key `ruix-github-1` in the RUIX_SUBSTITUTE_KEY secret, public key in

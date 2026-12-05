@@ -6,10 +6,21 @@
 # seed inventory as the `record-r4` artifact. Two dispatches, which may run
 # at the same time on different runners, are two independent builds: their
 # outputs.txt must be identical (docs/phase7-records/r4/). On demand only.
+#
+# With `source_tools` (Phase 7 R5), every stage is built by the source-built
+# ruix and Bubblewrap of scheme/chains/r5.scm, substituted from the signed
+# `substitutes-r5` release, instead of the runner's cargo-built ruix and
+# Ubuntu's bwrap: the fixed-point check, whose outputs must match the
+# records of the ordinary runs.
 name: reproduce-r4
 
 on:
   workflow_dispatch:
+    inputs:
+      source_tools:
+        description: Build with the source-built ruix and Bubblewrap (R5)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,6 +30,7 @@ env:
   RUIX: target/release/ruix
   WORK: /mnt/ruix
   TMPDIR: /mnt/ruix/tmp
+  BWRAP: /usr/bin/bwrap
 
 jobs:
   r2-system:
@@ -40,9 +52,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - &ruix
         run: cargo build --release -p ruix-cli --bin ruix
+      - &tools
+        name: Source-built ruix and Bubblewrap
+        if: ${{ inputs.source_tools }}
+        run: |
+          base=https://github.com/${{ github.repository }}/releases/download/substitutes-r5
+          "$RUIX" build scheme/chains/r5.scm --store "$WORK/tools" \
+            --substitute-urls "$base" --trusted-keys keys/substitutes.pub > "$WORK/tools.txt"
+          ruix=$(grep -- '-ruix-out$' "$WORK/tools.txt"); bwrap=$(grep -- '-bubblewrap-0.13.1-out$' "$WORK/tools.txt")
+          echo "RUIX=$WORK/tools/store/${ruix#/ruix/store/}/bin/ruix" >> "$GITHUB_ENV"
+          echo "BWRAP=$WORK/tools/store/${bwrap#/ruix/store/}/bin/bwrap" >> "$GITHUB_ENV"
+          "$WORK/tools/store/${ruix#/ruix/store/}/bin/ruix" eval scheme/chains/r5.scm | head -c 100; echo
+          "$WORK/tools/store/${bwrap#/ruix/store/}/bin/bwrap" --version
       - name: Build R2.12 from the hex0 seed
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r2-system.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r2-system.scm --bwrap "$BWRAP" --store "$WORK/store"'
       - &save
         name: Pack the store
         run: |
@@ -67,6 +91,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
+      - *tools
       - &fetch
         uses: actions/download-artifact@v8
         with:
@@ -77,7 +102,7 @@ jobs:
         run: zstd -dc "$WORK/store.tar.zst" | tar -C "$WORK" -xf - && rm "$WORK/store.tar.zst"
       - name: Build R3 (Perl, Python, CMake)
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r3.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r3.scm --bwrap "$BWRAP" --store "$WORK/store"'
       - *save
       - *upload
 
@@ -91,11 +116,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
+      - *tools
       - *fetch
       - *unpack
       - name: Build R4 mrustc and LLVM 20
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r4-llvm.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r4-llvm.scm --bwrap "$BWRAP" --store "$WORK/store"'
       - *save
       - *upload
 
@@ -109,11 +135,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
+      - *tools
       - *fetch
       - *unpack
       - name: Build R4 rustc 1.90.0 by mrustc
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r4.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r4.scm --bwrap "$BWRAP" --store "$WORK/store"'
       - *save
       - *upload
 
@@ -127,11 +154,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
+      - *tools
       - *fetch
       - *unpack
       - name: Build R4 run_rustc
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r4-run.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r4-run.scm --bwrap "$BWRAP" --store "$WORK/store"'
       - *save
       - *upload
 
@@ -145,11 +173,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
+      - *tools
       - *fetch
       - *unpack
       - name: Build R4 rustc 1.91.1
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r4-1.91.1.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r4-1.91.1.scm --bwrap "$BWRAP" --store "$WORK/store"'
       - *save
       - *upload
 
@@ -163,11 +192,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
+      - *tools
       - *fetch
       - *unpack
       - name: Build R4 rustc 1.92.0 to 1.95.0
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r4-1.95.0.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r4-1.95.0.scm --bwrap "$BWRAP" --store "$WORK/store"'
       - *save
       - *upload
 
@@ -181,11 +211,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
+      - *tools
       - *fetch
       - *unpack
       - name: Build R4 LLVM 22
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r4-llvm22.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r4-llvm22.scm --bwrap "$BWRAP" --store "$WORK/store"'
       - *save
       - *upload
 
@@ -199,11 +230,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
+      - *tools
       - *fetch
       - *unpack
       - name: Build R4 rustc 1.96.1 to 1.98.1
         timeout-minutes: 310
-        run: '"$RUIX" build scheme/chains/r4-1.98.1.scm --store "$WORK/store"'
+        run: '"$RUIX" build scheme/chains/r4-1.98.1.scm --bwrap "$BWRAP" --store "$WORK/store"'
       - name: Record outputs and seeds
         run: |
           mkdir -p "$WORK/record"
@@ -225,5 +257,5 @@ jobs:
           PY
       - uses: actions/upload-artifact@v7
         with:
-          name: record-r4
+          name: record-r4${{ inputs.source_tools && '-source-tools' || '' }}
           path: /mnt/ruix/record

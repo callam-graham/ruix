@@ -339,6 +339,14 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 7 — 2026-12-05 (R5 started):** `scheme/chains/r5.scm` builds
+  static `ruix` and `ruix-init` (pinned commit, crates pinned from
+  Cargo.lock) with the source-built cargo 1.98.1, and static Bubblewrap
+  0.13.1 with libcap 2.78. On the development host the source-built ruix
+  evaluates every module to byte-identical IR, and with the source-built
+  bwrap rebuilds stage0 bit-identically. The R4 reproducibility runs
+  (`reproduce-r4.yml`, two from-hex0 builds) and the whole-chain fixed point
+  with the source-built tools are pending.
 - **Phase 7 — 2026-12-05 (R4: Rust from source):** rustc 1.98.1 and cargo
   build from the hex0 seed with no binary Rust: mrustc 0.12.0 (built by
   GCC 13.4.0, with upstream fix aea331a4) compiles rustc 1.90.0, mrustc's
