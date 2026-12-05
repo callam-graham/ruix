@@ -19,7 +19,7 @@ is measured.
 | R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Built; Phase 5 QEMU gate passed with the R2-built kernel and profile; reproducibility gate passed (106 outputs bit-identical on the development host; after the getcwd pin, 107 outputs bit-identical across two independent GitHub runs; record below) |
 | R3 | Perl, Python and CMake from source on the R2 toolchain; policy for pregenerated files | Done (record below) |
 | R4 | Rust: mrustc 0.12.0 → rustc 1.90.0 → … → 1.98.1 | Built (2026-12-05, chain run 47478726109): mrustc 0.12.0 (with upstream fix aea331a4) → rustc 1.90.0 → run_rustc's rustc 1.90.0 → x.py 1.91.1, 1.92.0, 1.93.1, 1.94.1, 1.95.0 (LLVM 20), 1.96.1, 1.97.1, 1.98.1 (LLVM 22.1.8); rustc and cargo 1.98.1 substituted from GitHub run on the development host. Reproducibility: two from-hex0 runs of `reproduce-r4.yml` in progress; before record `docs/phase7-records/r4/before-cargo-hello.json` |
-| R5 | ruix, `ruix-init` and Bubblewrap from source (`scheme/chains/r5.scm`) | Built on the development host (2026-12-05): static `ruix`/`ruix-init` from commit 9efb2b4 by cargo 1.98.1, static Bubblewrap 0.13.1 with libcap 2.78. The source-built ruix evaluates all 34 modules to byte-identical IR and, with the source-built bwrap, builds stage0 bit-identically; GitHub's `r5` job built both outputs bit-identically; the Phase 5 QEMU gate passed with the source-built `ruix-init` as PID 1 (record `docs/phase7-records/r5/qemu-gate.txt`). The whole-chain fixed point (`reproduce-r4.yml` with `source_tools`) is pending |
+| R5 | ruix, `ruix-init` and Bubblewrap from source (`scheme/chains/r5.scm`) | Built on the development host (2026-12-05): static `ruix`/`ruix-init` from commit 9efb2b4 by cargo 1.98.1, static Bubblewrap 0.13.1 with libcap 2.78. The source-built ruix evaluates all 34 modules to byte-identical IR and, with the source-built bwrap, builds stage0 bit-identically; GitHub's `r5` job built both outputs bit-identically; the Phase 5 QEMU gate passed with the source-built `ruix-init` as PID 1, also with `full-core-profile` (core-profile plus uutils 0.12.0 built by cargo 1.98.1; record `docs/phase7-records/r5/qemu-gate.txt`). The whole-chain fixed point (`reproduce-r4.yml` with `source_tools`) is pending |
 | R1, R6 | Remaining ladder steps | Not started |
 
 This host no longer has the Buildroot-era Phase 6 store, so the R2 chain is
@@ -415,7 +415,7 @@ CMake's bundled third-party sources as shipped.
 - `scheme/lib/ruix-self.scm` pins a ruix commit's GitHub archive; like
   Guix's own package, the pin trails the recipes (update the commit, its
   hash and `scheme/lib/ruix-crates.scm` together:
-  `git show <commit>:Cargo.lock | bootstrap/gen-ruix-crates.py`). Each
+  `git show <commit>:Cargo.lock | bootstrap/gen-crate-sources.py ruix-crates "…"`). Each
   crate is its own pinned crates.io source (Cargo.lock's checksum is the
   `.crate` archive's SHA-256); the build unpacks them into a cargo
   directory source and builds offline with `--locked`.
@@ -426,6 +426,13 @@ CMake's bundled third-party sources as shipped.
 - A ruix built for `x86_64-unknown-linux-musl` names its build platform
   `x86_64-unknown-linux-gnu`, the frozen IR's name for x86_64 Linux:
   sandboxed builds never use the orchestrator's C library.
+- uutils coreutils 0.12.0 (`scheme/lib/uutils.scm`, feature `echo` as in
+  Phase 3–6) uses the same scheme: its crate pinned by crates.io's
+  checksum, its 488 dependencies from its own Cargo.lock
+  (`scheme/lib/uutils-crates.scm`). `full-core-profile` is core-profile
+  plus `bin/coreutils` and `bin/echo`; core-profile itself stays in R2.12
+  (its IR is unchanged by factoring it into `system-profile`). The shared
+  cargo setup is `scheme/lib/bash/cargo-musl.sh`.
 - Bubblewrap is compiled without meson: its meson.build generates only a
   `config.h` holding `PACKAGE_STRING` (SELinux off). libcap is built as
   `libcap.a` only, without gperf.

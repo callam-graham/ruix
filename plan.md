@@ -346,7 +346,8 @@ promise or expand an earlier phase.
   evaluates every module to byte-identical IR, and with the source-built
   bwrap rebuilds stage0 bit-identically; GitHub's build of both matches the local
   one bit for bit, and the Phase 5 QEMU gate passes with the source-built
-  `ruix-init` as PID 1. Substitutes now include build-time outputs. The R4
+  `ruix-init` as PID 1, also with `full-core-profile` (core-profile plus
+  source-built uutils). Substitutes now include build-time outputs. The R4
   reproducibility runs
   (`reproduce-r4.yml`, two from-hex0 builds) and the whole-chain fixed point
   with the source-built tools are pending.

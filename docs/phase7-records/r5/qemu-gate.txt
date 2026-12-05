@@ -15,3 +15,17 @@ QEMU second serial assertions passed
 QEMU first SSH and active configuration assertions passed
 QEMU first serial assertions passed
 first-generation revision and persisted mutable-data fixture assertions passed via debugfs
+
+# Second run, same day: RUIX_PROFILE=/ruix/store/2mpnyxmrz2mupo4wcazfw5j32ije4l6xqxkaotwp5kkikafvqh3a-full-core-profile-out
+# (core-profile plus uutils 0.12.0 bin/coreutils and bin/echo, built by cargo 1.98.1 from source),
+# RUIX_QEMU_INIT=/ruix/store/7z3a74cb32i2h7wn3rj7sauttxt3qjyehu2fb7illbauvowurdca-ruix-out/bin/ruix-init
+# (the same binary, content hash 3ee88fa1..., after factoring the cargo setup into cargo-musl.sh)
+
+QEMU acceleration: TCG (no /dev/kvm)
+QEMU second SSH and active configuration assertions passed
+mutable-data fixture creation assertion passed
+next boot generation: 799a56bd3012bbc4bbfc7086d64fbfbc935b5a23d5eae4b7626b7406e2bb305b
+QEMU second serial assertions passed
+QEMU first SSH and active configuration assertions passed
+QEMU first serial assertions passed
+first-generation revision and persisted mutable-data fixture assertions passed via debugfs

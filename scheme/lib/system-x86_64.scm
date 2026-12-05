@@ -44,8 +44,10 @@
 ;; BusyBox, musl-loader and OpenSSH entries of the Phase 3-5 full core
 ;; profile, as symlinks into the packages, assembled by staging operations
 ;; and copied out by coreutils (no ruix-profile helper). The uutils entries
-;; (bin/coreutils, bin/echo) wait for a source-built Rust (R4); OpenSSH
-;; links libcrypto statically, so there is no lib/libcrypto.so.3.
+;; (bin/coreutils, bin/echo) need the source-built Rust: they are in
+;; full-core-profile (uutils.scm, R5); OpenSSH links libcrypto statically,
+;; so there is no lib/libcrypto.so.3. `extra` lists further (label package)
+;; inputs for the links.
 (define core-profile-links
   (list (list "bin/busybox" "busybox" "bin/busybox")
         (list "bin/sh" "busybox" "bin/busybox")
@@ -55,29 +57,31 @@
         (list "bin/ssh-keygen" "ssh" "bin/ssh-keygen")
         (list "sbin/sshd" "ssh" "sbin/sshd")
         (list "libexec/sshd-session" "ssh" "libexec/sshd-session")))
-(define core-profile
-  (package "core-profile" ruix-system
+(define (system-profile name links extra)
+  (package name ruix-system
     (phase-derivation-with-mounts
      "coreutils" "bin/cp"
-     (list (package-input "coreutils" "coreutils-9.4" "out")
-           (package-input "busybox" "busybox-1.37.0" "out")
-           (package-input "musl" system-musl "out")
-           (package-input "ssh" "openssh-9.9p2" "out"))
+     (append (list (package-input "coreutils" "coreutils-9.4" "out")
+                   (package-input "busybox" "busybox-1.37.0" "out")
+                   (package-input "musl" system-musl "out")
+                   (package-input "ssh" "openssh-9.9p2" "out"))
+             (map (lambda (input) (package-input (car input) (cadr input) "out")) extra))
      (list (ordinary-output "out"))
      (list
       (build-phase
        "assemble" (list "@input:coreutils/bin/cp" "-P" "-R" "profile/." "@output:out") (list)
-       (list "coreutils" "busybox" "musl" "ssh") (list "out")
+       (append (list "coreutils" "busybox" "musl" "ssh") (map car extra)) (list "out")
        (list) (configure-options) (working-directory "@build") (list) (list)
        (append (map mkdir (list "profile" "profile/bin" "profile/sbin" "profile/lib" "profile/libexec"))
                (map (lambda (link)
                       (symlink (string-append "@input:" (cadr link) "/" (caddr link))
                                (string-append "profile/" (car link))))
-                    core-profile-links))))
+                    links))))
      ;; The linked programs are dynamic: the input audit resolves their
      ;; loader here.
      (list (runtime-mount "/lib/ld-musl-x86_64.so.1" "musl" "lib/libc.so")
            (runtime-mount "/lib/libc.so" "musl" "lib/libc.so")))))
+(define core-profile (system-profile "core-profile" core-profile-links (list)))
 
 ;; The demo-only setgroups shim the Phase 5 QEMU gate preloads into sshd
 ;; (bootstrap/setgroups-shim.c; see bootstrap/test-qemu-boot.sh), compiled

@@ -73,7 +73,7 @@ builds from hex0 to rustc 1.98.1 in a fresh store (compare two runs'
 `record-r4`; input `source_tools` builds with the source-built ruix and
 Bubblewrap of `scheme/chains/r5.scm`, the R5 fixed point). R5's
 `scheme/lib/ruix-self.scm` pins a ruix commit; regenerate
-`scheme/lib/ruix-crates.scm` with `bootstrap/gen-ruix-crates.py` when
+`scheme/lib/ruix-crates.scm` with `bootstrap/gen-crate-sources.py` when
 moving it. On main, `chain.yml`
 publishes every store output no `substitutes-*` release has yet (each
 stage's roots and runtime closures, and the build-time tools, so recipes

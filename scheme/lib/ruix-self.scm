@@ -9,17 +9,19 @@
 (import "rust-bootstrap.scm")
 (import "ruix-crates.scm")
 
-(include-text ruix-self-sh "bash/ruix-self.sh")
+(include-text cargo-musl-sh "bash/cargo-musl.sh")
+(include-text ruix-self-only-sh "bash/ruix-self.sh")
+(define ruix-self-sh (string-append cargo-musl-sh ruix-self-only-sh))
 (include-text libcap-2.78-sh "bash/libcap-2.78.sh")
 (include-text bubblewrap-0.13.1-sh "bash/bubblewrap-0.13.1.sh")
 
 (define ruix-self-commit "9efb2b4b05a8adc01ec1f84f04d63e91c88e5bd5")
 (define ruix-self-archive (string-append "ruix-" ruix-self-commit ".tar.gz"))
-(define (ruix-crate-file crate) (string-append (car crate) "-" (cadr crate) ".crate"))
-(define (ruix-crate-source crate)
-  (source (ruix-crate-file crate) (caddr crate)
+(define (crate-file crate) (string-append (car crate) "-" (cadr crate) ".crate"))
+(define (crate-source crate)
+  (source (crate-file crate) (caddr crate)
           (list (string-append "https://static.crates.io/crates/" (car crate) "/"
-                               (ruix-crate-file crate)))
+                               (crate-file crate)))
           "source"))
 
 (define ruix-self
@@ -27,9 +29,9 @@
    (source ruix-self-archive "9a523208e335a6e32dafe2512c0f41387499f278ce2f51abe87404566282b1bf"
            (list (string-append "https://github.com/callam-graham/ruix/archive/" ruix-self-commit ".tar.gz"))
            "source")
-   (apply declarations (map ruix-crate-source ruix-crates))
+   (apply declarations (map crate-source ruix-crates))
    (system-step "ruix" ruix-self-sh
-                (cons ruix-self-archive (map ruix-crate-file ruix-crates)) "" "" (list)
+                (cons ruix-self-archive (map crate-file ruix-crates)) "" "" (list)
                 (list system-musl "rustc-1.98.1" "gcc-13.4.0-shared")
                 (list (environment "COMMIT" ruix-self-commit)
                       (environment "RUST" "@input:rustc-1.98.1")
