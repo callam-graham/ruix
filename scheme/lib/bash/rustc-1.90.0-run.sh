@@ -106,7 +106,11 @@ src_install() {
     # (run_rustc's lib/, the stage-2 libstd), then the compiler's own
     # (librustc_driver), without replacing those.
     cp "${out}"/lib/*.so "${PREFIX}/lib/"
-    cp -n "${out}"/lib/rustlib/x86_64-unknown-linux-musl/lib/*.so "${PREFIX}/lib/"
+    # (cp -n fails when it skips a file in coreutils 9.4; libstd.so is in
+    # both, and rustc needs the one it was linked against, the first.)
+    for lib in "${out}"/lib/rustlib/x86_64-unknown-linux-musl/lib/*.so; do
+        test -e "${PREFIX}/lib/${lib##*/}" || cp "${lib}" "${PREFIX}/lib/"
+    done
     ls "${PREFIX}/lib"
     mkdir -p "${PREFIX}/lib/rustlib/x86_64-unknown-linux-musl"
     cp -R "${out}/lib/rustlib/x86_64-unknown-linux-musl/lib" \
