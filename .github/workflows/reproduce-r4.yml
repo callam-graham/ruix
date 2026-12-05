@@ -1,0 +1,229 @@
+# The R4 reproducibility check: the whole chain from the hex0 seed to rustc
+# 1.98.1 in a fresh store, one job per stage (each under the 6-hour limit),
+# passing the store between jobs as this run's own `repro-store` artifact
+# (never an earlier run's). The last job records every output's hash, the
+# seed closure of r4-1.98.1.scm (which must be fetched source only) and the
+# seed inventory as the `record-r4` artifact. Two dispatches, which may run
+# at the same time on different runners, are two independent builds: their
+# outputs.txt must be identical (docs/phase7-records/r4/). On demand only.
+name: reproduce-r4
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUIX: target/release/ruix
+  WORK: /mnt/ruix
+  TMPDIR: /mnt/ruix/tmp
+
+jobs:
+  r2-system:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - &setup
+        name: Sandbox and work directory
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap zstd
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --unshare-user --uid 0 --ro-bind / / true
+          sudo mkdir -p "$WORK/tmp"
+          sudo chown -R "$(id -u):$(id -g)" "$WORK"
+          nproc; free -g; df -h / /mnt
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - &ruix
+        run: cargo build --release -p ruix-cli --bin ruix
+      - name: Build R2.12 from the hex0 seed
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r2-system.scm --store "$WORK/store"'
+      - &save
+        name: Pack the store
+        run: |
+          tar -C "$WORK" -cf - store | zstd -T0 -3 -o "$WORK/store.tar.zst"
+          ls -l "$WORK/store.tar.zst"; df -h /mnt
+      - &upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: repro-store
+          path: /mnt/ruix/store.tar.zst
+          compression-level: 0
+          overwrite: true
+          retention-days: 3
+
+  r3:
+    needs: r2-system
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - &fetch
+        uses: actions/download-artifact@v8
+        with:
+          name: repro-store
+          path: /mnt/ruix
+      - &unpack
+        name: Unpack the store
+        run: zstd -dc "$WORK/store.tar.zst" | tar -C "$WORK" -xf - && rm "$WORK/store.tar.zst"
+      - name: Build R3 (Perl, Python, CMake)
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r3.scm --store "$WORK/store"'
+      - *save
+      - *upload
+
+  r4-llvm:
+    needs: r3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 mrustc and LLVM 20
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-llvm.scm --store "$WORK/store"'
+      - *save
+      - *upload
+
+  r4-rustc:
+    needs: r4-llvm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 rustc 1.90.0 by mrustc
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4.scm --store "$WORK/store"'
+      - *save
+      - *upload
+
+  r4-run:
+    needs: r4-rustc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 run_rustc
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-run.scm --store "$WORK/store"'
+      - *save
+      - *upload
+
+  r4-1-91:
+    needs: r4-run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 rustc 1.91.1
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-1.91.1.scm --store "$WORK/store"'
+      - *save
+      - *upload
+
+  r4-1-95:
+    needs: r4-1-91
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 rustc 1.92.0 to 1.95.0
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-1.95.0.scm --store "$WORK/store"'
+      - *save
+      - *upload
+
+  r4-llvm22:
+    needs: r4-1-95
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 LLVM 22
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-llvm22.scm --store "$WORK/store"'
+      - *save
+      - *upload
+
+  r4-1-98:
+    needs: r4-llvm22
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 rustc 1.96.1 to 1.98.1
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-1.98.1.scm --store "$WORK/store"'
+      - name: Record outputs and seeds
+        run: |
+          mkdir -p "$WORK/record"
+          python3 -I -c 'import sqlite3, sys
+          for path, digest in sqlite3.connect(sys.argv[1]).execute("SELECT path, hash FROM outputs ORDER BY path"):
+              print(f"{path}|{digest}")' "$WORK/store/metadata.sqlite" > "$WORK/record/outputs.txt"
+          "$RUIX" seeds --json scheme/chains/r4-1.98.1.scm --store "$WORK/store" > "$WORK/record/seeds.json"
+          "$RUIX" seeds --inventory --json --store "$WORK/store" > "$WORK/record/inventory.json"
+          wc -l "$WORK/record/outputs.txt"
+          python3 -I - "$WORK/record/seeds.json" <<'PY'
+          import json, sys
+          doc = json.load(open(sys.argv[1]))
+          bad = [s["name"] for s in doc["seeds"]
+                 if s["provenance"] != "fetched" or s["host_provided"]
+                 or not any(o["kind"] == "fetched" and o["content"] == "source" for o in s["origins"])]
+          if bad or doc["external_inputs"]:
+              sys.exit(f"FAIL: closure is not purely fetched source: {bad} {doc['external_inputs']}")
+          print(f"ok: seed closure is {len(doc['seeds'])} fetched source archive(s), no external inputs")
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: record-r4
+          path: /mnt/ruix/record
