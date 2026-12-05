@@ -18,7 +18,7 @@ is measured.
 | R2.10–R2.11 | GCC 10.5 as an i686 → x86_64-musl cross compiler with binutils 2.43.1 and musl 1.2.5, then native x86_64 binutils 2.43.1 and GCC 13.4.0, the toolchain that replaces the Buildroot SDK | Done (record below) |
 | R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Built; Phase 5 QEMU gate passed with the R2-built kernel and profile; reproducibility gate passed (106 outputs bit-identical on the development host; after the getcwd pin, 107 outputs bit-identical across two independent GitHub runs; record below) |
 | R3 | Perl, Python and CMake from source on the R2 toolchain; policy for pregenerated files | Done (record below) |
-| R4 | Rust: mrustc 0.12.0 → rustc 1.90.0 → … → 1.98.1 | In progress: mrustc 0.12.0 (with upstream fix aea331a4), LLVM 20, and rustc 1.90.0 with cargo by mrustc built on GitHub (chain run 47219588363); next, a standard library built by that rustc |
+| R4 | Rust: mrustc 0.12.0 → rustc 1.90.0 → … → 1.98.1 | In progress: mrustc 0.12.0 (with upstream fix aea331a4), LLVM 20, rustc 1.90.0 with cargo by mrustc, and run_rustc's optimised, dynamically linked rustc 1.90.0 with its standard library built on GitHub (chain run 47454572407); next, the x.py ladder 1.91.1 → 1.98.1 |
 | R1, R5, R6 | Remaining ladder steps | Not started |
 
 This host no longer has the Buildroot-era Phase 6 store, so the R2 chain is
@@ -457,6 +457,13 @@ CMake's bundled third-party sources as shipped.
   then x.py builds 1.91.1, 1.92.0, 1.93.1, 1.94.1, 1.95.0, 1.96.1, 1.97.1
   and 1.98.1, each by the previous one (`crt-static=false`, `musl-root`,
   the shared LLVM where the version accepts it).
+- The x.py ladder (`rust-xpy` in `scheme/lib/rust-bootstrap.scm`, script
+  `scheme/lib/bash/rustc-xpy.sh`; one entry per version,
+  `scheme/chains/r4-<version>.scm`, and CI job): the eight source archives
+  match rust-lang's published SHA-256 and verify against the Rust release
+  signing key (checked 2026-12-05). Minimum external LLVM: 19 for 1.91.1,
+  20 for 1.92.0–1.95.0, 21 for 1.96.1–1.98.1, so LLVM 20 serves up to
+  1.95.0 and an LLVM 22 built once from 1.98.1's source serves the rest.
 - ruix's Rust links dynamically: `x86_64-unknown-linux-musl`'s
   `crt_static_default` is flipped to false in the rustc source (as StageX
   does for its final build), so rustc links against musl's `libc.so` and

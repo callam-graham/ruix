@@ -209,3 +209,24 @@ jobs:
       - *publish
       - *save
       - *upload
+
+  r4-1-91:
+    env:
+      STAGE: r4-1.91.1
+    needs: r4-run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R4 rustc 1.91.1 (x.py)
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r4-1.91.1.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - *publish
+      - *save
+      - *upload

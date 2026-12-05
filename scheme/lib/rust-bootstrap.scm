@@ -23,6 +23,40 @@
 (include-text rustc-1.90.0-mrustc-sh "bash/rustc-1.90.0-mrustc.sh")
 (include-text gcc-13.4.0-shared-sh "bash/gcc-13.4.0-shared.sh")
 (include-text rustc-1.90.0-run-sh "bash/rustc-1.90.0-run.sh")
+(include-text rustc-xpy-sh "bash/rustc-xpy.sh")
+
+;; The x.py ladder from rustc 1.90.0 to the pinned 1.98.1: each source
+;; archive's SHA-256 matches rust-lang's published hash and its signature
+;; verifies against the Rust release signing key
+;; (108F 6620 5EAE B0AA A8DD  5E1C 85AB 96E6 FA1B E5FE), checked 2026-12-05.
+(define rust-ladder-sources
+  (list (list "1.91.1" "66401bb815e236cc6b2aacbbe23b61b286c1fe27a67902e7c0222cfe77b3dbab")
+        (list "1.92.0" "ebee170bfe4c4dfc59521a101de651e5534f4dae889756a5c97ca9ea40d0c307")
+        (list "1.93.1" "848c9171212c998c069e6979a205a1a44fa3235a463696d62e24701c83596ce0")
+        (list "1.94.1" "174fce10ce012317ca995810296d8af199318838180b03d68a853e0f02d4b571")
+        (list "1.95.0" "62b67230754da642a264ca0cb9fc08820c54e2ed7b3baba0289876d4cdb48c08")
+        (list "1.96.1" "77a6ff3003a4ad0cb00697b043c879e3e1a15d945b1a1f63818903bfc3fa8b98")
+        (list "1.97.1" "0ed06fdaffd4722a7702e0b4eebfafc897ab8f513e8e1b247cdd7e5c6df6ded2")
+        (list "1.98.1" "be1816e7f6c40abb90245ad6e024bed2a7e88d7dda4561e4d5470207df616b9f")))
+(define (rust-ladder-source entry)
+  (let ((file (string-append "rustc-" (car entry) "-src.tar.xz")))
+    (source file (cadr entry)
+            (list (string-append "https://static.rust-lang.org/dist/" file)) "source")))
+
+;; One x.py step: rustc `version` built by the rustc prefix `prev`, linking
+;; the LLVM `llvm`; `extra` are further inputs (`prev`'s runtime needs).
+(define (rust-xpy version prev llvm extra)
+  (system-step (string-append "rustc-" version) rustc-xpy-sh
+               (list (string-append "rustc-" version "-src.tar.xz")) "" "" (list)
+               (append (list system-musl prev llvm "gcc-13.4.0-shared" "python-3.13.9" "openssl-3.6.0")
+                       extra)
+               (list (environment "VERSION" version)
+                     (environment "PREV" (string-append "@input:" prev))
+                     (environment "LLVM" (string-append "@input:" llvm))
+                     (environment "GCC" "@input:gcc-13.4.0-shared")
+                     (environment "MUSL" (string-append "@input:" system-musl))
+                     (environment "OPENSSL" "@input:openssl-3.6.0"))
+               system-musl-mounts))
 
 ;; The system musl with PTHREAD_KEYS_MAX 256 (glibc's value) instead of
 ;; 128, as StageX does: the rustc mrustc builds runs out of thread-local
@@ -48,6 +82,7 @@ src_prepare() {
            (list "https://github.com/thepowersgang/mrustc/archive/refs/tags/v0.12.0.tar.gz") "source")
    (source "rustc-1.90.0-src.tar.xz" "6bfeaddd90ffda2f063492b092bfed925c4b8c701579baf4b1316e021470daac"
            (list "https://static.rust-lang.org/dist/rustc-1.90.0-src.tar.xz") "source")
+   (apply declarations (map rust-ladder-source rust-ladder-sources))
    (unpack "mrustc-0.12.0-source" ruix-system "mrustc-0.12.0.tar.gz" "tar.gz")
    (system-step "mrustc-0.12.0" mrustc-0.12.0-sh (list) "mrustc-0.12.0-source" "mrustc-0.12.0" (list)
                 (list system-musl "zlib-1.3.2")
@@ -98,4 +133,8 @@ src_prepare() {
                       (environment "LLVM" "@input:llvm-rust-1.90.0")
                       (environment "RUSTC_M" "@input:rustc-1.90.0-mrustc")
                       (environment "GCC" "@input:gcc-13.4.0-shared"))
-                system-musl-mounts)))
+                system-musl-mounts)
+   ;; The ladder. LLVM 20 serves 1.91.1 to 1.95.0 (their minimum is 19
+   ;; or 20); 1.90.0's cargo is the mrustc-built one, which runs on the
+   ;; 256-key musl.
+   (rust-xpy "1.91.1" "rustc-1.90.0-run" "llvm-rust-1.90.0" (list rust-musl))))
