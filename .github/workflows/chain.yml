@@ -314,3 +314,24 @@ jobs:
       - *publish
       - *save
       - *upload
+
+  r6:
+    env:
+      STAGE: r6
+    needs: r5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build R6 image tools (e2fsprogs, mtools, NASM, Syslinux)
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/r6.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - *publish
+      - *save
+      - *upload

@@ -48,7 +48,9 @@ const BOOT_MIB: u64 = 64;
 const BOOT_START: u32 = 2048;
 const ROOT_LABEL: &str = "RUIXROOT";
 
-/// Host tools `ruix image` runs. They are outside the store (Phase 7 R6).
+/// The tools `ruix image` runs: found on the host (`discover`), or taken
+/// from a tools profile in the store (`from_dir`, Phase 7 R6:
+/// `scheme/lib/image-tools.scm`).
 #[derive(Debug, Clone)]
 pub struct ImageTools {
     pub mke2fs: PathBuf,
@@ -57,6 +59,11 @@ pub struct ImageTools {
     pub mcopy: PathBuf,
     pub syslinux: PathBuf,
     pub mbr: PathBuf,
+    /// The tools profile's `bin`, the Syslinux installer's `PATH` (it runs
+    /// `mattrib` and `mcopy` itself); `None` keeps the caller's `PATH`.
+    pub bin_dir: Option<PathBuf>,
+    /// Holds `bin_dir` for `from_dir` (dropped with the tools).
+    _scratch: Option<std::sync::Arc<tempfile::TempDir>>,
 }
 
 const MBR_LOCATIONS: [&str; 4] = [
@@ -96,6 +103,8 @@ impl ImageTools {
             mcopy: tool("mcopy"),
             syslinux: tool("syslinux"),
             mbr: PathBuf::new(),
+            bin_dir: None,
+            _scratch: None,
         };
         let mbr = std::env::var_os("RUIX_SYSLINUX_MBR")
             .map(PathBuf::from)
@@ -118,6 +127,80 @@ impl ImageTools {
             mbr: mbr.unwrap_or_default(),
             ..tools
         })
+    }
+
+    /// Every tool from one directory: `bin/{mke2fs,debugfs,mformat,mcopy,
+    /// mattrib,syslinux}` and `share/syslinux/mbr.bin` (the
+    /// image-tools-profile store output), or report all missing ones.
+    ///
+    /// Paths under `/ruix/store/`, the directory itself and its links'
+    /// targets, resolve through `store` when one is given, so a profile
+    /// works from a store kept anywhere. The resolved tools are linked
+    /// into a scratch `bin/`, the Syslinux installer's `PATH`.
+    pub fn from_dir(dir: &Path, store: Option<&ruix_store::Store>) -> Result<Self, String> {
+        let resolve = |path: &Path| -> Option<PathBuf> {
+            let mut path = path.to_path_buf();
+            for _ in 0..16 {
+                if let (Some(store), Ok(rest)) = (store, path.strip_prefix("/ruix/store")) {
+                    let mut parts = rest.components();
+                    let first = parts.next()?.as_os_str().to_str()?.to_owned();
+                    path = store
+                        .backing_path(&format!("/ruix/store/{first}"))
+                        .ok()?
+                        .join(parts.as_path());
+                }
+                match fs::read_link(&path) {
+                    Ok(target) => path = path.parent()?.join(target),
+                    Err(_) => return path.is_file().then_some(path),
+                }
+            }
+            None
+        };
+        let dir = resolve(dir)
+            .or_else(|| {
+                // A directory is not a file: resolve a child, then step back.
+                resolve(&dir.join("bin")).and_then(|bin| bin.parent().map(Path::to_path_buf))
+            })
+            .unwrap_or_else(|| dir.to_path_buf());
+        let scratch = tempfile::tempdir().map_err(|e| format!("image tools: {e}"))?;
+        let bin = scratch.path().join("bin");
+        fs::create_dir(&bin).map_err(|e| format!("image tools: {e}"))?;
+        let mut missing = Vec::new();
+        let mut tool = |relative: &str| -> PathBuf {
+            let name = Path::new(relative).file_name().unwrap_or_default();
+            match resolve(&dir.join(relative)) {
+                Some(real) => {
+                    let link = bin.join(name);
+                    if let Err(e) = std::os::unix::fs::symlink(&real, &link) {
+                        missing.push(format!("{relative} ({e})"));
+                    }
+                    link
+                }
+                None => {
+                    missing.push(relative.to_owned());
+                    PathBuf::new()
+                }
+            }
+        };
+        let tools = ImageTools {
+            mke2fs: tool("bin/mke2fs"),
+            debugfs: tool("bin/debugfs"),
+            mformat: tool("bin/mformat"),
+            mcopy: tool("bin/mcopy"),
+            syslinux: tool("bin/syslinux"),
+            mbr: tool("share/syslinux/mbr.bin"),
+            bin_dir: Some(bin.clone()),
+            _scratch: Some(std::sync::Arc::new(scratch)),
+        };
+        tool("bin/mattrib");
+        if !missing.is_empty() {
+            return Err(format!(
+                "image tools directory {} lacks: {}",
+                dir.display(),
+                missing.join(", ")
+            ));
+        }
+        Ok(tools)
     }
 }
 
@@ -665,17 +748,7 @@ pub fn assemble_image(
     .map_err(|e| format!("chmod PID 1: {e}"))?;
     normalize_dir_modes(&initrd)?;
     let initrd_path = scratch.path().join("initramfs.cpio.gz");
-    let cpio = Command::new("sh")
-        .arg("-c")
-        .arg("find . -print0 | LC_ALL=C sort -z | cpio --null -o -H newc -R 0:0 --quiet | gzip -9n > \"$1\"")
-        .arg("sh")
-        .arg(&initrd_path)
-        .current_dir(&initrd)
-        .status()
-        .map_err(|e| format!("run cpio: {e}"))?;
-    if !cpio.success() {
-        return Err("cpio initramfs creation failed".into());
-    }
+    write_initramfs(&initrd, &initrd_path)?;
     fs::copy(&initrd_path, root.join("boot/initramfs.cpio.gz"))
         .map_err(|e| format!("copy initramfs into root: {e}"))?;
 
@@ -730,12 +803,12 @@ pub fn assemble_image(
             "mcopy",
         )?;
     }
-    run_tool(
-        Command::new(&tools.syslinux)
-            .arg("--install")
-            .arg(&boot_image),
-        "Syslinux installation",
-    )?;
+    let mut install = Command::new(&tools.syslinux);
+    install.arg("--install").arg(&boot_image);
+    if let Some(bin) = &tools.bin_dir {
+        install.env("PATH", bin);
+    }
+    run_tool(&mut install, "Syslinux installation")?;
     let mbr = fs::read(&tools.mbr).map_err(|e| format!("read {}: {e}", tools.mbr.display()))?;
     if mbr.len() < 440 {
         return Err(format!("{} is too small for an MBR", tools.mbr.display()));
@@ -764,6 +837,94 @@ pub fn assemble_image(
         return Err(e);
     }
     Ok(())
+}
+
+/// Write `dir` as a gzipped newc cpio archive, the initramfs: entries in
+/// byte order of their paths (directories before their contents), owned by
+/// 0:0, with modification time 0, so equal trees give equal archives.
+/// Regular files, directories and symbolic links only.
+pub fn write_initramfs(dir: &Path, out: &Path) -> Result<(), String> {
+    fn walk(dir: &Path, prefix: &str, entries: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
+        let mut names: Vec<OsString> = fs::read_dir(dir)
+            .map_err(|e| format!("read {}: {e}", dir.display()))?
+            .map(|entry| entry.map(|e| e.file_name()))
+            .collect::<Result<_, _>>()
+            .map_err(|e| format!("read {}: {e}", dir.display()))?;
+        names.sort();
+        for name in names {
+            let name = name
+                .into_string()
+                .map_err(|n| format!("non-UTF-8 initramfs name {n:?}"))?;
+            let path = dir.join(&name);
+            let archived = format!("{prefix}{name}");
+            let is_dir = fs::symlink_metadata(&path)
+                .map_err(|e| format!("stat {}: {e}", path.display()))?
+                .is_dir();
+            entries.push((archived.clone(), path.clone()));
+            if is_dir {
+                walk(&path, &format!("{archived}/"), entries)?;
+            }
+        }
+        Ok(())
+    }
+    fn header(
+        w: &mut impl Write,
+        ino: u32,
+        mode: u32,
+        nlink: u32,
+        size: u32,
+        name: &str,
+    ) -> std::io::Result<()> {
+        let namesize = name.len() as u32 + 1;
+        write!(
+            w,
+            "070701{ino:08X}{mode:08X}{:08X}{:08X}{nlink:08X}{:08X}{size:08X}{:08X}{:08X}{:08X}{:08X}{namesize:08X}{:08X}",
+            0, 0, 0, 0, 0, 0, 0, 0
+        )?;
+        w.write_all(name.as_bytes())?;
+        w.write_all(&[0])?;
+        pad(w, 110 + namesize as usize)
+    }
+    fn pad(w: &mut impl Write, len: usize) -> std::io::Result<()> {
+        w.write_all(&[0; 3][..(4 - len % 4) % 4])
+    }
+    let mut entries = Vec::new();
+    walk(dir, "", &mut entries)?;
+    let file = fs::File::create(out).map_err(|e| format!("create {}: {e}", out.display()))?;
+    let mut gz = flate2::GzBuilder::new()
+        .mtime(0)
+        .write(std::io::BufWriter::new(file), flate2::Compression::best());
+    let io = |e: std::io::Error| format!("write initramfs {}: {e}", out.display());
+    for (ino, (name, path)) in (1u32..).zip(&entries) {
+        let meta =
+            fs::symlink_metadata(path).map_err(|e| format!("stat {}: {e}", path.display()))?;
+        let perm = meta.permissions().mode() & 0o7777;
+        let kind = meta.file_type();
+        if kind.is_dir() {
+            header(&mut gz, ino, 0o040000 | perm, 2, 0, name).map_err(io)?;
+        } else if kind.is_symlink() {
+            let target =
+                fs::read_link(path).map_err(|e| format!("read link {}: {e}", path.display()))?;
+            let target = target.as_os_str().as_encoded_bytes();
+            header(&mut gz, ino, 0o120777, 1, target.len() as u32, name).map_err(io)?;
+            gz.write_all(target).map_err(io)?;
+            pad(&mut gz, target.len()).map_err(io)?;
+        } else if kind.is_file() {
+            let data = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+            let size = u32::try_from(data.len())
+                .map_err(|_| format!("{} is too large", path.display()))?;
+            header(&mut gz, ino, 0o100000 | perm, 1, size, name).map_err(io)?;
+            gz.write_all(&data).map_err(io)?;
+            pad(&mut gz, data.len()).map_err(io)?;
+        } else {
+            return Err(format!(
+                "unsupported initramfs file type: {}",
+                path.display()
+            ));
+        }
+    }
+    header(&mut gz, 0, 0, 1, 0, "TRAILER!!!").map_err(io)?;
+    gz.finish().and_then(|mut w| w.flush()).map_err(io)
 }
 
 fn run_tool(command: &mut Command, what: &str) -> Result<(), String> {
@@ -939,6 +1100,91 @@ pub fn select_in_config(contents: &str, label: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+
+    fn initramfs_tree(root: &Path) {
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::create_dir_all(root.join("dev")).unwrap();
+        write_file(&root.join("init"), b"#!/bin/busybox sh\n", 0o755).unwrap();
+        write_file(&root.join("bin/busybox"), b"odd-length", 0o755).unwrap();
+        std::os::unix::fs::symlink("busybox", root.join("bin/sh")).unwrap();
+    }
+
+    #[test]
+    fn initramfs_is_a_deterministic_sorted_newc_archive() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
+        initramfs_tree(&a);
+        initramfs_tree(&b);
+        let (out_a, out_b) = (tmp.path().join("a.cpio.gz"), tmp.path().join("b.cpio.gz"));
+        write_initramfs(&a, &out_a).unwrap();
+        write_initramfs(&b, &out_b).unwrap();
+        assert_eq!(fs::read(&out_a).unwrap(), fs::read(&out_b).unwrap());
+        let mut raw = Vec::new();
+        std::io::Read::read_to_end(
+            &mut flate2::read::GzDecoder::new(fs::File::open(&out_a).unwrap()),
+            &mut raw,
+        )
+        .unwrap();
+        assert_eq!(raw.len() % 4, 0);
+        let text = String::from_utf8_lossy(&raw);
+        let names: Vec<usize> = [
+            "bin\0",
+            "bin/busybox\0",
+            "bin/sh\0",
+            "dev\0",
+            "init\0",
+            "TRAILER!!!\0",
+        ]
+        .iter()
+        .map(|n| text.find(n).unwrap_or_else(|| panic!("{n:?} missing")))
+        .collect();
+        assert!(
+            names.windows(2).all(|w| w[0] < w[1]),
+            "entries are not sorted"
+        );
+        assert!(raw.starts_with(b"070701"));
+        // The host cpio, when there is one, reads it back.
+        if find_tool("cpio").is_some() {
+            let extract = tmp.path().join("x");
+            fs::create_dir(&extract).unwrap();
+            let status = Command::new("sh")
+                .arg("-c")
+                .arg("gzip -dc \"$1\" | cpio -id --quiet")
+                .arg("sh")
+                .arg(&out_a)
+                .current_dir(&extract)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            assert_eq!(
+                fs::read(extract.join("bin/busybox")).unwrap(),
+                b"odd-length"
+            );
+            assert_eq!(
+                fs::read_link(extract.join("bin/sh")).unwrap(),
+                Path::new("busybox")
+            );
+            let mode = fs::metadata(extract.join("init"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o755);
+        }
+    }
+
+    #[test]
+    fn tools_directory_reports_every_missing_tool() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir_all(tmp.path().join("bin")).unwrap();
+        write_file(&tmp.path().join("bin/mke2fs"), b"", 0o755).unwrap();
+        let err = ImageTools::from_dir(tmp.path(), None).unwrap_err();
+        for tool in [
+            "debugfs", "mformat", "mcopy", "syslinux", "mattrib", "mbr.bin",
+        ] {
+            assert!(err.contains(tool), "{tool} not reported: {err}");
+        }
+        assert!(!err.contains("mke2fs"), "{err}");
+    }
 
     #[test]
     fn staged_directory_modes_do_not_depend_on_the_umask() {

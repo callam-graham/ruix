@@ -15,6 +15,7 @@ ruix-evaluator = { path = "../evaluator" }
 ruix-store = { path = "../store" }
 ruix-substitute = { path = "../substitute" }
 ruix-supervisor = { path = "../supervisor" }
+flate2 = "1"
 serde_json = "1"
 tempfile = "3"
 sha2 = "0.10"

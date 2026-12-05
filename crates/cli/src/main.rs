@@ -330,7 +330,8 @@ fn usage() -> &'static str {
         "       ruix system import <manifest.json> --roots <json-file> [--store <directory>]\n",
         "       ruix image <generation>... --kernel <file> --busybox <file> --init <file> --output <disk.img>\n",
         "                  [--store <directory>] [--size-mib <n>] [--ssh-shim <seed-store-path>]\n",
-        "       ruix image select <disk.img> <generation>\n",
+        "                  [--tools <directory>]\n",
+        "       ruix image select <disk.img> <generation> [--tools <directory> [--store <directory>]]\n",
         "       ruix ctl [--socket <path>] <status|start <name>|stop <name>>"
     )
 }
@@ -414,13 +415,34 @@ fn run() -> Result<(), String> {
     match cmd.as_str() {
         "image" => {
             if rest.first().is_some_and(|arg| arg == "select") {
-                if rest.len() != 3 {
-                    return Err("usage: ruix image select <disk.img> <generation-label>".into());
+                let (pos, opts) = options(&rest[1..], &["--tools", "--store"])?;
+                if pos.len() != 2 {
+                    return Err(
+                        "usage: ruix image select <disk.img> <generation-label> [--tools <dir>]"
+                            .into(),
+                    );
                 }
-                let mcopy = image::find_tool("mcopy")
-                    .ok_or("ruix image select needs mcopy (mtools) on PATH")?;
-                image::select(Path::new(&rest[1]), &rest[2], &mcopy)?;
-                println!("next boot generation: {}", rest[2]);
+                // Kept alive for the call: its scratch bin/ holds mcopy.
+                let tools = match opts.get("--tools") {
+                    Some(dir) => {
+                        let store = opts
+                            .get("--store")
+                            .map(|path| {
+                                ruix_store::Store::open_read_only(path)
+                                    .map_err(|e| format!("open store {path}: {e}"))
+                            })
+                            .transpose()?;
+                        Some(image::ImageTools::from_dir(Path::new(dir), store.as_ref())?)
+                    }
+                    None => None,
+                };
+                let mcopy = match &tools {
+                    Some(tools) => tools.mcopy.clone(),
+                    None => image::find_tool("mcopy")
+                        .ok_or("ruix image select needs mcopy (mtools) on PATH, or --tools")?,
+                };
+                image::select(Path::new(&pos[0]), &pos[1], &mcopy)?;
+                println!("next boot generation: {}", pos[1]);
                 return Ok(());
             }
             let (pos, opts) = options(
@@ -432,6 +454,7 @@ fn run() -> Result<(), String> {
                     "--init",
                     "--ssh-shim",
                     "--output",
+                    "--tools",
                     "--size-mib",
                 ],
             )?;
@@ -456,8 +479,11 @@ fn run() -> Result<(), String> {
                 required("--init")?,
                 required("--output")?,
             );
-            let tools = image::ImageTools::discover()?;
             let store = open_store(&opts)?;
+            let tools = match opts.get("--tools") {
+                Some(dir) => image::ImageTools::from_dir(Path::new(dir), Some(&store))?,
+                None => image::ImageTools::discover()?,
+            };
             image::assemble_image(
                 &store,
                 &tools,

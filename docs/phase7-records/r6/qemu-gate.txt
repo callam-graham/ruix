@@ -1,0 +1,20 @@
+# Phase 5 QEMU gate (bootstrap/test-qemu-boot.sh) with store-built image tools (R6), 2026-12-05
+# Host: LXC, Linux 7.0.0-3-pve, QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1), TCG (no /dev/kvm)
+RUIX_IMAGE_TOOLS=/ruix/store/7ltduklv45ek7w7uexkcw7t5he3eeros3m74z75lemjjgyk2kjsq-image-tools-profile-out
+#   e2fsprogs 1.47.4 (mke2fs, debugfs), mtools 4.0.50, Syslinux 6.03 (installer, mbr.bin, ldlinux.sys/.c32),
+#   built from source by scheme/chains/r6.scm; the initramfs is written by ruix (newc, flate2), no host cpio/gzip
+RUIX_PROFILE=/ruix/store/2mpnyxmrz2mupo4wcazfw5j32ije4l6xqxkaotwp5kkikafvqh3a-full-core-profile-out
+RUIX_KERNEL=/ruix/store/bgsj36npijqcatumv4tosdkvafuw4k4s7wvmxvn3pad3wlgst3sa-linux-6.12.73-out/bzImage
+RUIX_BUSYBOX=/ruix/store/nv7gdhgj244qdj2goyjwbyqaubvhnbydtjtkxrfrae65smwsspfa-busybox-1.37.0-out/bin/busybox
+RUIX_SETGROUPS_SHIM=/ruix/store/scgrn457vxgbx7uyxmwveuvtvl457oetkxmiwihm4tby6b3yy4oa-setgroups-shim-out/setgroups-shim.so
+RUIX_QEMU_INIT=/ruix/store/7z3a74cb32i2h7wn3rj7sauttxt3qjyehu2fb7illbauvowurdca-ruix-out/bin/ruix-init (source-built, R5)
+# Remaining host dependency of image assembly: /bin/sh, which the Syslinux mtools installer's system()/popen() run
+
+QEMU acceleration: TCG (no /dev/kvm)
+QEMU second SSH and active configuration assertions passed
+mutable-data fixture creation assertion passed
+next boot generation: 8fd563a91242fdbce969bd113476023b0da6d24e7d17bd1f594bf328ca8bc320
+QEMU second serial assertions passed
+QEMU first SSH and active configuration assertions passed
+QEMU first serial assertions passed
+first-generation revision and persisted mutable-data fixture assertions passed via debugfs

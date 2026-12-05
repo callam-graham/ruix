@@ -92,7 +92,11 @@ with no generation or `ruix root` roots unless `--allow-no-roots`, and
 supports `--dry-run`. Phase 5 image choice:
 Syslinux with SeaBIOS (legacy BIOS), using an MBR, FAT boot partition, and ext4
 root. Image assembly installs Syslinux with mtools and `/usr/lib/SYSLINUX/mbr.bin`;
-it uses `mke2fs -d` and does not mount loop devices. `bootstrap/test-qemu-boot.sh`
+it uses `mke2fs -d` and does not mount loop devices. With `--tools
+<image-tools-profile>` (`scheme/chains/r6.scm`, R6), `ruix image` and
+`ruix image select` take every tool from the store instead (resolved
+through `--store`); ruix writes the initramfs itself;
+`bootstrap/test-qemu-boot.sh` takes `RUIX_IMAGE_TOOLS` and `RUIX_QEMU_INIT`. `bootstrap/test-qemu-boot.sh`
 builds and boots two generations in one image, tests host SSH, selects gen1
 with `ruix image select`, and checks mutable-data survival; run it with a fresh
 `RUIX_QEMU_IMAGE` path and sufficient temporary space. QEMU uses TCG when

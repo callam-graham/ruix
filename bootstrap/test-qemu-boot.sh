@@ -11,6 +11,11 @@ cd "$(dirname "$0")/.."
 #   RUIX_BUSYBOX         BusyBox binary for the initramfs (busybox-package output)
 #   RUIX_SETGROUPS_SHIM  demo-only setgroups shim (bootstrap/build-setgroups-shim.sh)
 #   RUIX_QEMU_IMAGE      output image path; must not exist
+# Optional:
+#   RUIX_QEMU_INIT       the ruix-init to boot (default: built here by cargo)
+#   RUIX_IMAGE_TOOLS     image-tools-profile store output (Phase 7 R6): image
+#                        assembly, generation selection and the debugfs checks
+#                        use its tools instead of the host's
 need() { [[ -n ${!1:-} ]] || { echo "set $1 (see the header of $0)" >&2; exit 2; }; }
 for var in RUIX_SOURCE_STORE RUIX_PROFILE RUIX_KERNEL RUIX_BUSYBOX RUIX_SETGROUPS_SHIM RUIX_QEMU_IMAGE; do
   need "$var"
@@ -23,7 +28,9 @@ shim=$(realpath "$RUIX_SETGROUPS_SHIM")
 image=$RUIX_QEMU_IMAGE
 [[ -d "$source_store/store/$profile_id" ]] || { echo "profile not in store: $profile_id" >&2; exit 2; }
 [[ ! -e "$image" ]] || { echo "refusing to overwrite $image" >&2; exit 2; }
-for tool in qemu-system-x86_64 debugfs mcopy mformat syslinux python3 ssh ssh-keygen; do
+host_tools=(qemu-system-x86_64 python3 ssh ssh-keygen)
+[[ -n ${RUIX_IMAGE_TOOLS:-} ]] || host_tools+=(debugfs mcopy mformat syslinux)
+for tool in "${host_tools[@]}"; do
   command -v "$tool" >/dev/null || { echo "missing host tool: $tool" >&2; exit 77; }
 done
 work=$(mktemp -d)
@@ -56,6 +63,17 @@ cp -al "$source_store/store" "$work/store/store"
 cp "$source_store/metadata.sqlite" "$work/store/metadata.sqlite"
 printf 'ruix-store-v1\n' > "$work/store/.ruix-store-v1"
 store="$work/store"
+tools_args=()
+select_args=()
+debugfs=debugfs
+if [[ -n ${RUIX_IMAGE_TOOLS:-} ]]; then
+  tools_args=(--tools "$RUIX_IMAGE_TOOLS")
+  select_args=(--tools "$RUIX_IMAGE_TOOLS" --store "$store")
+  tools_id=${RUIX_IMAGE_TOOLS#/ruix/store/}
+  debugfs="$store/store/${tools_id%%/*}/bin/debugfs"
+  debugfs="$store/store/$(readlink "$debugfs" | sed 's#^/ruix/store/##')"
+  echo "image tools: $RUIX_IMAGE_TOOLS"
+fi
 make_manifest() {
 python3 - "$work/manifest-$1.json" "$work/roots-$1.json" "$profile_id" "$work/clientkey.pub" "$1" <<'PY'
 import json,sys
@@ -78,7 +96,7 @@ gen1=$(target/debug/ruix system import "$work/manifest-first.json" --roots "$wor
 gen2=$(target/debug/ruix system import "$work/manifest-second.json" --roots "$work/roots-second.json" --store "$store" | tail -n1)
 shim_hash=$(sha256sum "$shim" | cut -d ' ' -f 1)
 shim_seed=$(target/debug/ruix import-seed "$shim" "$shim_hash" setgroups-shim --store "$store" | tail -n1)
-target/debug/ruix image "$gen2" "$gen1" --store "$store" --kernel "$kernel" --busybox "$busybox" --init "${RUIX_QEMU_INIT:-target/x86_64-unknown-linux-musl/release/ruix-init}" --ssh-shim "$shim_seed" --output "$image" --size-mib 1024
+target/debug/ruix image "$gen2" "$gen1" --store "$store" --kernel "$kernel" --busybox "$busybox" --init "${RUIX_QEMU_INIT:-target/x86_64-unknown-linux-musl/release/ruix-init}" --ssh-shim "$shim_seed" --output "$image" --size-mib 1024 "${tools_args[@]}"
 if [[ -e /dev/kvm ]]; then
   accel=(-enable-kvm -cpu host)
   timeout_s=180
@@ -128,7 +146,7 @@ boot_vm() {
     echo 'mutable-data fixture creation assertion passed'
     ssh -p 2222 -i "$work/clientkey" -o BatchMode=yes -o StrictHostKeyChecking=no \
       -o UserKnownHostsFile=/dev/null root@127.0.0.1 /bin/busybox sync
-    target/debug/ruix image select "$image" "$gen1"
+    target/debug/ruix image select "$image" "$gen1" "${select_args[@]}"
   fi
   ssh -p 2222 -i "$work/clientkey" -o BatchMode=yes -o StrictHostKeyChecking=no \
     -o UserKnownHostsFile=/dev/null root@127.0.0.1 /bin/busybox sync
@@ -149,7 +167,7 @@ root_ext4="$work/root-part.ext4"
 dd if="$image" of="$root_ext4" bs=512 skip=133120 status=none
 # The VM is stopped without unmounting, so the bitmaps may be stale:
 # read in catastrophic (read-only, bitmap-ignoring) mode.
-debugfs_cat() { debugfs -c -R "cat $1" "$root_ext4" 2>/dev/null; }
+debugfs_cat() { "$debugfs" -c -R "cat $1" "$root_ext4" 2>/dev/null; }
 [[ $(debugfs_cat /etc/ruix/revision) == first ]]
 [[ $(debugfs_cat /var/data/fixture) == 'ruix phase5 mutable fixture v1' ]]
 echo 'first-generation revision and persisted mutable-data fixture assertions passed via debugfs'

@@ -339,6 +339,13 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 7 — 2026-12-05 (R6):** `scheme/chains/r6.scm` builds e2fsprogs,
+  mtools, NASM and Syslinux 6.03 (BIOS, with Buildroot's patches) on the R2
+  toolchain into `image-tools-profile`; `ruix image --tools` uses it and
+  writes the initramfs itself. The Phase 5 QEMU gate passed with those
+  tools, the source-built `ruix-init` and `full-core-profile`
+  (`docs/phase7-records/r6/`). The host still provides `/bin/sh` for the
+  Syslinux installer, plus QEMU and SSH for the test itself.
 - **Phase 7 — 2026-12-05 (R5 started):** `scheme/chains/r5.scm` builds
   static `ruix` and `ruix-init` (pinned commit, crates pinned from
   Cargo.lock) with the source-built cargo 1.98.1, and static Bubblewrap
