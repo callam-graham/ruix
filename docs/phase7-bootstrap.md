@@ -18,7 +18,7 @@ is measured.
 | R2.10–R2.11 | GCC 10.5 as an i686 → x86_64-musl cross compiler with binutils 2.43.1 and musl 1.2.5, then native x86_64 binutils 2.43.1 and GCC 13.4.0, the toolchain that replaces the Buildroot SDK | Done (record below) |
 | R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Built; Phase 5 QEMU gate passed with the R2-built kernel and profile; reproducibility gate passed (106 outputs bit-identical on the development host; after the getcwd pin, 107 outputs bit-identical across two independent GitHub runs; record below) |
 | R3 | Perl, Python and CMake from source on the R2 toolchain; policy for pregenerated files | Done (record below) |
-| R4 | Rust: mrustc 0.12.0 → rustc 1.90.0 → … → 1.98.1 | In progress: mrustc 0.12.0 (with upstream fix aea331a4), LLVM 20, rustc 1.90.0 with cargo by mrustc, run_rustc's optimised, dynamically linked rustc 1.90.0, and rustc 1.91.1 by x.py built on GitHub (chain run 47470033070); 1.92.0 → 1.98.1 (with LLVM 22) building |
+| R4 | Rust: mrustc 0.12.0 → rustc 1.90.0 → … → 1.98.1 | Built (2026-12-05, chain run 47478726109): mrustc 0.12.0 (with upstream fix aea331a4) → rustc 1.90.0 → run_rustc's rustc 1.90.0 → x.py 1.91.1, 1.92.0, 1.93.1, 1.94.1, 1.95.0 (LLVM 20), 1.96.1, 1.97.1, 1.98.1 (LLVM 22.1.8); rustc and cargo 1.98.1 substituted from GitHub run on the development host. Reproducibility record and seed documents pending |
 | R1, R5, R6 | Remaining ladder steps | Not started |
 
 This host no longer has the Buildroot-era Phase 6 store, so the R2 chain is

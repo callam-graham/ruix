@@ -339,6 +339,17 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 7 — 2026-12-05 (R4: Rust from source):** rustc 1.98.1 and cargo
+  build from the hex0 seed with no binary Rust: mrustc 0.12.0 (built by
+  GCC 13.4.0, with upstream fix aea331a4) compiles rustc 1.90.0, mrustc's
+  run_rustc rebuilds it optimised and dynamically linked (musl with 256
+  TLS keys, GCC with shared libgcc_s/libstdc++, the musl crt-static default
+  flipped as StageX does), and x.py builds 1.91.1 → 1.98.1 one release at a
+  time (LLVM 20 to 1.95.0, LLVM 22 from 1.96.1; the eight source archives
+  verified against the Rust release signing key). Each stage is published
+  as signed substitutes; rustc 1.98.1 substituted from GitHub runs on the
+  development host. Remaining for R4: its reproducibility record and seed
+  documents. Next: R5 (ruix, Bubblewrap and ruix-init from source).
 - **Phase 7 — 2026-12-03 (R2.12 cross-run reproducibility; builds on GitHub):**
   The repository moved to github.com/callam-graham/ruix; heavy builds run
   on GitHub's runners (`chain.yml` incremental, `reproduce.yml` from hex0).
