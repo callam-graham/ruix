@@ -26,7 +26,10 @@
 # compared: the first half of a cross-run check, whose outputs.txt a later
 # run verifies with RUIX_REFERENCE_OUTPUTS. Needs a record directory.
 #
-# Needs network access for the pinned sources, /usr/bin/bwrap, and a built
+# RUIX selects the ruix binary and RUIX_BWRAP the bwrap (default
+# /usr/bin/bwrap): R5 runs them as the source-built ruix and Bubblewrap.
+#
+# Needs network access for the pinned sources, bwrap, and a built
 # target/debug/ruix. Exits 77 when a prerequisite is unavailable.
 set -euo pipefail
 export LC_ALL=C
@@ -35,7 +38,8 @@ entry=${1:-scheme/chains/stage0.scm}
 record=${2:-}
 ruix=${RUIX:-target/debug/ruix}
 [[ -x "$ruix" ]] || { echo "build $ruix first (cargo build -p ruix-cli)" >&2; exit 77; }
-[[ -x /usr/bin/bwrap ]] || { echo "/usr/bin/bwrap is required" >&2; exit 77; }
+bwrap=${RUIX_BWRAP:-/usr/bin/bwrap}
+[[ -x "$bwrap" ]] || { echo "$bwrap is required" >&2; exit 77; }
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 77; }
 tmp=$(mktemp -d)
 trap 'chmod -R u+w "$tmp" 2>/dev/null || true; rm -rf "$tmp"' EXIT
@@ -53,7 +57,7 @@ if [[ -n "${RUIX_KEEP_STORE:-}" ]]; then
 fi
 if [[ -n "${RUIX_REFERENCE_STORE:-}" ]]; then
   echo "== build a: $entry (reference: $RUIX_REFERENCE_STORE)"
-  "$ruix" build "$entry" --store "$store"
+  "$ruix" build "$entry" --bwrap "$bwrap" --store "$store"
   missing=$(join -t'|' -v1 <(outputs "$store") <(outputs "$RUIX_REFERENCE_STORE") | cut -d'|' -f1)
   if [[ -n "$missing" ]] || ! join -t'|' <(outputs "$store") <(outputs "$RUIX_REFERENCE_STORE") \
       | awk -F'|' '$2 != $3 { print "differs: " $1; bad = 1 } END { exit bad }'; then
@@ -64,11 +68,11 @@ if [[ -n "${RUIX_REFERENCE_STORE:-}" ]]; then
 elif [[ -n "${RUIX_RECORD_ONLY:-}" ]]; then
   [[ -n "$record" ]] || { echo "RUIX_RECORD_ONLY needs a record directory" >&2; exit 2; }
   echo "== build a: $entry (record only, not compared)"
-  "$ruix" build "$entry" --store "$store"
+  "$ruix" build "$entry" --bwrap "$bwrap" --store "$store"
   echo "ok: $(outputs "$store" | wc -l) output(s) recorded for a later comparison"
 elif [[ -n "${RUIX_REFERENCE_OUTPUTS:-}" ]]; then
   echo "== build a: $entry (reference: $RUIX_REFERENCE_OUTPUTS)"
-  "$ruix" build "$entry" --store "$store"
+  "$ruix" build "$entry" --bwrap "$bwrap" --store "$store"
   outputs "$store" > "$tmp/built.txt"
   sort "$RUIX_REFERENCE_OUTPUTS" > "$tmp/recorded.txt"
   missing=$(join -t'|' -v2 "$tmp/built.txt" "$tmp/recorded.txt" | cut -d'|' -f1)
@@ -85,7 +89,7 @@ elif [[ -n "${RUIX_REFERENCE_OUTPUTS:-}" ]]; then
 else
   for run in a b; do
     echo "== build $run: $entry"
-    "$ruix" build "$entry" --store "$tmp/$run"
+    "$ruix" build "$entry" --bwrap "$bwrap" --store "$tmp/$run"
   done
   if ! diff <(outputs "$tmp/a") <(outputs "$tmp/b"); then
     echo "FAIL: output hashes differ between independent builds" >&2
