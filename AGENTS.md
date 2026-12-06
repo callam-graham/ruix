@@ -35,7 +35,8 @@ records seed origins (`fetch-source` URL or `import-seed` host path) in
 Phase 7 reduction gate. Build plans are frozen at [IR v5](docs/ir-v5.md):
 recipes are pure Steel libraries (`scheme/lib/`) and entry modules
 (`scheme/chains/`) with `(import "...")`, plan `sources` that `ruix build`
-fetches itself, and the orchestrator `unpack` builtin. `ruix check-recipes`
+fetches itself (retrying transient download failures after 10s, 60s and
+300s, or `RUIX_FETCH_RETRY_SECONDS`), and the orchestrator `unpack` builtin. `ruix check-recipes`
 rejects literal store paths and raw derivation IDs outside the legacy
 `scheme/packages/`. R2 follows live-bootstrap (pinned as a source archive in
 `scheme/lib/live-bootstrap.scm`) as i386 code, since live-bootstrap supports
