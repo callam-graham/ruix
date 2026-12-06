@@ -37,6 +37,10 @@ pub enum Error {
     HashMismatch { expected: String, actual: String },
     #[error("source: {0}")]
     Source(String),
+    /// A download failure worth retrying: no connection, a timeout, an
+    /// interrupted body, or an HTTP 408, 429 or 5xx response.
+    #[error("source: {0}")]
+    SourceTransient(String),
     #[error("build: {0}")]
     Build(String),
     #[error("invalid seed: {0}")]
@@ -45,6 +49,12 @@ pub enum Error {
     ReadOnly,
 }
 pub type Result<T> = std::result::Result<T, Error>;
+impl Error {
+    /// Whether retrying the same operation later may succeed.
+    pub fn is_transient(&self) -> bool {
+        matches!(self, Error::SourceTransient(_))
+    }
+}
 pub struct Store {
     root: PathBuf,
     db: Connection,

@@ -219,6 +219,8 @@ impl Store {
         Ok(())
     }
     /// Try each declared URL in order until one yields the pinned bytes.
+    /// URLs that failed transiently (see [`Error::is_transient`]) are tried
+    /// again in later rounds, after [`fetch_retry_delays`].
     fn fetch_declared_source(
         &mut self,
         name: &str,
@@ -227,15 +229,35 @@ impl Store {
         let content = crate::SeedContent::parse(&source.content).ok_or_else(|| {
             Error::Build(format!("source {name}: unknown content {}", source.content))
         })?;
+        let mut pending: Vec<&String> = source.urls.iter().collect();
         let mut failures = Vec::new();
-        for url in &source.urls {
-            match self.fetch_source_with(url, &source.sha256, name, content) {
-                Ok(path) => {
-                    eprintln!("ruix: fetched {name} from {url} as {path}");
-                    return Ok(());
+        let mut delays = fetch_retry_delays().into_iter();
+        loop {
+            let mut retry = Vec::new();
+            for url in pending {
+                match self.fetch_source_with(url, &source.sha256, name, content) {
+                    Ok(path) => {
+                        eprintln!("ruix: fetched {name} from {url} as {path}");
+                        return Ok(());
+                    }
+                    Err(e) => {
+                        if e.is_transient() {
+                            retry.push(url);
+                        }
+                        failures.push(format!("{url}: {e}"));
+                    }
                 }
-                Err(e) => failures.push(format!("{url}: {e}")),
             }
+            let Some(delay) = delays.next().filter(|_| !retry.is_empty()) else {
+                break;
+            };
+            eprintln!(
+                "ruix: source {name}: retrying {} URL(s) in {}s",
+                retry.len(),
+                delay.as_secs()
+            );
+            std::thread::sleep(delay);
+            pending = retry;
         }
         Err(Error::Build(format!(
             "source {name}: no URL yielded the pinned bytes ({})",
@@ -1018,4 +1040,15 @@ mod tests {
         fs::set_permissions(out.join("share"), fs::Permissions::from_mode(0o755)).unwrap();
         assert!(verify_read_only(&out).is_err(), "writable nested directory");
     }
+}
+
+/// Waits before each retry round of a source download: 10s, 60s and 300s,
+/// or `RUIX_FETCH_RETRY_SECONDS` (comma-separated seconds; empty for no
+/// retries). Not part of any derivation.
+fn fetch_retry_delays() -> Vec<std::time::Duration> {
+    let spec = std::env::var("RUIX_FETCH_RETRY_SECONDS").unwrap_or_else(|_| "10,60,300".into());
+    spec.split(',')
+        .filter_map(|s| s.trim().parse::<u64>().ok())
+        .map(std::time::Duration::from_secs)
+        .collect()
 }

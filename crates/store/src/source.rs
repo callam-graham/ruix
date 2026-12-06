@@ -66,16 +66,31 @@ impl Store {
             .get(parsed)
             .send()
             .and_then(|r| r.error_for_status())
-            .map_err(|e| Error::Source(format!("fetch failed: {e}")))?;
+            .map_err(|e| {
+                let message = format!("fetch failed: {e}");
+                if e.status().is_none_or(transient_status) {
+                    Error::SourceTransient(message)
+                } else {
+                    Error::Source(message)
+                }
+            })?;
         if response.content_length().is_some_and(|n| n > MAX_DOWNLOAD) {
             return Err(Error::Source("source exceeds download limit".into()));
         }
         let mut temp = tempfile::NamedTempFile::new_in(self.root.join("staging"))?;
-        let copied = io::copy(&mut response.take(MAX_DOWNLOAD + 1), &mut temp)?;
+        let copied = io::copy(&mut response.take(MAX_DOWNLOAD + 1), &mut temp)
+            .map_err(|e| Error::SourceTransient(format!("download interrupted: {e}")))?;
         if copied > MAX_DOWNLOAD {
             return Err(Error::Source("source exceeds download limit".into()));
         }
         temp.as_file().sync_all()?;
         self.import_seed_from(temp.path(), expected, name, std::slice::from_ref(&origin))
     }
+}
+
+/// HTTP statuses after which the same request may later succeed.
+fn transient_status(status: reqwest::StatusCode) -> bool {
+    status.is_server_error()
+        || status == reqwest::StatusCode::REQUEST_TIMEOUT
+        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
 }

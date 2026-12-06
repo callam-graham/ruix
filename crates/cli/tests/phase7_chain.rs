@@ -16,6 +16,7 @@ fn ruix(args: &[&str]) -> Output {
         .env_remove("all_proxy")
         .env_remove("ALL_PROXY")
         .env("NO_PROXY", "127.0.0.1")
+        .env("RUIX_FETCH_RETRY_SECONDS", "0,0")
         .output()
         .unwrap()
 }
@@ -33,10 +34,15 @@ fn p(path: &Path) -> &str {
 
 /// Serve `body` to up to `count` GETs on loopback; returns the URL.
 fn serve(body: Vec<u8>, count: usize) -> String {
+    serve_responses(vec![(200, body); count])
+}
+
+/// Serve one `(status, body)` response per connection, in order.
+fn serve_responses(responses: Vec<(u16, Vec<u8>)>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
-        for _ in 0..count {
+        for (status, body) in responses {
             let Ok((mut stream, _)) = listener.accept() else {
                 return;
             };
@@ -50,7 +56,7 @@ fn serve(body: Vec<u8>, count: usize) -> String {
                 request.extend_from_slice(&buf[..n]);
             }
             let header = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 body.len()
             );
             let _ = stream.write_all(header.as_bytes());
@@ -159,4 +165,30 @@ fn mismatched_source_bytes_are_never_registered() {
     assert!(err.contains("no URL yielded the pinned bytes"), "{err}");
     let inventory = ok(ruix(&["seeds", "--inventory", "--store", p(&store)]));
     assert!(inventory.contains("0 registered seed"), "{inventory}");
+}
+
+#[test]
+fn transient_fetch_failures_are_retried_and_permanent_ones_are_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = tarball();
+    let hash = ruix_common::sha256(&body);
+    // A 503, then the archive: the second round fetches it.
+    let url = serve_responses(vec![(503, Vec::new()), (200, body.clone())]);
+    let entry = module(dir.path(), &url, &hash);
+    let store = dir.path().join("store");
+    let out = ruix(&["build", p(&entry), "--store", p(&store)]);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{err}");
+    assert!(err.contains("retrying 2 URL(s)"), "{err}");
+
+    // A 404 is not retried: only the unreachable URL is tried again.
+    let dir = tempfile::tempdir().unwrap();
+    let url = serve_responses(vec![(404, Vec::new()), (200, body)]);
+    let entry = module(dir.path(), &url, &hash);
+    let store = dir.path().join("store");
+    let out = ruix(&["build", p(&entry), "--store", p(&store)]);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(!out.status.success());
+    assert!(err.contains("retrying 1 URL(s)"), "{err}");
+    assert!(err.contains("404"), "{err}");
 }
