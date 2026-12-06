@@ -57,4 +57,7 @@ CONFIG
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+crt-static -C relocation-model=static"
     export CARGO_BUILD_JOBS="${RUIX_BUILD_CORES:-1}"
     export CARGO_INCREMENTAL=0 SOURCE_DATE_EPOCH=0
+    # Thin-local LTO's .llvm.<hash> symbol suffixes are not reproducible
+    # (rust-lang/rust#126976); see rustc-xpy.sh.
+    export CARGO_PROFILE_RELEASE_LTO=off
 }

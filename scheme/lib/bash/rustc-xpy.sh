@@ -42,6 +42,11 @@ src_prepare() {
     mkdir -p "${CARGO_HOME}"
     export HOME CARGO_HOME
     export OPENSSL_NO_VENDOR=1 OPENSSL_STATIC=1 OPENSSL_DIR="${OPENSSL}"
+    # No LTO (rust.lto below covers std and the compiler; bootstrap passes
+    # it to cargo only from a stage-1 build compiler): thin-local LTO's
+    # promoted-symbol suffixes (.llvm.<module hash>) vary between builds
+    # (rust-lang/rust#126976), so librustc_driver's symbol table did.
+    export CARGO_PROFILE_RELEASE_LTO=off
 }
 
 src_configure() {
@@ -77,6 +82,7 @@ deny-warnings = false
 codegen-tests = false
 rpath = true
 debuginfo-level = 0
+lto = "off"
 
 [target.${triple}]
 llvm-config = "${LLVM}/bin/llvm-config"
