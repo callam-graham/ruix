@@ -113,7 +113,9 @@
            "source")
    (unpack "openssl-3.6.0-source" ruix-system "openssl-3.6.0.tar.gz" "tar.gz")
    (source "busybox-1.37.0.tar.bz2" "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4"
-           (list "https://busybox.net/downloads/busybox-1.37.0.tar.bz2") "source")
+           (list "https://busybox.net/downloads/busybox-1.37.0.tar.bz2"
+                 "https://sources.buildroot.net/busybox/busybox-1.37.0.tar.bz2")
+           "source")
    (source "zlib-1.3.2.tar.xz" "d7a0654783a4da529d1bb793b7ad9c3318020af77667bcae35f95d0e42a792f3"
            (list "https://zlib.net/zlib-1.3.2.tar.xz"
                  "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.xz"
