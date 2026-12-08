@@ -1212,7 +1212,7 @@ mod phase_tests {
     }
     #[test]
     fn bootstrap_recipe_plan_shapes_match_helper_invocations() {
-        let musl = evaluate(include_str!("../../../scheme/packages/musl.scm")).unwrap();
+        let musl = evaluate(include_str!("../../../tests/fixtures/recipes/musl.scm")).unwrap();
         // The plan lists derivations in dependency order, so the unpack
         // derivation precedes the phase derivation; select by name.
         let m = musl
@@ -1257,7 +1257,8 @@ mod phase_tests {
         );
         assert_eq!(m.phases[2].installs[0].destinations, vec!["lib", "usr/lib"]);
 
-        let busybox = evaluate(include_str!("../../../scheme/packages/busybox.scm")).unwrap();
+        let busybox =
+            evaluate(include_str!("../../../tests/fixtures/recipes/busybox.scm")).unwrap();
         let b = &busybox.derivations[0];
         assert_eq!(
             b.phases.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
@@ -1310,7 +1311,10 @@ mod phase_tests {
         assert_eq!(b.phases[1].argv.last().map(String::as_str), Some("busybox"));
         assert_eq!(b.phases[2].installs[0].destinations, vec!["bin/busybox"]);
 
-        let uutils = evaluate(include_str!("../../../scheme/packages/uutils-echo.scm")).unwrap();
+        let uutils = evaluate(include_str!(
+            "../../../tests/fixtures/recipes/uutils-echo.scm"
+        ))
+        .unwrap();
         let u = &uutils.derivations[0];
         assert_eq!(
             u.phases.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),

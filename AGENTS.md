@@ -23,8 +23,10 @@ Phase 3 pins, provenance, and remaining work. The [Phase 6 recipe plan](docs/pha
 records the current self-hosting sequence and seed boundary. Network-enabled
 fixed-output fetch derivations use IR version 3; ordinary builds remain offline.
 
-Current phase: Phase 7 (Guix-style source bootstrap), started while Phase 6
-(self-hosting toolchains) remains open; Phase 5's two-generation
+Phase 7 (Guix-style source bootstrap) is complete (2026-12-08): every
+output is built from pinned sources starting at the stage0 hex0 seed, and
+the SDK-era Phase 3–6 entry points are retired; the next phases are in
+`docs/roadmap-after-phase7.md`. Phase 5's two-generation
 QEMU reboot rollback gate passed. The [Phase 7 plan](docs/phase7-bootstrap.md)
 records the trust-reduction ladder (R1-R6) from the
 [Opus 5.5 review](docs/phase6-review-opus55.md). `ruix seeds [--json] <module.scm>`
@@ -37,8 +39,11 @@ recipes are pure Steel libraries (`scheme/lib/`) and entry modules
 (`scheme/chains/`) with `(import "...")`, plan `sources` that `ruix build`
 fetches itself (retrying transient download failures after 10s, 60s and
 300s, or `RUIX_FETCH_RETRY_SECONDS`), and the orchestrator `unpack` builtin. `ruix check-recipes`
-rejects literal store paths and raw derivation IDs outside the legacy
-`scheme/packages/`. R2 follows live-bootstrap (pinned as a source archive in
+rejects literal store paths and raw derivation IDs in every recipe. Phase 7
+R1 retired the SDK-era entry points (`scheme/packages/`,
+`bootstrap/examples/`, `bootstrap/prepare-*.sh`, `seed-manifest.toml`; last
+present at commit 74618ea); the IR v4 recipes the tests use are fixtures in
+`tests/fixtures/recipes/`. R2 follows live-bootstrap (pinned as a source archive in
 `scheme/lib/live-bootstrap.scm`) as i386 code, since live-bootstrap supports
 only x86 past Mes; builds need a host kernel with IA32 emulation.
 `ruix build scheme/chains/r2.scm` goes from the hex0 seed to a static
@@ -49,7 +54,7 @@ native x86_64-musl GCC 13.4.0 (per-step entries: `stage0`, `mes`, `tcc`,
 x86_64 build tools, the Phase 3–5 system packages (musl, BusyBox, zlib,
 OpenSSL, OpenSSH, Linux headers), a helper-free `core-profile` and the
 Linux 6.12.73 kernel (entries `tools-x86_64`, `system-x86_64`,
-`linux-x86_64`); `bootstrap/examples/` remain the SDK-era recipes. The
+`linux-x86_64`). The
 builder sets `RUIX_BUILD_CORES` (host value or available parallelism, not
 hashed) in every sandbox; heavy R4 steps use it for `make -j`. Heavy
 builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted build scripts live in

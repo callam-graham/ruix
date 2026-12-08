@@ -346,6 +346,16 @@ promise or expand an earlier phase.
   tools, the source-built `ruix-init` and `full-core-profile`
   (`docs/phase7-records/r6/`). The host still provides `/bin/sh` for the
   Syslinux installer, plus QEMU and SSH for the test itself.
+- **Phase 7 — 2026-12-08 (R1 done; Phase 7 complete):** the SDK-era
+  entry points that held the remaining host-copied seeds and `ruix-*-build`
+  helpers (`bootstrap/prepare-*.sh`, `bootstrap/examples/`,
+  `scheme/packages/`, `bootstrap/seed-manifest.toml`) are retired, since
+  R2–R6 build all their outputs from source. `ruix image --ssh-shim` takes
+  a file in a verified output, so the Phase 5 QEMU gate imports no seeds; it
+  passed with every input substituted from the chain, its store holding no
+  seeds (`docs/phase7-records/r1/`). The R2.12, R5 and R6 seed closures are
+  pinned source declarations only. Next: the roadmap in
+  `docs/roadmap-after-phase7.md` (Phase 8 substitutes onward).
 - **Phase 7 — 2026-12-08 (R4 reproducible; R5 fixed point):** three
   independent from-hex0 GitHub runs to rustc 1.98.1 gave all 127 outputs
   bit-identical once the rustc ladder and cargo builds turned off LTO
@@ -647,13 +657,15 @@ The phases below are planned work, not evidence of implemented features. Update
 this record after each gate with the demonstration commands/results and remaining
 limitations. Keep the current phase in `AGENTS.md` consistent with this record.
 
-- **Current state:** Phases 0–5 are complete; Phase 6 (self-hosting toolchains)
-  remains open, and Phase 7 (source bootstrap) is in progress at R2: the
-  chain from the hex0 seed reaches a static native x86_64-musl GCC 13.4.0
-  (via the i386 chain to GCC 4.7.4 and a GCC 10.5 cross compiler), and
-  R2.12 rebuilds the Phase 3–5 system packages, core profile and kernel on
-  it (`scheme/chains/r2-system.scm`), booting in the Phase 5 QEMU gate;
-  its reproducibility run is pending. Phase 4
+- **Current state:** Phases 0–5 and Phase 7 (source bootstrap) are
+  complete. From the stage0 hex0 seed and pinned source archives, the
+  chains build GCC 13.4.0, the Phase 3–5 system packages, kernel and
+  profiles, Perl, Python and CMake, Rust 1.98.1 via mrustc, ruix, ruix-init
+  and Bubblewrap, and the image tools; R2.12 and R4 are reproducible across
+  independent from-hex0 runs, the source-built ruix reaches a fixed point,
+  and the Phase 5 QEMU gate passes on the result. Phase 6's self-hosting
+  toolchain goals are met by those chains (its SDK-era entry points were
+  retired in R1). Next is the roadmap in `docs/roadmap-after-phase7.md`. Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,

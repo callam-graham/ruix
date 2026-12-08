@@ -472,7 +472,8 @@ pub struct ImageRequest<'a> {
     pub kernel: &'a Path,
     pub busybox: &'a Path,
     pub init: &'a Path,
-    /// Logical store path of a registered `setgroups` shim seed.
+    /// Logical store path of a registered `setgroups` shim seed, or of a
+    /// file inside a registered build output.
     pub ssh_shim: Option<&'a str>,
     pub output: &'a Path,
     pub size_mib: u64,
@@ -667,31 +668,13 @@ pub fn assemble_image(
     }
 
     if let Some(shim) = request.ssh_shim {
-        let record = store
-            .seed_records()
-            .map_err(|e| format!("look up SSH shim seed: {e}"))?
-            .into_iter()
-            .find(|r| r.path == shim)
-            .ok_or_else(|| {
-                format!(
-                    "--ssh-shim must be a registered seed store path (ruix import-seed): {shim}"
-                )
-            })?;
-        let backing = store
-            .backing_path(&record.path)
-            .map_err(|e| format!("SSH shim {shim}: {e}"))?;
-        let data =
-            fs::read(&backing).map_err(|e| format!("read SSH shim {}: {e}", backing.display()))?;
-        if ruix_common::sha256(&data) != record.sha256 {
-            return Err(format!(
-                "SSH shim {shim} does not match its registered hash"
-            ));
-        }
+        let (data, origin) = read_ssh_shim(store, shim)?;
         write_file(&root.join("ruix/local/lib/setgroups-shim.so"), &data, 0o755)?;
         let manifest = serde_json::json!({
             "setgroups-shim": {
-                "path": record.path,
-                "sha256": record.sha256,
+                "path": shim,
+                "sha256": ruix_common::sha256(&data),
+                "origin": origin,
                 "installed": "/ruix/local/lib/setgroups-shim.so",
                 "note": "demo-only trust exception: no-op setgroups() for unprivileged sshd tests",
             }
@@ -1110,6 +1093,32 @@ mod tests {
     }
 
     #[test]
+    fn ssh_shim_must_be_a_verified_seed_or_a_file_in_a_registered_output() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut store = ruix_store::Store::open(tmp.path().join("store")).unwrap();
+        let file = tmp.path().join("shim.so");
+        fs::write(&file, b"shim bytes").unwrap();
+        let seed = store
+            .import_seed(&file, &ruix_common::sha256(b"shim bytes"), "setgroups-shim")
+            .unwrap();
+        let (data, origin) = read_ssh_shim(&store, &seed).unwrap();
+        assert_eq!(
+            (data.as_slice(), origin.as_str()),
+            (&b"shim bytes"[..], "seed")
+        );
+
+        let unregistered = format!("/ruix/store/{}-shim-out/setgroups-shim.so", "a".repeat(52));
+        for bad in [
+            unregistered.as_str(),
+            "/tmp/setgroups-shim.so",
+            "/ruix/store/x/../setgroups-shim.so",
+            &format!("{seed}/setgroups-shim.so"),
+        ] {
+            assert!(read_ssh_shim(&store, bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn initramfs_is_a_deterministic_sorted_newc_archive() {
         let tmp = tempfile::tempdir().unwrap();
         let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
@@ -1432,4 +1441,57 @@ mod tests {
         assert_eq!(mbr[450], 0x0c);
         assert_eq!(mbr[466], 0x83);
     }
+}
+
+/// Read the `setgroups` shim named by `--ssh-shim`: a registered seed
+/// (checked against its hash) or a file inside a registered build output
+/// (the output checked against its recorded content hash). Returns the
+/// bytes and a description of what vouched for them.
+fn read_ssh_shim(store: &ruix_store::Store, shim: &str) -> Result<(Vec<u8>, String), String> {
+    let records = store
+        .seed_records()
+        .map_err(|e| format!("look up SSH shim seed: {e}"))?;
+    if let Some(record) = records.into_iter().find(|r| r.path == shim) {
+        let backing = store
+            .backing_path(&record.path)
+            .map_err(|e| format!("SSH shim {shim}: {e}"))?;
+        let data =
+            fs::read(&backing).map_err(|e| format!("read SSH shim {}: {e}", backing.display()))?;
+        if ruix_common::sha256(&data) != record.sha256 {
+            return Err(format!(
+                "SSH shim {shim} does not match its registered hash"
+            ));
+        }
+        return Ok((data, "seed".into()));
+    }
+    let not_registered =
+        || format!("--ssh-shim must be a registered seed or a file in a registered output: {shim}");
+    let rest = shim
+        .strip_prefix("/ruix/store/")
+        .ok_or_else(not_registered)?;
+    let (object, file) = rest.split_once('/').ok_or_else(not_registered)?;
+    if file
+        .split('/')
+        .any(|c| c.is_empty() || c == "." || c == "..")
+    {
+        return Err(not_registered());
+    }
+    let object = format!("/ruix/store/{object}");
+    // closure() verifies every object against its recorded content hash
+    // and rejects paths that are not registered outputs or seeds.
+    store
+        .closure(std::slice::from_ref(&object))
+        .map_err(|e| format!("SSH shim {shim}: {e}"))?;
+    let backing = store
+        .backing_path(&object)
+        .map_err(|e| format!("SSH shim {shim}: {e}"))?
+        .join(file);
+    let meta = fs::symlink_metadata(&backing)
+        .map_err(|e| format!("SSH shim {}: {e}", backing.display()))?;
+    if !meta.is_file() {
+        return Err(format!("SSH shim {shim} is not a regular file"));
+    }
+    let data =
+        fs::read(&backing).map_err(|e| format!("read SSH shim {}: {e}", backing.display()))?;
+    Ok((data, format!("output {object}")))
 }

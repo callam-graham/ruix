@@ -189,7 +189,7 @@ fn phase_list_recipe_evaluates_to_ir_v4() {
 
 #[test]
 fn core_phase3_recipes_validate_deterministically_and_reject_malformed_variants() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scheme/packages");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/recipes");
     let temp = tempfile::tempdir().unwrap();
     for recipe in ["musl.scm", "busybox.scm", "uutils-echo.scm"] {
         let source = fs::read_to_string(root.join(recipe)).unwrap();
@@ -220,13 +220,10 @@ fn core_phase3_recipes_validate_deterministically_and_reject_malformed_variants(
             text(&failed)
         );
     }
-    let checked = ok(run(&[
-        "check-recipes",
-        "--scheme",
-        path(root.parent().unwrap()),
-    ]));
+    let scheme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scheme");
+    let checked = ok(run(&["check-recipes", "--scheme", path(&scheme)]));
     assert!(
         String::from_utf8_lossy(&checked.stdout)
-            .contains("checked 23 library file(s) and 35 recipe module(s)")
+            .contains("checked 23 library file(s) and 27 recipe module(s)")
     );
 }

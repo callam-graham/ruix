@@ -1,5 +1,10 @@
 # Phase 6 self-hosting recipe plan
 
+> Phase 7 R1 (2026-12-08) retired the SDK-era entry points this plan describes
+> (`bootstrap/prepare-*.sh`, `bootstrap/examples/`, `scheme/packages/`,
+> `bootstrap/seed-manifest.toml`); they are in git history up to commit
+> 74618ea. The source-built chains in `scheme/chains/` (R2–R6) replace them.
+
 Phase 6 starts from the imported Buildroot 2025.02.12 SDK and the pinned Rust
 1.98.1 components recorded in [`bootstrap/seed-manifest.toml`](../bootstrap/seed-manifest.toml).
 The SDK is a locally generated artifact (SHA-256

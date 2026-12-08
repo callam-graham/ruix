@@ -1,0 +1,25 @@
+# Phase 7 R1 gate, 2026-12-08: the Phase 5 QEMU gate with every input from the source-built chain and no seed imports
+# Host: LXC, Linux 7.0.0-3-pve, QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1), TCG (no /dev/kvm)
+# Inputs substituted from the substitutes-* releases into a fresh store (ruix build scheme/chains/{r2-system,r5,r6}.scm
+# --substitute-urls <every substitutes-* release> --trusted-keys keys/substitutes.pub: built 0).
+# The setgroups shim is passed as a file in its verified setgroups-shim output (ruix image --ssh-shim), not imported.
+RUIX_IMAGE_TOOLS=/ruix/store/7ltduklv45ek7w7uexkcw7t5he3eeros3m74z75lemjjgyk2kjsq-image-tools-profile-out
+RUIX_PROFILE=/ruix/store/k5qzowupb6agdscx4s6lg423mxpfyh4jtkdjetrtsgqf56ozkc6a-full-core-profile-out
+RUIX_KERNEL=/ruix/store/pstmr3cu7tefoxdy3xspcddmsu3msftsg5h3dwnoyskdrudechhq-linux-6.12.73-out/bzImage
+RUIX_BUSYBOX=/ruix/store/jv5ky63lt4fx6ynckjdz4ja2zepwjzdygpn367dzvnxakkkykboq-busybox-1.37.0-out/bin/busybox
+RUIX_SETGROUPS_SHIM=/ruix/store/kzpipxwx6oixtyhkzl5hwu6zochiiknz5zqf3vvmoldjc2ya75oq-setgroups-shim-out/setgroups-shim.so
+RUIX_QEMU_INIT=/ruix/store/ab44k7zxclduovtkr43diwpyy3pthhkzyatqt7jhfs6jn4k4kkwq-ruix-out/bin/ruix-init
+# Seed inventory of the source store before the gate: counts: fetched=0 host-system=0 local-file=0 unrecorded=0 unregistered=0
+
+QEMU acceleration: TCG (no /dev/kvm)
+QEMU second SSH and active configuration assertions passed
+mutable-data fixture creation assertion passed
+next boot generation: d4b71326d342b07b6f60fe6dde3f49b0ddacca7a4b42ea07d4bbd3ce2c2be2c0
+QEMU second serial assertions passed
+QEMU first SSH and active configuration assertions passed
+QEMU first serial assertions passed
+first-generation revision and persisted mutable-data fixture assertions passed via debugfs
+counts: fetched=0 host-system=0 local-file=0 unrecorded=0 unregistered=0
+
+# The last line is the gate's assembled store (generations, profile closure, image inputs): no seeds of any kind.
+# Chain seed closures (docs/phase7-records/r4/gate/seeds.json and the R2.12/R6 records): fetched sources only.

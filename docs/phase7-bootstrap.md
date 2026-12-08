@@ -21,13 +21,49 @@ is measured.
 | R4 | Rust: mrustc 0.12.0 → rustc 1.90.0 → … → 1.98.1 | Built (2026-12-05, chain run 47478726109): mrustc 0.12.0 (with upstream fix aea331a4) → rustc 1.90.0 → run_rustc's rustc 1.90.0 → x.py 1.91.1, 1.92.0, 1.93.1, 1.94.1, 1.95.0 (LLVM 20), 1.96.1, 1.97.1, 1.98.1 (LLVM 22.1.8); rustc and cargo 1.98.1 substituted from GitHub run on the development host. Reproducibility gate passed (2026-12-08): with LTO off, three independent from-hex0 runs of `reproduce-r4.yml` (one with the source-built ruix and Bubblewrap) gave all 127 outputs bit-identical, seed closure 63 fetched sources and nothing else (record `docs/phase7-records/r4/gate/`); before record `docs/phase7-records/r4/before-cargo-hello.json` |
 | R5 | ruix, `ruix-init` and Bubblewrap from source (`scheme/chains/r5.scm`) | Built on the development host (2026-12-05): static `ruix`/`ruix-init` from commit 9efb2b4 by cargo 1.98.1, static Bubblewrap 0.13.1 with libcap 2.78. The source-built ruix evaluates all 34 modules to byte-identical IR and, with the source-built bwrap, builds stage0 bit-identically; GitHub's `r5` job built both outputs bit-identically; the Phase 5 QEMU gate passed with the source-built `ruix-init` as PID 1, also with `full-core-profile` (core-profile plus uutils 0.12.0 built by cargo 1.98.1; record `docs/phase7-records/r5/qemu-gate.txt`). Fixed point reached (2026-12-08): the source-built ruix and Bubblewrap rebuilt the whole chain from hex0 to rustc 1.98.1 with the same 127 store paths and bit-identical outputs as the standard tools (`reproduce-r4.yml` run 47962092124). The Phase 5 QEMU gate passed again (2026-12-08) with the rebuilt `ruix-init` (LTO off), `full-core-profile` and the R6 image tools, all substituted from the releases |
 | R6 | Image tools in the store (`scheme/chains/r6.scm`) | Done on the development host (2026-12-05): static e2fsprogs 1.47.4, mtools 4.0.50, NASM 3.01 and Syslinux 6.03 (BIOS, Buildroot's 24 patches, prebuilt binaries deleted) on the R2 toolchain, in `image-tools-profile`; `ruix image --tools` and `ruix image select --tools` use it, and ruix writes the initramfs itself. The Phase 5 QEMU gate passed with it, the source-built `ruix-init` and `full-core-profile`; seed closure 53 fetched source archives (`docs/phase7-records/r6/`). Remaining host dependency: `/bin/sh` for the Syslinux installer's `system()` |
-| R1 | Remaining ladder step | Not started |
+| R1 | Remaining host-copied seeds and `ruix-*-build` helpers | Done (2026-12-08): the SDK-era entry points that held them (`bootstrap/prepare-*.sh`, `bootstrap/examples/`, `scheme/packages/`, `seed-manifest.toml`) are retired, since R2–R6 rebuild everything they produced from source; the Phase 5 QEMU gate passes with every input substituted from the chain and no seed imports (the setgroups shim comes from its verified output), its store holding no seeds at all (record `docs/phase7-records/r1/`) |
 
-This host no longer has the Buildroot-era Phase 6 store, so the R2 chain is
-being built from the stage0 seed upward instead of replacing seeds inside the
-Phase 6 closure. The Phase 3–6 recipes in `scheme/packages/` still evaluate
-but can't be rebuilt here; R2 supersedes their Buildroot SDK seed. Phase 6
-remains open (Rust/Cargo, binutils and GCC stage 2, the support tools).
+Phase 7 is complete. This host no longer had the Buildroot-era Phase 6
+store, so the R2 chain was built from the stage0 seed upward instead of
+replacing seeds inside the Phase 6 closure; R1 then retired the Phase 3–6
+entry points (in git history up to commit 74618ea). The chains also cover
+Phase 6's remaining work (Rust and Cargo, binutils and GCC, the support
+tools) from source.
+
+## R1 record (2026-12-08)
+
+- **Work list.** The `host-system` and `local-file` seeds (host make, mawk,
+  the glibc loader and library bundles, CRT objects, perl-seed, the
+  bison/flex `.deb`s, Alpine libelf and the `ruix-*-build` helpers) existed
+  only in the SDK-era entry points: `bootstrap/prepare-*.sh` imported them
+  for `bootstrap/examples/` and `scheme/packages/`. Their outputs (musl,
+  BusyBox, zlib, OpenSSL, OpenSSH, the kernel, the profiles, binutils, GCC,
+  Rust, uutils, the image tools) are all built from source by R2–R6, so R1
+  removes the entry points rather than porting them. The three IR v4
+  recipes the evaluator tests use moved to `tests/fixtures/recipes/`;
+  `check-recipes` no longer has a legacy exemption.
+- **The gate's own seed import.** `bootstrap/test-qemu-boot.sh` registered
+  the setgroups shim with `ruix import-seed` (a `local-file` seed).
+  `ruix image --ssh-shim` now also takes a file inside a registered output,
+  verifying the output against its recorded content hash, so the gate uses
+  the chain's `setgroups-shim` output directly.
+- **After.** `docs/phase7-records/r1/after-{r2-system,r5,r6}.json` are
+  `ruix seeds --json` for the R2.12, R5 and R6 entries: no `host-system` or
+  `local-file` seeds and no external inputs; all 57, 749 and 53 seeds are
+  pinned `source` declarations of their plans (shown as `unregistered`
+  because that store was filled from substitutes and never downloaded
+  them; stores that fetch them record `fetched`, as in
+  `docs/phase7-records/r4/gate/seeds.json`).
+- **Gate.** The Phase 5 QEMU gate passed with every input from the chain
+  (`docs/phase7-records/r1/qemu-gate.txt`); its assembled store's inventory
+  is empty.
+- **Remaining trust, stated explicitly:** the stage0 hex0 and kaem seed
+  bytes inside the pinned stage0-posix source archive; upstream source
+  archives pinned by SHA-256; the first orchestrator binary (the
+  host-built ruix, cross-checked by the R5 fixed point) with the host
+  kernel and Bubblewrap; the host `/bin/sh` the Syslinux installer calls
+  during image assembly; the demo-only setgroups shim (built from
+  `bootstrap/setgroups-shim.c`); and CPU, firmware and QEMU/SeaBIOS.
 
 ## Engine work needed before the ladder
 
@@ -717,7 +753,7 @@ What each step needs from the measurement:
 - **R6:** This needs `ruix image` to take its tools from store paths. Until
   then the image tools sit outside the inventory, as noted above.
 
-The existing bootstrap stores were populated before origins were recorded, so
-their seeds currently show as `unrecorded`. Re-running the `prepare-*.sh`
-imports with the current CLI, or re-fetching the pinned URLs, fills in their
-origins. Doing so does not change any store path.
+Stores populated before origins were recorded show their seeds as
+`unrecorded`; re-fetching the pinned URLs fills in their origins without
+changing any store path. A store filled only from substitutes holds no seeds,
+so a module's closure lists its sources as `unregistered`.

@@ -100,8 +100,8 @@ equivalent declarations, whatever helper functions produced them.
 
 - `scheme/lib/`: libraries. `scheme/chains/`: whole-chain entry points, for
   example `ruix build scheme/chains/stage0.scm`.
-- `ruix check-recipes` checks every library, chain and legacy recipe. Files in
-  `lib/` and `chains/` must not contain literal `/ruix/store/` paths or raw
-  `derivation-input` IDs; packages are referenced by name. The Phase 3–6
-  recipes in `scheme/packages/` still embed Buildroot-era store paths and are
-  reported as warnings until R1/R2 replaces them.
+- `ruix check-recipes` checks every library and entry module (`lib/`,
+  `chains/` and any `packages/`). None may contain literal `/ruix/store/`
+  paths or raw `derivation-input` IDs; packages are referenced by name. The
+  Phase 3–6 recipes that embedded Buildroot-era store paths were retired in
+  Phase 7 R1.

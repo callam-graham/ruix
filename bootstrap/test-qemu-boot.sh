@@ -2,14 +2,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Phase 5 gate: two generations in one image, host SSH, rollback with
-# `ruix image select`, and mutable-data survival. Inputs come from a bootstrap
-# store built by the prepare-*.sh scripts:
+# `ruix image select`, and mutable-data survival. Inputs come from a store
+# holding the source-built chain (scheme/chains/r2-system.scm, r5.scm, r6.scm,
+# built or substituted from the substitutes-* releases):
 #   RUIX_SOURCE_STORE    store directory holding the profile, kernel and BusyBox
 #   RUIX_PROFILE         profile output (store basename or /ruix/store/... path),
-#                        e.g. the core-profile output of prepare-full-core-profile.sh
-#   RUIX_KERNEL          kernel image file (linux-kernel output)
-#   RUIX_BUSYBOX         BusyBox binary for the initramfs (busybox-package output)
-#   RUIX_SETGROUPS_SHIM  demo-only setgroups shim (bootstrap/build-setgroups-shim.sh)
+#                        e.g. core-profile or full-core-profile
+#   RUIX_KERNEL          kernel image file (linux-6.12.73 output)
+#   RUIX_BUSYBOX         BusyBox binary for the initramfs (busybox-1.37.0 output)
+#   RUIX_SETGROUPS_SHIM  demo-only setgroups shim: setgroups-shim.so in the
+#                        setgroups-shim output, as a /ruix/store/... path or
+#                        its file in RUIX_SOURCE_STORE
 #   RUIX_QEMU_IMAGE      output image path; must not exist
 # Optional:
 #   RUIX_QEMU_INIT       the ruix-init to boot (default: built here by cargo)
@@ -24,7 +27,14 @@ source_store=$(realpath "$RUIX_SOURCE_STORE")
 profile_id=${RUIX_PROFILE#/ruix/store/}
 kernel=$(realpath "$RUIX_KERNEL")
 busybox=$(realpath "$RUIX_BUSYBOX")
-shim=$(realpath "$RUIX_SETGROUPS_SHIM")
+# The shim is used from its verified store output, not imported as a seed.
+if [[ $RUIX_SETGROUPS_SHIM == /ruix/store/* ]]; then
+  shim_path=$RUIX_SETGROUPS_SHIM
+else
+  shim=$(realpath "$RUIX_SETGROUPS_SHIM")
+  [[ $shim == "$source_store/store/"* ]] || { echo "RUIX_SETGROUPS_SHIM is not in RUIX_SOURCE_STORE: $shim" >&2; exit 2; }
+  shim_path=/ruix/store/${shim#"$source_store/store/"}
+fi
 image=$RUIX_QEMU_IMAGE
 [[ -d "$source_store/store/$profile_id" ]] || { echo "profile not in store: $profile_id" >&2; exit 2; }
 [[ ! -e "$image" ]] || { echo "refusing to overwrite $image" >&2; exit 2; }
@@ -94,9 +104,7 @@ make_manifest first
 make_manifest second
 gen1=$(target/debug/ruix system import "$work/manifest-first.json" --roots "$work/roots-first.json" --store "$store" | tail -n1)
 gen2=$(target/debug/ruix system import "$work/manifest-second.json" --roots "$work/roots-second.json" --store "$store" | tail -n1)
-shim_hash=$(sha256sum "$shim" | cut -d ' ' -f 1)
-shim_seed=$(target/debug/ruix import-seed "$shim" "$shim_hash" setgroups-shim --store "$store" | tail -n1)
-target/debug/ruix image "$gen2" "$gen1" --store "$store" --kernel "$kernel" --busybox "$busybox" --init "${RUIX_QEMU_INIT:-target/x86_64-unknown-linux-musl/release/ruix-init}" --ssh-shim "$shim_seed" --output "$image" --size-mib 1024 "${tools_args[@]}"
+target/debug/ruix image "$gen2" "$gen1" --store "$store" --kernel "$kernel" --busybox "$busybox" --init "${RUIX_QEMU_INIT:-target/x86_64-unknown-linux-musl/release/ruix-init}" --ssh-shim "$shim_path" --output "$image" --size-mib 1024 "${tools_args[@]}"
 if [[ -e /dev/kvm ]]; then
   accel=(-enable-kvm -cpu host)
   timeout_s=180
@@ -171,3 +179,6 @@ debugfs_cat() { "$debugfs" -c -R "cat $1" "$root_ext4" 2>/dev/null; }
 [[ $(debugfs_cat /etc/ruix/revision) == first ]]
 [[ $(debugfs_cat /var/data/fixture) == 'ruix phase5 mutable fixture v1' ]]
 echo 'first-generation revision and persisted mutable-data fixture assertions passed via debugfs'
+# The assembled store's seed inventory (Phase 7 R1: no host-system or
+# local-file seeds).
+target/debug/ruix seeds --inventory --store "$store" | tail -n1

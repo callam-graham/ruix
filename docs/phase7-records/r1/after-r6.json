@@ -1,0 +1,700 @@
+{
+  "closure_derivations": 94,
+  "counts": {
+    "fetched": 0,
+    "host-system": 0,
+    "local-file": 0,
+    "unrecorded": 0,
+    "unregistered": 53
+  },
+  "derivations": [
+    "nasm-3.01",
+    "mtools-4.0.50",
+    "syslinux-6.03",
+    "image-tools-profile",
+    "e2fsprogs-1.47.4"
+  ],
+  "external_inputs": [],
+  "format": "ruix-seeds-v1",
+  "roots": [
+    {
+      "id": "3690aebb6af1b6a5c448f7d05e3f8eb93b91124575434a6982b4593149269405",
+      "name": "nasm-3.01",
+      "output": "out"
+    },
+    {
+      "id": "c7055a5b07c7cd28eea84494385acb762ba026dea2eca630c8591ab4df4a50c1",
+      "name": "mtools-4.0.50",
+      "output": "out"
+    },
+    {
+      "id": "d0e281dff07a71740079c22810476890b4e155985699e06b46a7bbd1eac1571c",
+      "name": "syslinux-6.03",
+      "output": "out"
+    },
+    {
+      "id": "f67aa83c305ff0a3feb3cd592e1468b09069d7738a2ddcae1cec58008c5df163",
+      "name": "image-tools-profile",
+      "output": "out"
+    },
+    {
+      "id": "f8cad059c646f7bde205f06455eb302a36e5260a73842369346aac5e93f7cd42",
+      "name": "e2fsprogs-1.47.4",
+      "output": "out"
+    }
+  ],
+  "seeds": [
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "tcc-0.9.26-1147-gee75a10c.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/25wpbmkxxjw6gzx4v5apeum6b4jk5j3jipfur6ke34ys46iz2m7a-tcc-0.9.26-1147-gee75a10c.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "6b8cbd0a5fed0636d4f0f763a603247bc1935e206e1cc5bda6a2818bab6e819f",
+      "used_by": [
+        "tcc-0.9.26-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gmp-6.2.1.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/2dydukwlq5jj3ybqwtkimy5rhowhuffwzhm7owy7qw6jvuaaeuxq-gmp-6.2.1.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "fd4829912cddd12f84181c3451cc752be224643e87fac497b69edddadc49b4f2",
+      "used_by": [
+        "gmp-6.2.1"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "patch-2.5.9.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/2yu2jldzgeoccptwd5g5tdnkn6jkew5rpn5me7kusjtpyjoggiya-patch-2.5.9.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "ecb5c6469d732bcf01d6ec1afe9e64f1668caba5bfdb103c28d7f537ba3cdb8a",
+      "used_by": [
+        "patch-2.5.9"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "musl-1.1.24.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/36inlennyg34kvwb5f74mn4ajvfa7s2cxhwsf47vni6bqxhvuxyq-musl-1.1.24.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "1370c9a812b2cf2a7d92802510cca0058cc37e66a7bedd70051f0a34015022a3",
+      "used_by": [
+        "musl-1.1.24",
+        "musl-1.1.24-as",
+        "musl-1.1.24-mes",
+        "musl-1.1.24-tcc"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "coreutils-5.0.tar.bz2",
+      "origins": [],
+      "path": "/ruix/store/3m46lxwi6dgu2urge7ktwej7lpn5htsgr6vazbhblk5psxkxf65a-coreutils-5.0.tar.bz2",
+      "provenance": "unregistered",
+      "sha256": "c25b36b8af6e0ad2a875daf4d6196bd0df28a62be7dd252e5f99a4d5d7288d95",
+      "used_by": [
+        "coreutils-5.0"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "tar-1.12.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/4m45wvajkwai23ofyug2fpwz5hnq2rbeka5ovfqbdof5kxs4kfaq-tar-1.12.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "c6c37e888b136ccefab903c51149f4b7bd659d69d4aea21245f61053a57aa60a",
+      "used_by": [
+        "tar-1.12",
+        "tar-1.12-musl"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "binutils-2.43.1.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/4ols5k5bncehjanuqrffpo6av3dhvvfwcnbvpyobl2vrrddghmsa-binutils-2.43.1.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "13f74202a3c4c51118b797a39ea4200d3f6cfbe224da6d1d95bb938480132dfd",
+      "used_by": [
+        "binutils-2.43.1-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "nyacc-1.00.2-lb1.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/57eabab2sv7ppec6jgwj5numtr6idzedo5mwrb6ntniwi7pq3lpq-nyacc-1.00.2-lb1.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "708c943f89c972910e9544ee077771acbd0a2c0fc6d33496fe158264ddb65327",
+      "used_by": [
+        "nyacc-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gzip-1.2.4.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/5ftdzrzzbe2vl3kmh5u4hod7yr5xocsdcuywmbxyx23cih3khjqq-gzip-1.2.4.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "1ca41818a23c9c59ef1d5e1d00c0d5eaa2285d931c0fb059637d7c0cc02ad967",
+      "used_by": [
+        "gzip-1.2.4"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "patch-2.8.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/67rxc7o72lrvceoe5hcedltvg3bvxvq32yampc2j24kb2lt2nkha-patch-2.8.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "f87cee69eec2b4fcbf60a396b030ad6aa3415f192aa5f7ee84cad5e11f7f5ae3",
+      "used_by": [
+        "patch-2.8-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "diffutils-2.7.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/6z2fl5dh3uxhi3t3shhw6i5gjmx73zvcntliqkt7nswyth3eecxa-diffutils-2.7.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "d5f2489c4056a31528e3ada4adacc23d498532b0af1a980f2f76158162b139d6",
+      "used_by": [
+        "diffutils-2.7"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "live-bootstrap-a49273cbb5c381b851198bc1e53c294702f4f7c9.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/7qc7fwuwlksdey7przhl5hlpoqezy5mecpzeishnthly4ek3qoia-live-bootstrap-a49273cbb5c381b851198bc1e53c294702f4f7c9.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "41fa652f54b70367d70a00e868ab20d2e5de84e94c0eeeee73537b189b93fa8c",
+      "used_by": [
+        "live-bootstrap-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "mtools-4.0.50.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/7ri3jbypk4f53lzv4yyv4oh5arr4tq655gahzaplwfigx7qxnuqa-mtools-4.0.50.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "7f078accae7551c6b3a316ccd8296357329f7bbbc09583dcd1a2bbaeb081a7a4",
+      "used_by": [
+        "mtools-4.0.50"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "sed-4.8.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/biwry63fggtgfprkehl7qvog3fef73kknjdl4yfq34bjkgo4kgrq-sed-4.8.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "f79b0cfea71b37a8eeec8490db6c5f7ae7719c35587f21edb0617f370eeff633",
+      "used_by": [
+        "sed-4.8-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "m4-1.4.7.tar.bz2",
+      "origins": [],
+      "path": "/ruix/store/bqg7ssflpznori2llyib4l4r3krnsajlal3djkqrm4q7lf4n7mma-m4-1.4.7.tar.bz2",
+      "provenance": "unregistered",
+      "sha256": "a88f3ddaa7c89cf4c34284385be41ca85e9135369c333fdfa232f3bf48223213",
+      "used_by": [
+        "m4-1.4.7"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "stage0-posix-1.9.1.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/duwyw2jgpyb4ts7tv7zmr2o7mvp5ch47oxlkmi25wrjbglni76lq-stage0-posix-1.9.1.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "f4fdda675de90ab034fd3467ef43cddff61b3d372f8e0e5c2d25d145f224226f",
+      "used_by": [
+        "stage0-posix-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "coreutils-9.4.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/gd6mx3eqhesz4yxhvrwupxhkld6ffeh55wrwwqsea5mru6m2vboq-coreutils-9.4.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "ea613a4cf44612326e917201bbbcdfbd301de21ffc3b59b6e5c07e040b275e52",
+      "used_by": [
+        "coreutils-9.4-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "e2fsprogs-1.47.4.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/ibifezmlotjrd6spyjuveerx7yscskwiz6csjckj3i5zhcr6qu5q-e2fsprogs-1.47.4.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "fd5bf388cbdbe006a3d3b318d983b2948382440acc85a87f1e7d108653e8db0b",
+      "used_by": [
+        "e2fsprogs-1.47.4"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "mpc-1.2.1.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/j2crc7mt343f4mk6fik25llpl2kjahzoufcycnurbn4ng52xmsbq-mpc-1.2.1.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "17503d2c395dfcf106b622dc142683c1199431d095367c6aacba6eec30340459",
+      "used_by": [
+        "mpc-1.2.1"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "nasm-3.01.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/jbnddqzvsiu5l236fkmaynvbawlf3e5ntwdgqrre5hl352x7ye6q-nasm-3.01.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "b7324cbe86e767b65f26f467ed8b12ad80e124e3ccb89076855c98e43a9eddd4",
+      "used_by": [
+        "nasm-3.01"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "perl-5.42.0.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/jcbznyue7ku6dvbhdbk7t5rupx62rib4xux3pr2aa2c6yi3pla7q-perl-5.42.0.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "73cf6cc1ea2b2b1c110a18c14bbbc73a362073003893ffcedc26d22ebdbdd0c3",
+      "used_by": [
+        "perl-5.42.0-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "mpc-1.3.1.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/jdxlzb7hlrkzp7wme72o4yo5a56xukhpvvg6qzktxuwx5yfmnh6a-mpc-1.3.1.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "ab642492f5cf882b74aa0cb730cd410a81edcdbec895183ce930e706c1c759b8",
+      "used_by": [
+        "mpc-1.3.1-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "grep-3.12.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/kld2ve4eqoisy4ubbyopd7mirys5pipxlbhhp4bhl7md3efn4t5a-grep-3.12.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9",
+      "used_by": [
+        "grep-3.12-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gzip-1.13.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/l6arhkar733ld6kbu4oxmrhmyg5g2vovqo2zlugbxqgtrspwefmq-gzip-1.13.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "7454eb6935db17c6655576c2e1b0fabefd38b4d0936e0f87f48cd062ce91a057",
+      "used_by": [
+        "gzip-1.13-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gcc-13.4.0.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/ldgrab7ncwltw67zsvyzms2pruen7imq7coglbitwvgsmv75t6lq-gcc-13.4.0.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "9c4ce6dbb040568fdc545588ac03c5cbc95a8dbf0c7aa490170843afb59ca8f5",
+      "used_by": [
+        "gcc-13.4.0-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "m4-1.4.19.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/lvr47hil5stvhswr577ztfr6x4vsllgwqgapbaynakjzqzdj7i3a-m4-1.4.19.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "63aede5c6d33b6d9b13511cd0be2cac046f2e70fd0a07aa9573a04a82783af96",
+      "used_by": [
+        "m4-1.4.19-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gawk-5.3.0.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/meynzoo5mtbaigzjwq3pihyw4pbvjcwgdiwqhqlvesfa3ln2afaq-gawk-5.3.0.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "ca9c16d3d11d0ff8c69d79dc0b47267e1329a69b39b799895604ed447d3ca90b",
+      "used_by": [
+        "gawk-5.3.0-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "grep-2.4.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/mfwti4t3rfakgaabu4q5rtosjh5juwngdeaoa5phy4jm5srn5utq-grep-2.4.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "a32032bab36208509466654df12f507600dfe0313feebbcd218c32a70bf72a16",
+      "used_by": [
+        "grep-2.4"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "bzip2-1.0.8.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/mp7yex64xbtk2uxpx6goyxgqi5dmhn2fci3whv3shhjk6psnybba-bzip2-1.0.8.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269",
+      "used_by": [
+        "bzip2-1.0.8",
+        "bzip2-1.0.8-musl",
+        "bzip2-1.0.8-x86_64-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "syslinux-6.03.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/n7dby7zitxkvems546fqzvxpem75lsaedjsedtfaw6vjcp76jm3a-syslinux-6.03.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "26d3986d2bea109d5dc0e4f8c4822a459276cf021125e8c9f23c3cca5d8c850e",
+      "used_by": [
+        "syslinux-6.03"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "findutils-4.2.33.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/n7ibm2wqg24wv7ctr5oy6bwpdsvafjbwrx7tcn4absy5ob53e4cq-findutils-4.2.33.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "813cd9405aceec5cfecbe96400d01e90ddad7b512d3034487176ce5258ab0f78",
+      "used_by": [
+        "findutils-4.2.33"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "binutils-2.30.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/nfh6xqa76dxjrtsn5q5b3f5wnjbk6wac7mqikdhcxvpssi27myjq-binutils-2.30.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "6e46b8aeae2f727a36f0bd9505e405768a72218f1796f0d09757d45209871ae6",
+      "used_by": [
+        "binutils-2.30",
+        "binutils-2.30-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "mpfr-4.1.1.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/ny5z2dva2yrrwr2rqbh2ffneiirqf3h6zh7wx6yyyly3y2zrd3ta-mpfr-4.1.1.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "ffd195bd567dbaffc3b98b23fd00aad0537680c9896171e44fe3ff79e28ac33d",
+      "used_by": [
+        "mpfr-4.1.1-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "diffutils-3.10.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/nykw63dtz7um6dgj7qdgfyuncga4rcqev36xboot43hx4rsctuqq-diffutils-3.10.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "90e5e93cc724e4ebe12ede80df1634063c7a855692685919bfe60b556c9bd09e",
+      "used_by": [
+        "diffutils-3.10-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gawk-3.0.4.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/orlodazsihk2rskjwausya2yghvst37vm6cmmswwtrlmnexg45yq-gawk-3.0.4.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "5cc35def1ff4375a8b9a98c2ff79e95e80987d24f0d42fdbb7b7039b3ddb3fb0",
+      "used_by": [
+        "gawk-3.0.4"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "findutils-4.10.0.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/pevflwxf5y4ibdkvhlcqa3s7l5yz6vnnk2ajylxg5ud4c235teia-findutils-4.10.0.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "1387e0b67ff247d2abde998f90dfbf70c1491391a59ddfecb8ae698789f0a4f5",
+      "used_by": [
+        "findutils-4.10.0-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "xz-5.6.4.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/pk2i2uaozeceagnond3pbppp7zckockmqsd7hfwb6twtoztsucea-xz-5.6.4.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "269e3f2e512cbd3314849982014dc199a7b2148cf5c91cedc6db629acdf5e09b",
+      "used_by": [
+        "xz-5.6.4-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "oyacc-6.6.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/pw2boxcajjmzfvvgfkamnc37cbbmcbpsyuujjk2mitjgslzrnrha-oyacc-6.6.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "eb0866e740b79bd3a23e0ca47885eb3148aab18d77a4bedba96e979d8b4ebfe1",
+      "used_by": [
+        "oyacc-6.6"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gcc-4.7.4.tar.bz2",
+      "origins": [],
+      "path": "/ruix/store/racpefpjanj3tqtzfe7rojaj7663cu6gx5efjj3rzptmh2bnimra-gcc-4.7.4.tar.bz2",
+      "provenance": "unregistered",
+      "sha256": "92e61c6dc3a0a449e62d72a38185fda550168a86702dea07125ebd3ec3996282",
+      "used_by": [
+        "gcc-4.7.4"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "bash-2.05b.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/rgktmtfwl5ph7t5zg65syhypsthlqr36sldx7nhklvscq53zfgaa-bash-2.05b.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "ba03d412998cc54bd0b0f2d6c32100967d3137098affdc2d32e6e7c11b163fe4",
+      "used_by": [
+        "bash-2.05b"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "bash-5.2.15.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/tlbcrqixgibg37jjlwk5ye7riylbqj6pzvldlztak4iondeaaebq-bash-5.2.15.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "13720965b5f4fc3a0d4b61dd37e7565c741da9a5be24edc2ae00182fc1b3588c",
+      "used_by": [
+        "bash-5.2.15-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "tcc-0.9.27.tar.bz2",
+      "origins": [],
+      "path": "/ruix/store/tuv3niz2fhcv6aytr5fqiyqwpdm2v72skqqtnvg5zng2k34x4nsq-tcc-0.9.27.tar.bz2",
+      "provenance": "unregistered",
+      "sha256": "de23af78fca90ce32dff2dd45b3432b2334740bb9bb7b05bf60fdbfc396ceb9c",
+      "used_by": [
+        "tcc-0.9.27",
+        "tcc-0.9.27-mes",
+        "tcc-0.9.27-musl",
+        "tcc-0.9.27-musl-as",
+        "tcc-0.9.27-musl-boot",
+        "tcc-0.9.27-musl-boot2"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "mes-0.28.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/uctzomo43arkponhan6i5dp6oariuhgievlo5yvhrgjdk5sfmgkq-mes-0.28.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "22d92e0b76d413dacd2eaa6db864093926f111389aa515a447555d4a2ff07842",
+      "used_by": [
+        "mes-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gcc-core-4.0.4.tar.bz2",
+      "origins": [],
+      "path": "/ruix/store/ulflxnngf7ltz32htslw2xpwjaar2m5ulbsgdbqvip3kkb7bdtda-gcc-core-4.0.4.tar.bz2",
+      "provenance": "unregistered",
+      "sha256": "e9bf58c761a4f988311aef6b41f12fd5c7e51d09477468fb73826aecc1be32e7",
+      "used_by": [
+        "gcc-4.0.4-boot"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "sed-4.0.9.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/v7t24oy6ow23yk4rlzqc3niizt7tr6vt2ddstp5b5u6ga54ykhaq-sed-4.0.9.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "c365874794187f8444e5d22998cd5888ffa47f36def4b77517a808dec27c0600",
+      "used_by": [
+        "sed-4.0.9",
+        "sed-4.0.9-musl"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "musl-1.2.5.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/vdbdcdklzfiz6tso7bozta7x2zddmpr7wx6pceelptmjw22qcv5q-musl-1.2.5.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4",
+      "used_by": [
+        "musl-1.2.5",
+        "musl-1.2.5-headers",
+        "musl-1.2.5-x86_64",
+        "musl-1.2.5-x86_64-static"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "tar-1.34.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/vgxea63nrrofpkqlwrwqgiclgrkqcqomokzd4wydg3yzhsmu6qqa-tar-1.34.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "63bebd26879c5e1eea4352f0d03c991f966aeb3ddeb3c7445c902568d5411d28",
+      "used_by": [
+        "tar-1.34-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "linux-6.12.73.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/vz7utrud67ybtnsqm3l6c7rxjb4nkgl2n3jp7rjny6wxrna6x4ja-linux-6.12.73.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "4059d394cbf8e9548df36d37e0b8a80c4409ac4e14ecc5019a72a770ef7b41ba",
+      "used_by": [
+        "linux-headers-6.12.73"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "mpfr-4.1.0.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/xk76wa2o3sqw7sz4ekzyzzfz2ioxisyw7dpak5mk7ckl5pqfv4yq-mpfr-4.1.0.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "0c98a3f1732ff6ca4ea690552079da9c597872d30e96ec28414ee23c95558a7f",
+      "used_by": [
+        "mpfr-4.1.0"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gcc-10.5.0.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/xxald24v3kxg7hwxo3qtdpzqn5y6mfu6id7dokp4o6h2dpcaaxoa-gcc-10.5.0.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "25109543fdf46f397c347b5d8b7a2c7e5694a5a51cce4b9c6e1ea8a71ca307c1",
+      "used_by": [
+        "gcc-10.5.0-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "make-4.4.1.tar.gz",
+      "origins": [],
+      "path": "/ruix/store/yw4a72owkqjr3a4ko23ggbkv5lqv2bpzfzlltwvsi2hdvygjisnq-make-4.4.1.tar.gz",
+      "provenance": "unregistered",
+      "sha256": "dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3",
+      "used_by": [
+        "make-4.4.1-source"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "make-3.82.tar.bz2",
+      "origins": [],
+      "path": "/ruix/store/yxyctdgjo3lsd6dln65zud47ulzr3uefnhz4ju6ikooec4j3qk3a-make-3.82.tar.bz2",
+      "provenance": "unregistered",
+      "sha256": "e2c1a73f179c40c71e2fe8abf8a8a0688b8499538512984da4a76958d0402966",
+      "used_by": [
+        "make-3.82"
+      ]
+    },
+    {
+      "form": "file",
+      "host_provided": false,
+      "name": "gmp-6.3.0.tar.xz",
+      "origins": [],
+      "path": "/ruix/store/z4uurtq5xn2kb2zasdryzsj3mrsgnju2bv2z357ruaeb7bk3s66q-gmp-6.3.0.tar.xz",
+      "provenance": "unregistered",
+      "sha256": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
+      "used_by": [
+        "gmp-6.3.0-source"
+      ]
+    }
+  ]
+}

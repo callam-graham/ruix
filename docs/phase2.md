@@ -22,7 +22,7 @@ package must be reachable from a root. Duplicate names, missing origins,
 missing packages or outputs, cycles, and invalid IR fields are errors.
 Definitions are validated before opening the store or executing a builder.
 
-See [example.scm](../scheme/packages/example.scm) for a two-package graph. The
+See [example.scm](../tests/fixtures/recipes/example.scm) for a two-package graph. The
 `text-file` and `copy-file` helpers are ordinary derivations which explicitly use
 the Phase 1 test fixture's `write-out` and `copy-in` commands; they are not yet
 general-purpose package build helpers. A lower-level declaration has the form:
@@ -47,8 +47,8 @@ To run the example on the documented x86-64 GNU development toolchain:
 rustc --edition=2024 -C target-feature=+crt-static -C opt-level=2 -C strip=symbols tests/fixtures/seed.rs -o /tmp/ruix-seed
 sha256sum /tmp/ruix-seed
 cargo run -p ruix-cli -- import-seed /tmp/ruix-seed 13e0f89438b25f503eb01e9eb60f4582417a7152d0c12b83643162bb6d5a48ef fixture --store /tmp/ruix-demo
-cargo run -p ruix-cli -- eval scheme/packages/example.scm
-cargo run -p ruix-cli -- build scheme/packages/example.scm --store /tmp/ruix-demo
+cargo run -p ruix-cli -- eval tests/fixtures/recipes/example.scm
+cargo run -p ruix-cli -- build tests/fixtures/recipes/example.scm --store /tmp/ruix-demo
 cargo run -p ruix-cli -- check-repo
 ```
 
