@@ -28,7 +28,7 @@ mkdir "$dir"
 if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
   gh release create "$tag" --repo "$GITHUB_REPOSITORY" --latest=false \
     --title "Substitutes: $stage" \
-    --notes "Signed ruix substitutes for the $stage chain stage, published by chain.yml. Use with: ruix build --substitute-urls https://github.com/$GITHUB_REPOSITORY/releases/download/$tag --trusted-keys keys/substitutes.pub"
+    --notes "Signed ruix substitutes for the $stage chain stage, published by chain.yml. It holds only outputs no other substitutes-* release has, so pass every substitutes-* release: ruix build --substitute-urls \"https://github.com/$GITHUB_REPOSITORY/releases/download/$tag ...\" --trusted-keys keys/substitutes.pub"
 fi
 gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
   | sort > "$work/existing"

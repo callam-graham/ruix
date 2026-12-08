@@ -55,10 +55,16 @@ jobs:
       - &tools
         name: Source-built ruix and Bubblewrap
         if: ${{ inputs.source_tools }}
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          base=https://github.com/${{ github.repository }}/releases/download/substitutes-r5
+          # Every stage's release: each holds only outputs no earlier
+          # release has (r5's closure reaches back to r2-system).
+          urls=$(gh release list -R "${{ github.repository }}" --limit 100 --json tagName \
+            -q '.[].tagName | select(startswith("substitutes-"))' |
+            sed "s|^|https://github.com/${{ github.repository }}/releases/download/|" | tr '\n' ' ')
           "$RUIX" build scheme/chains/r5.scm --store "$WORK/tools" \
-            --substitute-urls "$base" --trusted-keys keys/substitutes.pub > "$WORK/tools.txt"
+            --substitute-urls "$urls" --trusted-keys keys/substitutes.pub > "$WORK/tools.txt"
           ruix=$(grep -- '-ruix-out$' "$WORK/tools.txt"); bwrap=$(grep -- '-bubblewrap-0.13.1-out$' "$WORK/tools.txt")
           echo "RUIX=$WORK/tools/store/${ruix#/ruix/store/}/bin/ruix" >> "$GITHUB_ENV"
           echo "BWRAP=$WORK/tools/store/${bwrap#/ruix/store/}/bin/bwrap" >> "$GITHUB_ENV"
