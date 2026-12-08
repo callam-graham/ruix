@@ -4,6 +4,8 @@
 > (`bootstrap/prepare-*.sh`, `bootstrap/examples/`, `scheme/packages/`,
 > `bootstrap/seed-manifest.toml`); they are in git history up to commit
 > 74618ea. The source-built chains in `scheme/chains/` (R2–R6) replace them.
+> Phase 6 was closed as superseded by Phase 7 on 2026-12-08; the closing
+> entry in [`plan.md`](../plan.md) maps its gate to Phase 7's evidence.
 
 Phase 6 starts from the imported Buildroot 2025.02.12 SDK and the pinned Rust
 1.98.1 components recorded in [`bootstrap/seed-manifest.toml`](../bootstrap/seed-manifest.toml).

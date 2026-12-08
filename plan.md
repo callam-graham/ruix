@@ -300,6 +300,10 @@ output-comparison results without equating self-hosting with removal of seed tru
 **Excluded:** A minimal binary trust root and exact binary equality with upstream
 Rust releases.
 
+**Status:** Closed 2026-12-08 as superseded by Phase 7 (progress record
+entry of that date). Every gate item is met by Phase 7's source chain,
+which starts from the stage0 hex0 seed instead of the imported SDK.
+
 ### Phase 7: Guix-Style Source Bootstrap
 
 **Scope:** Progressively reduce the trusted binary seed using established bootstrap
@@ -366,6 +370,46 @@ promise or expand an earlier phase.
   Rust bootstrap steps, and the final trusted-seed boundary.
 
 ## 8. Progress Record
+
+- **Phase 6 — 2026-12-08 (closed as superseded by Phase 7):** Phase 6 was
+  overtaken, not finished: binutils, GCC stage 1 and zlib were rebuilt from
+  the SDK seed (2026-11-25 to 27), the Rust source build never completed,
+  and Phase 7 began from the stage0 hex0 seed instead of the SDK. Its gate
+  items are met by Phase 7's chains:
+  - *Toolchain rebuilds:* GCC 13.4.0 and binutils (R2), Perl, Python and
+    CMake (R3), rustc and cargo 1.98.1 by way of mrustc (R4).
+  - *Working rebuilt ruix:* R5 builds ruix, `ruix-init` and Bubblewrap with
+    the source-built Rust; they rebuild the chain from hex0 to rustc 1.98.1
+    with the same 127 store paths and bit-identical outputs (run
+    47962092124), and the source-built `ruix-init` passes the Phase 5 QEMU
+    gate as PID 1.
+  - *Representative package/system build:* the R2.12 system (musl,
+    BusyBox, zlib, OpenSSL, OpenSSH, `core-profile`) and Linux 6.12.73
+    kernel, plus `full-core-profile` (uutils built by cargo 1.98.1), pass
+    the QEMU gate.
+  - *Functional and output comparisons:* independent from-hex0 builds are
+    bit-identical (R2.12: runs 47029186769 and 47158043557, 107 outputs;
+    R4: runs 47612312730, 47927427047 and 47962092124, 127 outputs), and
+    the Phase 8 local rebuild matches the published substitutes.
+  - *Remaining seed and host assumptions:* recorded in
+    `docs/phase7-bootstrap.md` (R1 record, remaining trust).
+
+  Not met as written: the chain does not use the imported seed (starting
+  from hex0 is strictly stronger), and the planned comparisons of R2's GCC
+  and R4's Rust with Phase 6's outputs cannot be made, since Phase 6
+  produced no Rust, its GCC store is no longer on this host and R1 retired
+  its recipes (git history up to commit 74618ea).
+
+  Resources to reproduce, from the recorded runs on GitHub's `ubuntu-24.04`
+  runners (4 vCPU, 16 GB RAM), one job per stage within the 6-hour limit:
+  hex0 to the R2.12 system 2 h 06 min to 3 h 53 min; R3 23 to 36 min; R4
+  (LLVM, mrustc, rustc 1.90.0 to 1.98.1) about 7 h 20 min; hex0 to rustc
+  1.98.1 9 h 30 min to 10 h 10 min of wall-clock time including artifact
+  transfers. The cumulative store at rustc 1.98.1 is a 6.1 GB compressed
+  artifact. On the 2-core development host, hex0 to the R2.12
+  `core-profile` (47 outputs) took about two hours in the Phase 8 check.
+  Builds need a host kernel with IA32 emulation, unprivileged user
+  namespaces and Bubblewrap, and TMPDIR on disk.
 
 - **Phase 7 — 2026-12-05 (R6):** `scheme/chains/r6.scm` builds e2fsprogs,
   mtools, NASM and Syslinux 6.03 (BIOS, with Buildroot's patches) on the R2
@@ -703,8 +747,9 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   and Bubblewrap, and the image tools; R2.12 and R4 are reproducible across
   independent from-hex0 runs, the source-built ruix reaches a fixed point,
   and the Phase 5 QEMU gate passes on the result. Phase 6's self-hosting
-  toolchain goals are met by those chains (its SDK-era entry points were
-  retired in R1). Next is the roadmap in `docs/roadmap-after-phase7.md`. Phase 4
+  toolchain goals are met by those chains, and it is closed as superseded
+  (2026-12-08; its SDK-era entry points were retired in R1). Phase 8's gate
+  passed; next is Phase 9 (`docs/roadmap-after-phase7.md`). Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,
@@ -795,7 +840,7 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   profile gate was not started.
 - **Historical Phase 3 status:** The continuation entries below document
   earlier work; Phase 3 is complete as of the Phase 5 gate recorded in section 8.
-  Current work is Phase 6; Phases 0–5 are complete.
+  Current work was Phase 6 at that time; Phases 0–5 are complete.
 
 - **Phase 6 first slice — 2026-11-25:** Added
   [`docs/phase6-selfhost.md`](docs/phase6-selfhost.md) with the pinned

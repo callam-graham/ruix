@@ -395,8 +395,9 @@ packages. Per-step entries: `tools-x86_64.scm`, `system-x86_64.scm`,
   before the x86_64 tools kept their hashes. **Verified:** run 47158043557,
   a second independent from-hex0 build, reproduced all 107 outputs
   bit-identically. Not yet repeated on the development host.
-- **Not yet done.** Comparison with the SDK-built outputs needs the Phase 6
-  store, which is not on this host. The full core profile's uutils wait for
+- **Not possible.** Comparison with the SDK-built outputs needed the Phase 6
+  store, which is not on this host; Phase 6 was closed as superseded
+  (`plan.md`, 2026-12-08). The full core profile's uutils wait for
   R4.
 
 ## R3 record: Perl, Python and CMake (2026-12-02)
@@ -735,7 +736,8 @@ gate procedure for each step is:
    must not grow.
 4. **Compare outputs** as review §4 specifies: R2 GCC against Phase 6 GCC, R4
    Rust against Phase 6 Rust, and R5 fixed-point derivation IDs and output
-   hashes.
+   hashes. (Only the R5 comparison could be made: Phase 6 produced no Rust
+   and its GCC store was lost; see the Phase 6 closing entry in `plan.md`.)
 
 What each step needs from the measurement:
 
