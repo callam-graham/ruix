@@ -1,0 +1,4 @@
+# Keys allowed to sign commits on the ruix channel (docs/channels.md). A
+# commit must be signed by a key listed here in each of its parents.
+# ruix-dev-1: the development host's channel key (Phase 9, 2026-12-09).
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFPeZpcbtvl8sjyzCgGaJLCizkzvQ91a2I6ZcGLDSfvC ruix-dev-1

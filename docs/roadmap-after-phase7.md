@@ -85,7 +85,7 @@ substitutes, a local rebuild of zlib, OpenSSH and `core-profile` (and,
 since the substituted store lacks them, 44 earlier chain steps from the
 stage0 seed) gives 98 outputs, all identical to the release or the R2.12
 reproducibility record. Remaining conveniences: a substitute configuration
-file (URLs and keys are command-line options today); the releases lack
+file (added with Phase 9: `<config>/substitutes`, see `docs/channels.md`); the releases lack
 the chain's earliest outputs (stage0-posix, Mes), which the first chain
 store never held; and `ruix build` realises every missing intermediate
 derivation of a plan, even when the outputs that need it are present.

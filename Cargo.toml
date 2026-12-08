@@ -4,6 +4,7 @@ members = [
     "crates/common",
     "crates/store",
     "crates/substitute",
+    "crates/channel",
     "crates/source",
     "crates/builder",
     "crates/evaluator",

@@ -371,6 +371,31 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 9 — 2026-12-09 (channels implemented; gate record pending):**
+  the `ruix-channel` crate and `ruix pull`, `describe` and `time-machine`
+  (`docs/channels.md`). Channels are Git repositories authenticated as
+  Guix's are: an introduction (commit and signer fingerprint), and
+  `.ruix-authorizations` in each parent listing the Ed25519 SSH keys that
+  may sign a commit. ruix verifies Git's SSH commit signatures itself.
+  Each pull that changes something records a lock file as a new pull
+  generation; `--rollback` and `--switch-generation` switch between them,
+  and `--channel <name>` makes recipe commands read a channel's recipes.
+  `cargo test -p ruix-cli --test phase9_channels` covers the gate with
+  real `ssh-keygen`-signed repositories. Two state directories pulling the
+  same commit (by path and by `file://` URL) evaluate byte-identical IR,
+  also identical to the checkout itself. Refused: unsigned commits,
+  signers not authorised by the parent, keys authorising themselves,
+  altered signed commits, a wrong introduction signer, unrelated merged
+  history and downgrades without `--allow-downgrades`. A refused pull
+  keeps the current generation. Rollback and `time-machine --commit`
+  restore the earlier recipes, and a `describe --format lock` file
+  reproduces them. All 27 chain modules evaluate to identical IR from a
+  copy of the repository elsewhere, so pulled channels find the published
+  substitutes. Also the Phase 8 follow-up: `ruix build` reads
+  `<config>/substitutes` (or `--substitutes <file>`; `--no-substitutes`).
+  Remaining for the gate: the ruix repository as a real channel (signed
+  commits) evaluated on two machines.
+
 - **Phase 6 — 2026-12-08 (closed as superseded by Phase 7):** Phase 6 was
   overtaken, not finished: binutils, GCC stage 1 and zlib were rebuilt from
   the SDK seed (2026-11-25 to 27), the Rust source build never completed,
@@ -749,7 +774,8 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   and the Phase 5 QEMU gate passes on the result. Phase 6's self-hosting
   toolchain goals are met by those chains, and it is closed as superseded
   (2026-12-08; its SDK-era entry points were retired in R1). Phase 8's gate
-  passed; next is Phase 9 (`docs/roadmap-after-phase7.md`). Phase 4
+  passed; Phase 9 (channels, `docs/channels.md`) is implemented and its
+  gate record is pending (`docs/roadmap-after-phase7.md`). Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,

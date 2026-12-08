@@ -13,8 +13,8 @@ from the runtime service dependency graph; the Rust PID 1 supervisor does not
 run Steel. Bootstrap begins with a recorded Buildroot and Rust seed and aims
 later at self-hosting and a reduced binary trust root.
 
-The workspace has `common`, `store`, `source`, `builder`, `evaluator`, `activator`,
-`supervisor`, and `cli` crates. `scheme/` holds future Steel definitions;
+The workspace has `common`, `store`, `substitute`, `channel`, `source`, `builder`,
+`evaluator`, `activator`, `supervisor`, and `cli` crates. `scheme/` holds future Steel definitions;
 `tests/` holds integration fixtures. The [initial contracts](docs/contracts.md)
 and [test seed](docs/test-seed.md) describe the implemented Phase 1 contracts
 and test fixture. The [Phase 2 guide](docs/phase2.md) describes Steel
@@ -30,7 +30,13 @@ the SDK-era Phase 3–6 entry points are retired. Phases 8–12 (approved
 2026-12-08; detail in `docs/roadmap-after-phase7.md`) are in the plan;
 Phase 8's gate passed (2026-12-09, `bootstrap/test-substitute-trust.sh`
 checks tamper, signature and content-hash refusal and a local rebuild
-against the published releases); next is Phase 9 (channels). Phase 5's two-generation
+against the published releases). Phase 9 (channels) is implemented,
+with its gate record pending: `ruix pull`, `describe` and `time-machine`, and
+`--channel <name>` on the recipe commands, use authenticated Git channels
+(`ruix-channel` crate, `docs/channels.md`; `.ruix-authorizations`, SSH-signed
+commits, pull generations under the state directory); `ruix build` reads
+`<config>/substitutes`. Tests: `cargo test -p ruix-cli --test phase9_channels`
+(needs `git` and `ssh-keygen`). Phase 5's two-generation
 QEMU reboot rollback gate passed. The [Phase 7 plan](docs/phase7-bootstrap.md)
 records the trust-reduction ladder (R1-R6) from the
 [Opus 5.5 review](docs/phase6-review-opus55.md). `ruix seeds [--json] <module.scm>`

@@ -17,6 +17,7 @@ fn ruix(args: &[&str]) -> Output {
         .env_remove("ALL_PROXY")
         .env("NO_PROXY", "127.0.0.1")
         .env("RUIX_FETCH_RETRY_SECONDS", "0,0")
+        .env("RUIX_CONFIG_DIR", "/nonexistent/ruix-test-config")
         .output()
         .unwrap()
 }
@@ -191,4 +192,77 @@ fn transient_fetch_failures_are_retried_and_permanent_ones_are_not() {
     assert!(!out.status.success());
     assert!(err.contains("retrying 1 URL(s)"), "{err}");
     assert!(err.contains("404"), "{err}");
+}
+
+#[test]
+fn build_takes_substitutes_from_the_configuration_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let body = tarball();
+    let hash = ruix_common::sha256(&body);
+    let url = serve(body, 4);
+    let entry = module(dir.path(), &url, &hash);
+    let built_store = dir.path().join("built");
+    let built = ok(ruix(&["build", p(&entry), "--store", p(&built_store)]));
+    let out = built.lines().last().unwrap().to_owned();
+
+    let key = dir.path().join("key");
+    let public = ok(ruix(&[
+        "substitute-key",
+        "generate",
+        "test-1",
+        "--secret-out",
+        p(&key),
+    ]));
+    let served = dir.path().join("served");
+    ok(ruix(&[
+        "publish",
+        &out,
+        "--secret-key",
+        p(&key),
+        "--to",
+        p(&served),
+        "--store",
+        p(&built_store),
+    ]));
+    let config = dir.path().join("config");
+    fs::create_dir_all(&config).unwrap();
+    fs::write(
+        config.join("substitutes"),
+        format!(
+            "# test\n[substitutes]\nurl = file://{}\ntrusted-key = {}\n",
+            p(&served),
+            public.trim()
+        ),
+    )
+    .unwrap();
+    let with_config = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_ruix"))
+            .args(args)
+            .env("RUIX_CONFIG_DIR", &config)
+            .env("NO_PROXY", "127.0.0.1")
+            .env("RUIX_FETCH_RETRY_SECONDS", "0,0")
+            .output()
+            .unwrap()
+    };
+    let fresh = dir.path().join("fresh");
+    let output = with_config(&["build", p(&entry), "--store", p(&fresh)]);
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(ok(output).lines().last().unwrap(), out);
+    assert!(stderr.contains("ruix: substitutes from"), "{stderr}");
+    assert!(stderr.contains("built 0, substituted 1"), "{stderr}");
+
+    // A broken configuration is an error, unless substitutes are off.
+    fs::write(
+        config.join("substitutes"),
+        "[substitutes]\nurl = file:///x\n",
+    )
+    .unwrap();
+    let broken = with_config(&["build", p(&entry), "--store", p(&fresh)]);
+    assert!(!broken.status.success());
+    assert!(
+        String::from_utf8_lossy(&broken.stderr)
+            .contains("needs at least one url and one trusted-key")
+    );
+    let off = with_config(&["build", p(&entry), "--store", p(&fresh), "--no-substitutes"]);
+    assert_eq!(ok(off).lines().last().unwrap(), out);
 }

@@ -1,0 +1,40 @@
+# Phase 9 gate, second machine: pull the ruix channel (authenticated from
+# keys/channel-introduction) on a fresh runner, check rollback and the
+# refusal of a fork's unsigned and unauthorised commits, and record the IR
+# hash of every chain module evaluated from the channel. Compare the
+# record-channel artifact with bootstrap/test-channel.sh run elsewhere at
+# the same commit.
+name: channel
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Channel commit to evaluate (default the branch head)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  channel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p ruix-cli
+      - name: Pull and evaluate the channel
+        env:
+          RUIX_CHANNEL_COMMIT: ${{ inputs.commit }}
+        run: bootstrap/test-channel.sh | tee channel.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: record-channel
+          path: channel.txt
