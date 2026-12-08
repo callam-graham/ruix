@@ -1,0 +1,28 @@
+# Phase 8 gate: bootstrap/test-substitute-trust.sh against the published substitutes-* releases, 2026-12-08/09
+# Host: LXC, Linux 7.0.0-3-pve, 2 cores; Bubblewrap /usr/bin/bwrap; ruix 2fecc7c
+# Stages 1-2 as run; stage 3's comparison was re-run on the kept store after the script's
+# expectation of exactly 3 local builds was corrected (no substitutes means the chain's early
+# steps, absent from the substituted store, are rebuilt too).
+
+== 1. genuine substitution from the published releases
+built 0, substituted 5, reused 3 derivation(s)
+sample inputs (41 packages): built 0, substituted 35, reused 6 derivation(s)
+== 2. core-profile from a local mirror of its published substitute
+genuine-mirror: accepted (built 0, substituted 1, reused 7 derivation(s))
+tampered-part: refused and built locally (built 1, substituted 0, reused 8 derivation(s))
+  substitute for core-profile failed (build: /ruix/store/w7epib75zymyweviabkc6zqpe5kvdp5gyptoijv4ljjm2cnpaehq-core-profile-out: Restored data doesn't match checksum); building
+altered-info: refused and built locally (built 1, substituted 0, reused 8 derivation(s))
+  substitute file://$work/case-altered-info/mirror: w7epib75zymyweviabkc6zqpe5kvdp5gyptoijv4ljjm2cnpaehq-core-profile-out.info: no valid signature from a trusted key
+unsigned-info: refused and built locally (built 1, substituted 0, reused 8 derivation(s))
+  substitute file://$work/case-unsigned-info/mirror: w7epib75zymyweviabkc6zqpe5kvdp5gyptoijv4ljjm2cnpaehq-core-profile-out.info: no valid signature from a trusted key
+untrusted-signer: refused and built locally (built 1, substituted 0, reused 8 derivation(s))
+  substitute file://$work/case-untrusted-signer/mirror: w7epib75zymyweviabkc6zqpe5kvdp5gyptoijv4ljjm2cnpaehq-core-profile-out.info: no valid signature from a trusted key
+trusted-wrong-content-hash: refused and built locally (built 1, substituted 0, reused 8 derivation(s))
+  substitute for core-profile failed (build: /ruix/store/w7epib75zymyweviabkc6zqpe5kvdp5gyptoijv4ljjm2cnpaehq-core-profile-out: hash mismatch for /ruix/store/w7epib75zymyweviabkc6zqpe5kvdp5gyptoijv4ljjm2cnpaehq-core-profile-out: expected bd4b9053802fd62db1df156d942233cc78f7c9589a10270adcace8d0bcfbebc3, got a6fdf2e14cac168f9427a243a553e94358d7cd0f54d7e68f889d209be81fb63e); building
+== 3. local rebuild of a sample without substitutes
+built 47, substituted 0, reused 51 derivation(s)
+rebuilt nqqollah7illmri6xtd6kkhqvixkwuatl3vr475wexnwopvn3fvq-zlib-1.3.2-out: 0b908c707dfa927be9f180d35a350fa4ee3b0c1191aa12a945350cbf7f9f1524 (release: 0b908c707dfa927be9f180d35a350fa4ee3b0c1191aa12a945350cbf7f9f1524)
+rebuilt qxeeyu65kxfrifygnwprmx57qi7mbc5gulzpwikhdn4honqrd3ya-openssh-9.9p2-out: a2e7b51f39566ee209ead472f4e3f97ac13a8946272d9268eab66f0f5f2dca6c (release: a2e7b51f39566ee209ead472f4e3f97ac13a8946272d9268eab66f0f5f2dca6c)
+rebuilt w7epib75zymyweviabkc6zqpe5kvdp5gyptoijv4ljjm2cnpaehq-core-profile-out: a6fdf2e14cac168f9427a243a553e94358d7cd0f54d7e68f889d209be81fb63e (release: a6fdf2e14cac168f9427a243a553e94358d7cd0f54d7e68f889d209be81fb63e)
+98 outputs; 54 match the release; 44 more built here, 44 of them match the reference record
+substitute trust checks passed

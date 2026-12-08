@@ -1,8 +1,8 @@
-# Roadmap after Phase 7 (draft proposal)
+# Roadmap after Phase 7
 
-Status: **draft for review**, written 2026-12-03 while Phase 7 builds run.
-Nothing here is adopted into [the plan](../plan.md) until it is agreed; the
-agreed parts become Phases 8 onward there, with the usual gates.
+Status: **approved 2026-12-08**, including the phase order (written
+2026-12-03 while Phase 7 builds ran). Phases 8–12 are adopted into
+[the plan](../plan.md) §6 with the gates below; this file keeps the detail.
 
 ## Where ruix stands against Guix
 
@@ -70,9 +70,25 @@ the RUIX_SUBSTITUTE_KEY Actions secret). First result (2026-12-04): a
 fresh, empty store on the development host built `r2-system.scm` from
 the `substitutes-r2-system` release in 4 min 25 s (`built 0, substituted
 25, reused 3`; about 245 MiB downloaded), and all 40 outputs it holds
-are identical to the R2.12 reproducibility record. Gate items still
-open: the tamper/untrusted-key checks against the published release (so
-far covered by tests), and a local rebuild of a sample.
+are identical to the R2.12 reproducibility record.
+
+**Gate passed (2026-12-09):** `bootstrap/test-substitute-trust.sh`
+(record `docs/phase8-records/substitute-trust.txt`). A fresh store
+substitutes the R2.12 system entry from the releases over HTTPS with
+nothing built. From a local mirror of `core-profile`'s published
+substitute, a tampered archive part, an altered info document, an
+unsigned one, one signed by an untrusted key (named like the real key)
+and one validly signed by a trusted key but claiming the wrong content
+hash are each refused, and ruix builds `core-profile` locally to the
+published content hash; the unmodified mirror is accepted. Without
+substitutes, a local rebuild of zlib, OpenSSH and `core-profile` (and,
+since the substituted store lacks them, 44 earlier chain steps from the
+stage0 seed) gives 98 outputs, all identical to the release or the R2.12
+reproducibility record. Remaining conveniences: a substitute configuration
+file (URLs and keys are command-line options today); the releases lack
+the chain's earliest outputs (stage0-posix, Mes), which the first chain
+store never held; and `ruix build` realises every missing intermediate
+derivation of a plan, even when the outputs that need it are present.
 
 **Gate:** a fresh machine builds the R2.12 system with every output
 substituted (no local builds); a tampered archive, an unsigned or
@@ -198,8 +214,9 @@ make it reasonable to accept them; the gate requires a local spot check.
   URLs (the user leans this way; a homelab mirror can be added later).
 - Signing key custody: a GitHub Actions secret; CI signs what it builds.
 
+- Roadmap approved (2026-12-08), with the phase order as proposed:
+  substitutes, channels, user profiles, live operations, then breadth.
+
 ## Open questions
 
-1. Phase order: is substitutes, channels, user profiles, live operations,
-   then breadth right for how ruix will be used?
-2. Which homelab services should Phase 12 package first?
+1. Which homelab services should Phase 12 package first?

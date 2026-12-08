@@ -317,6 +317,34 @@ trust boundary from the concrete chain; do not assert a seed-size target in adva
 
 **Excluded:** Removing hardware/firmware trust or every runtime-environment assumption.
 
+### Phases 8–12 (adopted 2026-12-08)
+
+The [roadmap after Phase 7](docs/roadmap-after-phase7.md) holds each phase's
+deliverables; its gates are the completion gates here.
+
+- **Phase 8: Signed substitutes.** Download outputs built elsewhere, trusting
+  only outputs signed by an authorised key. Gate: a fresh machine builds the
+  R2.12 system with every output substituted; a tampered archive, an
+  unsigned or wrongly signed info document and a content-hash mismatch are
+  each refused and fall back to building; a sample of substituted outputs is
+  rebuilt locally and matches.
+- **Phase 9: Channels and updates.** Recipes from authenticated, versioned
+  Git channels (`ruix pull`, `describe`, `time-machine`). Gate: identical
+  derivations on two machines at the same commits; unauthorised commits
+  refused; pull then rollback restores the earlier recipes.
+- **Phase 10: User profiles and environments.** Per-user profiles with
+  generations, `ruix shell` (and `--container`), `ruix pack`. Gate: install,
+  upgrade and roll back without root; a container shell sees only the
+  requested packages; a packed OCI image runs.
+- **Phase 11: Live system operations.** `ruix system reconfigure` without
+  reboot, `ruix deploy` over SSH, an installer image. Gate: a live service
+  change in the QEMU system; a failed activation keeps the old generation;
+  a remote QEMU machine deployed over SSH.
+- **Phase 12: Security updates and breadth.** Grafts, importers and an
+  updater, `ruix lint`, CVE checks, homelab packages, aarch64. Gate: a
+  grafted fix reaches a system without rebuilding dependents; a set of
+  homelab services runs from ruix packages.
+
 ## 7. Deferred Decisions
 
 Resolve these when evidence from the relevant phase makes them necessary. Record
@@ -346,6 +374,17 @@ promise or expand an earlier phase.
   tools, the source-built `ruix-init` and `full-core-profile`
   (`docs/phase7-records/r6/`). The host still provides `/bin/sh` for the
   Syslinux installer, plus QEMU and SSH for the test itself.
+- **Phase 8 — 2026-12-09 (gate passed; roadmap approved):** the roadmap
+  after Phase 7 is approved (2026-12-08) and adopted as Phases 8–12.
+  `bootstrap/test-substitute-trust.sh` checks the published releases: the
+  R2.12 system substitutes with nothing built; a tampered part, an altered,
+  unsigned or untrusted-signed info document and a trusted signature over
+  the wrong content hash are each refused and `core-profile` is built
+  locally to the published hash; a local rebuild without substitutes (47
+  outputs, from the stage0 seed to zlib, OpenSSH and `core-profile`)
+  matches the release and the R2.12 reproducibility record. Record in
+  `docs/phase8-records/substitute-trust.txt`. Next: Phase 9 (channels),
+  with a substitute configuration file as a Phase 8 follow-up.
 - **Phase 7 — 2026-12-08 (R1 done; Phase 7 complete):** the SDK-era
   entry points that held the remaining host-copied seeds and `ruix-*-build`
   helpers (`bootstrap/prepare-*.sh`, `bootstrap/examples/`,

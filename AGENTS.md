@@ -25,8 +25,11 @@ fixed-output fetch derivations use IR version 3; ordinary builds remain offline.
 
 Phase 7 (Guix-style source bootstrap) is complete (2026-12-08): every
 output is built from pinned sources starting at the stage0 hex0 seed, and
-the SDK-era Phase 3–6 entry points are retired; the next phases are in
-`docs/roadmap-after-phase7.md`. Phase 5's two-generation
+the SDK-era Phase 3–6 entry points are retired. Phases 8–12 (approved
+2026-12-08; detail in `docs/roadmap-after-phase7.md`) are in the plan;
+Phase 8's gate passed (2026-12-09, `bootstrap/test-substitute-trust.sh`
+checks tamper, signature and content-hash refusal and a local rebuild
+against the published releases); next is Phase 9 (channels). Phase 5's two-generation
 QEMU reboot rollback gate passed. The [Phase 7 plan](docs/phase7-bootstrap.md)
 records the trust-reduction ladder (R1-R6) from the
 [Opus 5.5 review](docs/phase6-review-opus55.md). `ruix seeds [--json] <module.scm>`
