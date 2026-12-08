@@ -346,6 +346,15 @@ promise or expand an earlier phase.
   tools, the source-built `ruix-init` and `full-core-profile`
   (`docs/phase7-records/r6/`). The host still provides `/bin/sh` for the
   Syslinux installer, plus QEMU and SSH for the test itself.
+- **Phase 7 — 2026-12-08 (R4 reproducible; R5 fixed point):** three
+  independent from-hex0 GitHub runs to rustc 1.98.1 gave all 127 outputs
+  bit-identical once the rustc ladder and cargo builds turned off LTO
+  (thin-local LTO's `.llvm.<hash>` symbol suffixes varied,
+  rust-lang/rust#126976); one run used the source-built ruix and
+  Bubblewrap, so R5's fixed point holds over the whole chain. Record in
+  `docs/phase7-records/r4/gate/`. `ruix build` now retries transient
+  source download failures. Next: re-run the R5 QEMU gate with the
+  rebuilt `ruix-init`, then R1.
 - **Phase 7 — 2026-12-05 (R5 started):** `scheme/chains/r5.scm` builds
   static `ruix` and `ruix-init` (pinned commit, crates pinned from
   Cargo.lock) with the source-built cargo 1.98.1, and static Bubblewrap

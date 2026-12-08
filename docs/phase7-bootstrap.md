@@ -18,8 +18,8 @@ is measured.
 | R2.10–R2.11 | GCC 10.5 as an i686 → x86_64-musl cross compiler with binutils 2.43.1 and musl 1.2.5, then native x86_64 binutils 2.43.1 and GCC 13.4.0, the toolchain that replaces the Buildroot SDK | Done (record below) |
 | R2.12 | Switch the Phase 3–6 entry points from the Buildroot SDK, BusyBox and musl-loader seeds to this toolchain, then record before/after `ruix seeds` | Built; Phase 5 QEMU gate passed with the R2-built kernel and profile; reproducibility gate passed (106 outputs bit-identical on the development host; after the getcwd pin, 107 outputs bit-identical across two independent GitHub runs; record below) |
 | R3 | Perl, Python and CMake from source on the R2 toolchain; policy for pregenerated files | Done (record below) |
-| R4 | Rust: mrustc 0.12.0 → rustc 1.90.0 → … → 1.98.1 | Built (2026-12-05, chain run 47478726109): mrustc 0.12.0 (with upstream fix aea331a4) → rustc 1.90.0 → run_rustc's rustc 1.90.0 → x.py 1.91.1, 1.92.0, 1.93.1, 1.94.1, 1.95.0 (LLVM 20), 1.96.1, 1.97.1, 1.98.1 (LLVM 22.1.8); rustc and cargo 1.98.1 substituted from GitHub run on the development host. Reproducibility: first three from-hex0 runs of `reproduce-r4.yml` differed in rustc symbol names only (thin-local LTO, now off; see R4 notes), re-runs in progress; before record `docs/phase7-records/r4/before-cargo-hello.json` |
-| R5 | ruix, `ruix-init` and Bubblewrap from source (`scheme/chains/r5.scm`) | Built on the development host (2026-12-05): static `ruix`/`ruix-init` from commit 9efb2b4 by cargo 1.98.1, static Bubblewrap 0.13.1 with libcap 2.78. The source-built ruix evaluates all 34 modules to byte-identical IR and, with the source-built bwrap, builds stage0 bit-identically; GitHub's `r5` job built both outputs bit-identically; the Phase 5 QEMU gate passed with the source-built `ruix-init` as PID 1, also with `full-core-profile` (core-profile plus uutils 0.12.0 built by cargo 1.98.1; record `docs/phase7-records/r5/qemu-gate.txt`). The whole-chain fixed point (`reproduce-r4.yml` with `source_tools`) is pending |
+| R4 | Rust: mrustc 0.12.0 → rustc 1.90.0 → … → 1.98.1 | Built (2026-12-05, chain run 47478726109): mrustc 0.12.0 (with upstream fix aea331a4) → rustc 1.90.0 → run_rustc's rustc 1.90.0 → x.py 1.91.1, 1.92.0, 1.93.1, 1.94.1, 1.95.0 (LLVM 20), 1.96.1, 1.97.1, 1.98.1 (LLVM 22.1.8); rustc and cargo 1.98.1 substituted from GitHub run on the development host. Reproducibility gate passed (2026-12-08): with LTO off, three independent from-hex0 runs of `reproduce-r4.yml` (one with the source-built ruix and Bubblewrap) gave all 127 outputs bit-identical, seed closure 63 fetched sources and nothing else (record `docs/phase7-records/r4/gate/`); before record `docs/phase7-records/r4/before-cargo-hello.json` |
+| R5 | ruix, `ruix-init` and Bubblewrap from source (`scheme/chains/r5.scm`) | Built on the development host (2026-12-05): static `ruix`/`ruix-init` from commit 9efb2b4 by cargo 1.98.1, static Bubblewrap 0.13.1 with libcap 2.78. The source-built ruix evaluates all 34 modules to byte-identical IR and, with the source-built bwrap, builds stage0 bit-identically; GitHub's `r5` job built both outputs bit-identically; the Phase 5 QEMU gate passed with the source-built `ruix-init` as PID 1, also with `full-core-profile` (core-profile plus uutils 0.12.0 built by cargo 1.98.1; record `docs/phase7-records/r5/qemu-gate.txt`). Fixed point reached (2026-12-08): the source-built ruix and Bubblewrap rebuilt the whole chain from hex0 to rustc 1.98.1 with the same 127 store paths and bit-identical outputs as the standard tools (`reproduce-r4.yml` run 47962092124). The rebuilt `ruix-init` (LTO off) still needs its QEMU gate re-run |
 | R6 | Image tools in the store (`scheme/chains/r6.scm`) | Done on the development host (2026-12-05): static e2fsprogs 1.47.4, mtools 4.0.50, NASM 3.01 and Syslinux 6.03 (BIOS, Buildroot's 24 patches, prebuilt binaries deleted) on the R2 toolchain, in `image-tools-profile`; `ruix image --tools` and `ruix image select --tools` use it, and ruix writes the initramfs itself. The Phase 5 QEMU gate passed with it, the source-built `ruix-init` and `full-core-profile`; seed closure 53 fetched source archives (`docs/phase7-records/r6/`). Remaining host dependency: `/bin/sh` for the Syslinux installer's `system()` |
 | R1 | Remaining ladder step | Not started |
 
@@ -466,10 +466,17 @@ CMake's bundled third-party sources as shipped.
   `libcap.a` only, without gperf.
 - Fixed point: `bootstrap/test-source-chain.sh` takes `RUIX` and
   `RUIX_BWRAP`; `reproduce-r4.yml` with `source_tools` rebuilds the whole
-  chain with the source-built pair (substituted from `substitutes-r5`), to
-  be compared with the ordinary runs' records.
+  chain with the source-built pair (substituted from every
+  `substitutes-*` release, since each holds only outputs no other release
+  has), to be compared with the ordinary runs' records.
+- Fixed point (2026-12-08): `reproduce-r4.yml` run 47962092124 built from
+  hex0 to rustc 1.98.1 with the source-built ruix (`ab44k7zx…-ruix-out`,
+  content `ba38a4d5…`, LTO off) and Bubblewrap (`pnftcnqa…`, content
+  `b05d6a42…`) as builder and sandbox. Its 127 outputs, store paths and
+  seed closure equal those of the standard-tools runs 47612312730 and
+  47927427047 (`docs/phase7-records/r4/gate/`).
 
-## R4 notes (in progress)
+## R4 notes
 
 - mrustc 0.12.0 (`scheme/lib/rust-bootstrap.scm`) is built statically and
   installed as its whole source tree, since the rustc build runs its
@@ -550,6 +557,16 @@ CMake's bundled third-party sources as shipped.
   sets `rust.lto = "off"` (std, the compiler) and
   `CARGO_PROFILE_RELEASE_LTO=off` (cargo), as do the cargo builds of R5
   (`cargo-musl.sh`).
+- Reproducibility gate (2026-12-08), with LTO off: from-hex0 runs
+  47612312730 and 47927427047 (standard ruix and host Bubblewrap) and
+  47962092124 (`source_tools`) gave identical `outputs.txt` (127 outputs);
+  the chain run's published content hashes for the 8 x.py rustc outputs
+  and LLVM 22 match too. `docs/phase7-records/r4/gate/` holds run
+  47927427047's `outputs.txt`, `seeds.json` (63 fetched, no other seeds)
+  and `inventory.json` (the runs' inventories differ only in BusyBox's
+  fetch URL). Along the way: `ruix build` retries transient download
+  failures, and BusyBox gained the sources.buildroot.net mirror, since
+  busybox.net refused GitHub's runners.
 
 ## Execution assumptions (kernel and orchestrator)
 
