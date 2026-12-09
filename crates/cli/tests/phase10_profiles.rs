@@ -252,3 +252,31 @@ fn packs_are_reproducible_tarballs_and_oci_images() {
     let docker = json(&listed.iter().find(|e| e.0 == "manifest.json").unwrap().2);
     assert_eq!(docker[0]["RepoTags"][0], "greeter:1");
 }
+
+#[test]
+fn deleting_generations_lets_gc_collect_their_packages() {
+    let (_temp, u) = user();
+    let greeter = module(&u.dir, "greeter", "probe", "v1\n");
+    u.ok(&["install", path(&greeter)]);
+    let v1 = fs::read_link(u.dir.join("state/profiles/default/1/bin/probe")).unwrap();
+    module(&u.dir, "greeter", "probe", "v2\n");
+    u.ok(&["upgrade"]);
+    u.fails(&["delete-generations", "2"], "is current");
+    assert!(
+        u.ok(&["delete-generations"])
+            .contains("deleted generation 1")
+    );
+    assert!(!u.dir.join("state/profiles/default/1.json").exists());
+    let store = u.dir.join("state/store");
+    let collected = u.ok(&["gc", "--store", path(&store)]);
+    let object = v1
+        .components()
+        .nth(3)
+        .unwrap()
+        .as_os_str()
+        .to_str()
+        .unwrap()
+        .to_owned();
+    assert!(collected.contains(&object), "{collected}");
+    assert_eq!(u.greet(true), "v2\n");
+}

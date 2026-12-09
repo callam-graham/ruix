@@ -1,8 +1,11 @@
 mod channels;
 mod daemon;
 mod image;
+mod import;
+mod lint;
 mod pack;
 mod profile;
+mod refresh;
 mod shell;
 mod system;
 
@@ -327,6 +330,7 @@ fn usage() -> &'static str {
         "       ruix upgrade [<name>...] [--profile <name>]\n",
         "       ruix remove <name>... [--profile <name>]\n",
         "       ruix list-generations | roll-back | switch-generation <n> [--profile <name>]\n",
+        "       ruix delete-generations [<n>...] [--profile <name>]\n",
         "       ruix shell [<package>...] [--channel <name>] [--profile <name>] [--container [--network]]\n",
         "                  [-- <command>...]\n",
         "       ruix pack [<package>...] [--channel <name>] [--profile <name>] --output <file>\n",
@@ -358,9 +362,14 @@ fn usage() -> &'static str {
         "       ruix image select <disk.img> <generation> [--tools <directory> [--store <directory>]]\n",
         "       ruix system switch <generation> [--store <directory>] [--root <directory>]\n",
         "                  [--socket <path>] [--no-bootloader] [--no-reload]\n",
+        "       ruix system describe <generation> [--store <directory>]\n",
+        "       ruix system install [<generation> <device>] [--store <directory>] [--size-mib <n>] [--yes]\n",
         "       ruix system receive [--switch] [--store <directory>] [--authorized-keys <file>]\n",
         "                  [--substitutes <file>] (a deployment on stdin)\n",
         "       ruix store missing [--store <directory>] [--substitutes <file>] (paths on stdin)\n",
+        "       ruix lint <module.scm>... [--cargo-lock <file>] [--network] [--cve]\n",
+        "       ruix refresh <module.scm>...\n",
+        "       ruix import crates <Cargo.lock> --name <list> [--origin <text>]\n",
         "       ruix daemon [--store <directory>] [--socket <path>] [--substitutes <file>] [--bwrap <path>]\n",
         "       ruix deploy <generation> --target <user@host> --secret-key <file> [--port <n>]\n",
         "                  [--identity <file>] [--ssh-option <option>]... [--store <directory>]\n",
@@ -443,6 +452,8 @@ fn scheme_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 fn run() -> Result<(), String> {
+    // `channel:<name>/...` imports read that channel's recipes.
+    ruix_evaluator::set_channel_resolver(channels::channel_tree);
     run_args(env::args().skip(1).collect())
 }
 
@@ -460,6 +471,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
         "list-generations" => profile::list_generations(rest)?,
         "roll-back" => profile::roll_back(rest)?,
         "switch-generation" => profile::switch_generation(rest)?,
+        "delete-generations" => profile::delete_generations(rest)?,
         "shell" => shell::shell(rest)?,
         "pack" => pack::pack(rest)?,
         "image" => {
@@ -523,14 +535,36 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                 .map_err(|e| format!("invalid --size-mib: {e}"))?
                 .unwrap_or(2048);
             image::root_sectors(size_mib)?;
-            let (kernel, busybox, init, output) = (
-                required("--kernel")?,
-                required("--busybox")?,
-                required("--init")?,
-                required("--output")?,
-            );
+            let output = required("--output")?;
             let store = open_store(&opts)?;
-            let tools = match opts.get("--tools") {
+            // Defaults from the default generation's provenance (kernel,
+            // initrd-busybox, image-tools, ssh-shim), and on a ruix machine
+            // its own /sbin/ruix-init.
+            let default = image::load_generation(&store, &pos[0])?;
+            let provenance = |key: &str| default.manifest.provenance.get(key).cloned();
+            let from_store = |option: &str, key: &str| -> Result<PathBuf, String> {
+                match (opts.get(option), provenance(key)) {
+                    (Some(path), _) => Ok(PathBuf::from(path)),
+                    (None, Some(logical)) => image::resolve_store_file(&store, &logical),
+                    (None, None) => Err(format!("image requires {option} (or provenance.{key})")),
+                }
+            };
+            let kernel = from_store("--kernel", "kernel")?;
+            let busybox = from_store("--busybox", "initrd-busybox")?;
+            let init = match opts.get("--init") {
+                Some(init) => PathBuf::from(init),
+                None if Path::new("/sbin/ruix-init").is_file() => PathBuf::from("/sbin/ruix-init"),
+                None => return Err("image requires --init".into()),
+            };
+            let tools_dir = opts
+                .get("--tools")
+                .cloned()
+                .or_else(|| provenance("image-tools"));
+            let ssh_shim = opts
+                .get("--ssh-shim")
+                .cloned()
+                .or_else(|| provenance("ssh-shim"));
+            let tools = match &tools_dir {
                 Some(dir) => image::ImageTools::from_dir(Path::new(dir), Some(&store))?,
                 None => image::ImageTools::discover()?,
             };
@@ -543,19 +577,28 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                     busybox: &busybox,
                     init: &init,
                     ruix: opts.get("--ruix").map(Path::new),
-                    ssh_shim: opts.get("--ssh-shim").map(String::as_str),
+                    ssh_shim: ssh_shim.as_deref(),
                     output: &output,
                     size_mib,
                 },
             )?;
         }
         "system" if rest.first().is_some_and(|arg| arg == "switch") => system::switch(&rest[1..])?,
+        "system" if rest.first().is_some_and(|arg| arg == "describe") => {
+            system::describe(&rest[1..])?
+        }
+        "system" if rest.first().is_some_and(|arg| arg == "install") => {
+            system::install(&rest[1..])?
+        }
         "system" if rest.first().is_some_and(|arg| arg == "receive") => {
             system::receive(&rest[1..])?
         }
         "store" if rest.first().is_some_and(|arg| arg == "missing") => system::missing(&rest[1..])?,
         "deploy" => system::deploy(rest)?,
         "daemon" => daemon::daemon(rest)?,
+        "import" => import::import(rest)?,
+        "lint" => lint::lint(rest)?,
+        "refresh" => refresh::refresh(rest)?,
         "system" if rest.first().is_some_and(|arg| arg == "import") => {
             let (pos, opts) = options(&rest[1..], &["--store", "--roots"])?;
             if pos.len() != 1 {

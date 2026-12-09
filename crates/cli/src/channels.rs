@@ -287,8 +287,20 @@ fn channel_set() -> Result<ChannelSet, String> {
     }
 }
 
-/// The recipes of channel `name` in the channel set.
+/// The recipes of channel `name`: `RUIX_CHANNEL_PATH` (`name=dir`
+/// entries separated by `:`, for working on channels from checkouts), else
+/// the channel set.
 pub fn channel_tree(name: &str) -> Result<PathBuf, String> {
+    if let Ok(paths) = std::env::var("RUIX_CHANNEL_PATH") {
+        for entry in paths.split(':').filter(|e| !e.is_empty()) {
+            if let Some((n, dir)) = entry.split_once('=')
+                && n == name
+            {
+                return std::fs::canonicalize(dir)
+                    .map_err(|e| format!("RUIX_CHANNEL_PATH {name}={dir}: {e}"));
+            }
+        }
+    }
     channel_set()?
         .into_iter()
         .find(|(n, _)| n == name)

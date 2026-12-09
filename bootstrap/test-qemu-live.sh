@@ -75,10 +75,10 @@ deploy_pub=$("$ruix" substitute-key generate gate-deploy-1 --secret-out "$work/d
 
 # Generations differ only in the "web" service and /etc/ruix/revision, so
 # a switch keeps sshd and shell running and replaces web.
-make_generation() {  # name web-script [extra package]
-  python3 - "$work/manifest-$1.json" "$work/roots-$1.json" "$profile" "$work/clientkey.pub" "$1" "$2" "$deploy_pub" "${3:-}" <<'PY'
+make_generation() {  # name web-script [extra package] [kernel path]
+  python3 - "$work/manifest-$1.json" "$work/roots-$1.json" "$profile" "$work/clientkey.pub" "$1" "$2" "$deploy_pub" "${3:-}" "${4:-}" <<'PY'
 import json, sys
-out, roots, profile, pub_file, name, web, deploy_pub, extra = sys.argv[1:]
+out, roots, profile, pub_file, name, web, deploy_pub, extra, kernel = sys.argv[1:]
 pub = open(pub_file).read()
 p = "/ruix/store/" + profile
 bb = p + "/bin/busybox"
@@ -113,6 +113,13 @@ if extra:
     manifest["packages"].append(extra)
     manifest["provenance"]["profile"] = profile
     package_roots[extra] = "/ruix/store/" + extra
+if kernel:
+    # The generation's own kernel: switch installs it on the boot partition.
+    obj = kernel[len("/ruix/store/"):].split("/")[0]
+    manifest["packages"].append(obj)
+    manifest["provenance"]["profile"] = profile
+    manifest["provenance"]["kernel"] = kernel
+    package_roots[obj] = "/ruix/store/" + obj
 json.dump(manifest, open(out, "w"))
 json.dump(package_roots, open(roots, "w"))
 PY
@@ -122,7 +129,8 @@ web_loop() { echo "while true; do echo $1 > /run/web-version; BB sleep 1; done";
 gen1=$(make_generation first "$(web_loop v1)")
 extra=$(cd "$store/store" && ls -d *-zlib-1.3.2-out | head -n1)
 [[ -n $extra ]] || { echo "no zlib-1.3.2 output in RUIX_SOURCE_STORE" >&2; exit 2; }
-gen2=$(make_generation second "$(web_loop v2)" "$extra")
+kernel_path=/ruix/store/${kernel#"$source_store/store/"}
+gen2=$(make_generation second "$(web_loop v2)" "$extra" "$kernel_path")
 gen3=$(make_generation broken "echo starting; exit 1" "$extra")
 echo "generations: first $gen1, second $gen2, broken $gen3"
 
@@ -199,5 +207,8 @@ s4=$(state)
 [[ $(field 1 "$s4") == second && $(field 3 "$s4") == v2 && $(field 4 "$s4") != "$boot_id" ]] \
   || { echo "after reboot: $s4" >&2; exit 1; }
 echo "reboot: boots second (new boot $(field 4 "$s4"))"
+cmdline=$(vm '/bin/busybox cat /proc/cmdline')
+grep -q "BOOT_IMAGE=/vmlinuz-${gen2:0:12}" <<<"$cmdline" || { echo "not booted with second's kernel: $cmdline" >&2; exit 1; }
+echo "reboot: booted second's own kernel file vmlinuz-${gen2:0:12}, installed by the switch"
 stop_vm
 echo "Phase 11 live-operations gate passed"

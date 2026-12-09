@@ -55,7 +55,7 @@ writes reproducible tarballs and OCI images. Tests: `cargo test -p ruix-cli
 --test phase10_profiles` (needs `rustc` and Bubblewrap). Phase 11 (live
 systems, `docs/live-systems.md`) passed its gate (2026-12-09, QEMU scripts
 `bootstrap/test-qemu-live.sh`, `test-qemu-daemon.sh`,
-`test-qemu-installer.sh`; next is Phase 12): images carry a real store at
+`test-qemu-installer.sh`): images carry a real store at
 `/ruix` and `/sbin/ruix` (`ruix image --ruix`); `ruix-init` takes `reload
 <manifest>` on its control socket (`/run/ruix/ctl.sock`); `ruix system
 switch`, `ruix deploy` (with `ruix store missing` and `ruix system
@@ -63,7 +63,18 @@ receive`) and `ruix daemon` (shared store, per-user roots and profiles
 under `/ruix/var/profiles/per-user`). A static musl `ruix` needs
 `x86_64-linux-musl-gcc` (on the development host, put
 `~/.local/musl-tools/bin` on PATH). QEMU gate scripts hard-link the source
-store: only make copied directories writable when cleaning up. Phase 5's two-generation
+store: only make copied directories writable when cleaning up. Phase 12
+(`docs/security-updates.md`) passed its gate (2026-12-09,
+`bootstrap/test-qemu-homelab.sh`; next is Phase 13, the Guix comparison):
+the `graft` builtin and `ruix system describe`; `ruix lint [--cve]
+[--cargo-lock F]`, `ruix refresh`, `ruix import crates` (use it instead of
+`gen-crate-sources.py`); `channel:<name>/<path>` imports
+(`RUIX_CHANNEL_PATH=name=dir` for checkouts); `ruix delete-generations`,
+`ruix system install`, generation kernels and boot files from manifest
+provenance (`kernel`, `initrd-busybox`, `image-tools`, `ssh-shim`); the
+`ca-certificates` package. The private homelab channel lives at
+`~/Projects/ruix-homelab` (cyhm from can-you-hear-me; its source is an
+origin imported with `ruix import-seed`), signed like this one. Phase 5's two-generation
 QEMU reboot rollback gate passed. The [Phase 7 plan](docs/phase7-bootstrap.md)
 records the trust-reduction ladder (R1-R6) from the
 [Opus 5.5 review](docs/phase6-review-opus55.md). `ruix seeds [--json] <module.scm>`

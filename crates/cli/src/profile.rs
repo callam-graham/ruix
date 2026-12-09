@@ -348,6 +348,18 @@ impl Profile {
         Ok(n)
     }
 
+    /// Remove generation `n` (not the current one).
+    pub fn delete(&self, n: u64) -> Result<(), String> {
+        if self.current()? == Some(n) {
+            return Err(format!("generation {n} is current"));
+        }
+        let dir = self.generation_path(n);
+        if dir.exists() {
+            fs::remove_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        fs::remove_file(self.dir.join(format!("{n}.json"))).map_err(|e| e.to_string())
+    }
+
     pub fn switch(&self, n: u64) -> Result<(), String> {
         self.load(n)?;
         let tmp = self.dir.join(format!(".current.{}", std::process::id()));
@@ -472,6 +484,15 @@ impl Backend {
                 .map_err(|e| e.to_string()),
             Backend::Daemon { client, .. } => client
                 .request(serde_json::json!({"op": "add-root", "name": name, "path": path}))
+                .map(drop),
+        }
+    }
+
+    fn remove_root(&mut self, name: &str) -> Result<(), String> {
+        match self {
+            Backend::Local { store, .. } => store.remove_root(name).map_err(|e| e.to_string()),
+            Backend::Daemon { client, .. } => client
+                .request(serde_json::json!({"op": "remove-root", "name": name}))
                 .map(drop),
         }
     }
@@ -726,6 +747,49 @@ pub fn switch_generation(rest: &[String]) -> Result<(), String> {
     let current = profile.current()?;
     profile.switch(n)?;
     println!("switched from generation {} to {n}", current.unwrap_or(0));
+    Ok(())
+}
+
+/// `ruix delete-generations [<n>...] [--profile NAME]`: delete the named
+/// generations, or every generation but the current one, and their GC
+/// roots, so `ruix gc` can collect what only they kept.
+pub fn delete_generations(rest: &[String]) -> Result<(), String> {
+    let args = parse(rest, &["--profile"], &[])?;
+    let mut backend = Backend::open(&args)?;
+    let profile = Profile::open(&backend.profiles_base()?, profile_name(&args.opts))?;
+    let current = profile.current()?;
+    let all = profile.generations()?;
+    let doomed: Vec<u64> = if args.positional.is_empty() {
+        all.iter()
+            .copied()
+            .filter(|n| Some(*n) != current)
+            .collect()
+    } else {
+        args.positional
+            .iter()
+            .map(|n| {
+                let n: u64 = n.parse().map_err(|_| format!("invalid generation {n}"))?;
+                if Some(n) == current {
+                    return Err(format!("generation {n} is current; switch first"));
+                }
+                if !all.contains(&n) {
+                    return Err(format!("profile {} has no generation {n}", profile.name));
+                }
+                Ok(n)
+            })
+            .collect::<Result<_, String>>()?
+    };
+    for n in doomed {
+        let manifest = profile.load(n)?;
+        for i in 0..manifest.packages.len() {
+            let root = format!("profile-{}-{n}-{i}", profile.name);
+            if let Err(e) = backend.remove_root(&root) {
+                eprintln!("ruix: root {root}: {e}");
+            }
+        }
+        profile.delete(n)?;
+        println!("deleted generation {n}");
+    }
     Ok(())
 }
 

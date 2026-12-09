@@ -128,7 +128,7 @@ fn boot_device() -> Result<String, String> {
 
 /// Make generation `id` the boot loader's default: add its Syslinux entry
 /// if missing and set `DEFAULT`, on the mounted boot partition.
-fn set_boot_default(id: &str) -> Result<(), String> {
+fn set_boot_default(id: &str, kernel: Option<&Path>) -> Result<(), String> {
     let device = boot_device()?;
     let mount = tempfile::Builder::new()
         .prefix("ruix-boot-")
@@ -156,10 +156,24 @@ fn set_boot_default(id: &str) -> Result<(), String> {
         let mut contents =
             fs::read_to_string(&config).map_err(|e| format!("read syslinux.cfg: {e}"))?;
         if !contents.lines().any(|l| l == format!("LABEL {id}")) {
+            // The generation's own kernel, or the image's.
+            let file = match kernel {
+                Some(source) => {
+                    let name = image::kernel_file_name(id);
+                    let target = mount.path().join(&name);
+                    if !target.exists() {
+                        let tmp = mount.path().join(format!("{name}.new"));
+                        fs::copy(source, &tmp).map_err(|e| format!("copy kernel: {e}"))?;
+                        fs::rename(&tmp, &target).map_err(|e| format!("install kernel: {e}"))?;
+                    }
+                    name
+                }
+                None => "vmlinuz".into(),
+            };
             if !contents.ends_with('\n') {
                 contents.push('\n');
             }
-            contents.push_str(&image::label_entry(id));
+            contents.push_str(&image::label_entry(id, &file));
         }
         let updated = image::select_in_config(&contents, id)?;
         let tmp = mount.path().join("syslinux.new");
@@ -190,6 +204,13 @@ fn switch_to(
     bootloader: bool,
 ) -> Result<String, String> {
     let generation = image::load_generation(store, id)?;
+    // Checked before anything changes: a generation's own kernel.
+    let kernel = generation
+        .manifest
+        .provenance
+        .get("kernel")
+        .map(|k| image::resolve_store_file(store, k))
+        .transpose()?;
     let previous =
         current_generation(root).ok_or("no current generation: /ruix/current is missing")?;
     let views = root.join("ruix/generations");
@@ -228,7 +249,7 @@ fn switch_to(
         }
     };
     if bootloader {
-        set_boot_default(&generation.id)?;
+        set_boot_default(&generation.id, kernel.as_deref())?;
     }
     Ok(format!(
         "switched from {previous} to {} ({services})",
@@ -589,4 +610,173 @@ mod tests {
         assert_eq!(current_generation(r).as_deref(), Some("b"));
         assert!(install_view(r, "missing").is_err());
     }
+}
+
+/// Disks under /sys/block (not loop, RAM or optical devices), with sizes.
+fn disks() -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    if let Ok(entries) = fs::read_dir("/sys/block") {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if ["loop", "ram", "sr", "zram"]
+                .iter()
+                .any(|p| name.starts_with(p))
+            {
+                continue;
+            }
+            let sectors: u64 = fs::read_to_string(entry.path().join("size"))
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
+            out.push((format!("/dev/{name}"), sectors * 512));
+        }
+    }
+    out.sort();
+    out
+}
+
+fn prompt(question: &str) -> Result<String, String> {
+    eprint!("{question}");
+    let mut line = String::new();
+    std::io::stdin()
+        .read_line(&mut line)
+        .map_err(|e| e.to_string())?;
+    Ok(line.trim().to_owned())
+}
+
+/// `ruix system install [<generation> <device>] [--store DIR] [--size-mib N]
+/// [--yes]`: install a generation of this machine's store onto a disk, as
+/// an installer image does. Boot files come from the generation's
+/// provenance (`kernel`, `initrd-busybox`, `image-tools`, `ssh-shim`),
+/// `/sbin/ruix-init` and `/sbin/ruix`. Without arguments on a terminal, it
+/// asks for the generation and the disk; it always asks before erasing
+/// unless `--yes`.
+pub fn install(rest: &[String]) -> Result<(), String> {
+    let (rest, flags) = crate::take_flags(rest, &["--yes"])?;
+    let (pos, opts) = crate::options(&rest, &["--store", "--size-mib"])?;
+    let store_dir = opts.get("--store").cloned().unwrap_or(DEFAULT_STORE.into());
+    let interactive = unsafe { libc::isatty(0) } == 1;
+    let (generation, device) = match pos.as_slice() {
+        [g, d] => (g.clone(), d.clone()),
+        [] if interactive => {
+            let store = ruix_store::Store::open_read_only(&store_dir)
+                .map_err(|e| format!("open store {store_dir}: {e}"))?;
+            let current = current_generation(Path::new("/"));
+            eprintln!("Generations in {store_dir}:");
+            for g in store.generations().map_err(|e| e.to_string())? {
+                let marker = if Some(&g.id) == current.as_ref() {
+                    " (running)"
+                } else {
+                    ""
+                };
+                eprintln!("  {}  {}{marker}", g.id, g.name);
+            }
+            let generation = prompt("Generation to install: ")?;
+            eprintln!("Disks:");
+            for (disk, bytes) in disks() {
+                eprintln!("  {disk}  {} MiB", bytes >> 20);
+            }
+            (generation, prompt("Disk to install onto: ")?)
+        }
+        _ => return Err(crate::usage().into()),
+    };
+    if !device.starts_with("/dev/") {
+        return Err(format!("{device} is not a device"));
+    }
+    if let Ok(boot) = boot_device()
+        && device == boot.trim_end_matches('1')
+    {
+        return Err(format!("{device} holds the running system"));
+    }
+    let bytes = disks()
+        .into_iter()
+        .find(|(d, _)| *d == device)
+        .map(|(_, b)| b)
+        .ok_or_else(|| format!("{device} is not a disk"))?;
+    // The boot partition takes 65 MiB with its alignment.
+    let size_mib = match opts.get("--size-mib") {
+        Some(n) => n
+            .parse::<u64>()
+            .map_err(|_| format!("invalid --size-mib {n}"))?,
+        None => (bytes >> 20).saturating_sub(66),
+    };
+    if !flags.contains("--yes") {
+        let answer = prompt(&format!(
+            "This erases {device} ({} MiB) and installs generation {generation}.\nType {device} to continue: ",
+            bytes >> 20
+        ))?;
+        if answer != device {
+            return Err("not confirmed; nothing was written".into());
+        }
+    }
+    let mut args: Vec<String> = [
+        "image",
+        &generation,
+        "--store",
+        &store_dir,
+        "--output",
+        &device,
+        "--size-mib",
+        &size_mib.to_string(),
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    if Path::new("/sbin/ruix").is_file() {
+        args.extend(["--ruix".into(), "/sbin/ruix".into()]);
+    }
+    crate::run_args(args)?;
+    unsafe { libc::sync() };
+    println!("installed generation {generation} onto {device}");
+    Ok(())
+}
+
+/// `ruix system describe <generation> [--store DIR]`: a generation's
+/// packages, profile, kernel and the grafts in its closure.
+pub fn describe(rest: &[String]) -> Result<(), String> {
+    let (pos, opts) = crate::options(rest, &["--store"])?;
+    let [id] = pos.as_slice() else {
+        return Err(crate::usage().into());
+    };
+    let path = opts
+        .get("--store")
+        .map(String::as_str)
+        .unwrap_or(DEFAULT_STORE);
+    let store =
+        ruix_store::Store::open_read_only(path).map_err(|e| format!("open store {path}: {e}"))?;
+    let generation = image::load_generation(&store, id)?;
+    println!(
+        "generation {} ({})",
+        generation.id, generation.manifest.name
+    );
+    for (package, resolved) in generation
+        .manifest
+        .packages
+        .iter()
+        .zip(&generation.references)
+    {
+        println!("  package {package}\t{resolved}");
+    }
+    if let Some(profile) = &generation.profile {
+        println!("  profile {profile}");
+    }
+    if let Some(kernel) = generation.manifest.provenance.get("kernel") {
+        println!("  kernel {kernel}");
+    }
+    let closure = store
+        .closure(&generation.references)
+        .map_err(|e| e.to_string())?;
+    let mut grafts = 0;
+    for object in &closure {
+        if let Some((original, pairs)) = store.graft_of(object).map_err(|e| e.to_string())? {
+            grafts += 1;
+            println!("  graft {object}");
+            println!("    of {original}");
+            for (old, new) in pairs {
+                println!("    {old} -> {new}");
+            }
+        }
+    }
+    println!("  closure {} object(s), {grafts} graft(s)", closure.len());
+    Ok(())
 }

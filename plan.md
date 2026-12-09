@@ -385,6 +385,63 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 12 — 2026-12-09 (gate passed):** security updates, importers and
+  the first homelab service (`docs/security-updates.md`).
+  - **Grafts:** a `graft` builtin rewrites a package's references (file
+    contents and symlink targets) from old to new outputs of equal path
+    length without rebuilding. The store records each graft, and `ruix
+    system describe` lists the grafts in a generation's closure.
+  - **Tools:** `ruix lint` (HTTP URLs, binary sources, mirrors;
+    `--network`; `--cve` against OSV for crates, informational advisories
+    as warnings; `--cargo-lock`); `ruix refresh` (newer crate releases from
+    the crates.io sparse index); `ruix import crates` (replaces
+    `gen-crate-sources.py`).
+  - **Channel dependencies:** `channel:<name>/<path>` imports and
+    `include-text`, through the channel set or `RUIX_CHANNEL_PATH`.
+  - **ca-certificates:** Mozilla's bundle (curl's `cacert-2026-12-03.pem`,
+    `scheme/lib/ca-certificates.scm`), found missing when cyhm refused to
+    start without CA certificates.
+  - **Homelab:** the private `ruix-homelab` channel
+    (`~/Projects/ruix-homelab`, to be pushed to Forgejo) builds
+    can-you-hear-me's `cyhm` from a pinned commit on the source-built
+    rustc 1.98.1 (211 pinned crates; the private source imported as an
+    origin), its configuration as packages, a service profile and a graft
+    onto configuration 1.1.
+  - **Gate (`bootstrap/test-qemu-homelab.sh`, QEMU, TCG;**
+    `docs/phase12-records/homelab-gate.log`): `cyhm serve` ran as a ruix
+    service. Requests without the token or with a wrong one got 401;
+    `/v1/polish` answered. The configuration fix was deployed as a graft
+    over SSH (2 of 15 paths sent; sshd kept, cyhm replaced live): the
+    profile was not rebuilt, configuration 1.1's `raw-gpu` profile
+    answered, and `ruix system describe` showed the graft.
+  - **Security updates found by `lint --cve`:** ruix's own `Cargo.lock`
+    had five vulnerable crates. `serde_json` 1.0.157 and `url` 2.5.9 are
+    compatible updates. `rusqlite` 0.43 (`libsqlite3-sys` 0.40) and
+    `ed25519-dalek` 3 (`curve25519-dalek` 5.1) needed no code changes. The
+    lock file now has none. R5's pinned commit (`ruix-self.scm`) still has
+    the old lock file: moving it needs a new `ruix-crates.scm` and a chain
+    run. cyhm's lock file has `serde_json` 1.0.154 (three advisories,
+    fixed in 1.0.157).
+  - **Phase 11 follow-ups done:**
+    - `ruix delete-generations`;
+    - generation kernels from `provenance.kernel` (installed by `ruix
+      system switch` as `vmlinuz-<id>`; the live gate booted one);
+    - `ruix image` boot files from provenance;
+    - `ruix system install` (confirmation, interactive prompts; the
+      installer gate uses it).
+  - **Not yet:**
+    - daemon build accounts (need Bubblewrap and user namespaces in the
+      system);
+    - CVE data and updaters for non-crate sources;
+    - importers beyond crates.io;
+    - automatic grafting across a closure;
+    - aarch64 (needs the bootstrap on it);
+    - declarative system definitions: gates still write manifests; the
+      Steel `system`/`service` layer cannot import channel recipes,
+      resolve `@package:` placeholders or run services as other users.
+
+    Next: Phase 13 (the Guix comparison).
+
 - **Phase 11 — 2026-12-09 (gate passed):** live system operations and
   the shared store (`docs/live-systems.md`).
   - **Live reconfiguration.** `ruix image` writes a real store at `/ruix`
@@ -880,8 +937,10 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   (2026-12-08; its SDK-era entry points were retired in R1). Phase 8's gate
   passed; Phase 9 (channels, `docs/channels.md`), Phase 10 (user
   profiles, shells and packs, `docs/profiles.md`) and Phase 11 (live
-  systems and the shared store, `docs/live-systems.md`) passed their
-  gates; next is Phase 12 (`docs/roadmap-after-phase7.md`). Phase 4
+  systems and the shared store, `docs/live-systems.md`) and Phase 12
+  (security updates and the first homelab service,
+  `docs/security-updates.md`) passed their gates; next is Phase 13, the
+  Guix comparison (`docs/roadmap-after-phase7.md`). Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,

@@ -69,6 +69,7 @@ CREATE TABLE IF NOT EXISTS seeds (path TEXT PRIMARY KEY, sha256 TEXT NOT NULL, n
 CREATE TABLE IF NOT EXISTS seed_origins (path TEXT NOT NULL REFERENCES seeds(path), kind TEXT NOT NULL, location TEXT NOT NULL, content TEXT NOT NULL DEFAULT 'unknown', PRIMARY KEY(path,kind,location));
 CREATE TABLE IF NOT EXISTS outputs (derivation TEXT NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, hash TEXT NOT NULL, refs TEXT NOT NULL, PRIMARY KEY(derivation,name));
 CREATE TABLE IF NOT EXISTS generations (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, provenance TEXT NOT NULL, refs TEXT);
+CREATE TABLE IF NOT EXISTS grafts (path TEXT PRIMARY KEY, original TEXT NOT NULL, replacements TEXT NOT NULL);
 ";
 
 impl Store {

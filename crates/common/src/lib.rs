@@ -37,7 +37,7 @@ pub struct SourceSpec {
 /// The reserved builder input naming orchestrator built-ins (IR v5).
 pub const BUILTIN_BUILDER: &str = "builtin";
 /// Built-ins run inside the trusted orchestrator and need no builder seed.
-pub const BUILTINS: &[&str] = &["unpack"];
+pub const BUILTINS: &[&str] = &["unpack", "graft"];
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Derivation {
@@ -672,6 +672,31 @@ impl Derivation {
             return Err(Error(
                 "builtins take no network, mounts, phases or environment".into(),
             ));
+        }
+        if self.builder.path == "graft" {
+            // graft: the output `original` of a derivation, and pairs
+            // old-<i>/new-<i> of derivation outputs (i = 0..n, n >= 1); one
+            // ordinary output out; no arguments.
+            let pairs = (self.inputs.len().saturating_sub(1)) / 2;
+            let expected: BTreeSet<String> = std::iter::once("original".to_string())
+                .chain((0..pairs).flat_map(|i| [format!("old-{i}"), format!("new-{i}")]))
+                .collect();
+            if pairs == 0
+                || self.inputs.keys().cloned().collect::<BTreeSet<_>>() != expected
+                || self
+                    .inputs
+                    .values()
+                    .any(|i| !matches!(i, Input::Derivation { .. }))
+                || self.outputs.len() != 1
+                || self.outputs.get("out") != Some(&Output::Ordinary)
+                || !self.args.is_empty()
+            {
+                return Err(Error(
+                    "builtin graft takes derivation inputs original, old-<i> and new-<i>, and output out"
+                        .into(),
+                ));
+            }
+            return Ok(());
         }
         // unpack: one input labelled source, one ordinary output out, and the
         // archive format as the only argument.

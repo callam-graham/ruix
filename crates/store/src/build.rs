@@ -70,6 +70,28 @@ impl Store {
         }
         Ok(())
     }
+    /// The graft that produced `path`, if any: the original output and
+    /// the (old, new) replacements.
+    pub fn graft_of(&self, path: &str) -> Result<Option<(String, Vec<(String, String)>)>> {
+        if !self.has_table("grafts")? {
+            return Ok(None);
+        }
+        let row: Option<(String, String)> = self
+            .db
+            .query_row(
+                "SELECT original, replacements FROM grafts WHERE path=?1",
+                params![path],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        row.map(|(original, pairs)| {
+            let pairs = serde_json::from_str(&pairs)
+                .map_err(|e| Error::Build(format!("invalid graft record: {e}")))?;
+            Ok((original, pairs))
+        })
+        .transpose()
+    }
+
     pub fn output_metadata(&self, id: &str, name: &str) -> Result<Option<OutputMetadata>> {
         let row: Option<(String, String, String)> = self
             .db
@@ -392,6 +414,27 @@ impl Store {
         if d.is_builtin() {
             run_builtin(d, &mounts, &labels, &scratch)
                 .map_err(|e| Error::Build(format!("{} ({id}): {e}", d.name)))?;
+            if d.builder.path == "graft" {
+                // Recorded for `ruix system describe`.
+                let mut pairs = Vec::new();
+                for i in 0.. {
+                    match (
+                        labels.get(&format!("old-{i}")),
+                        labels.get(&format!("new-{i}")),
+                    ) {
+                        (Some(old), Some(new)) => pairs.push((old.clone(), new.clone())),
+                        _ => break,
+                    }
+                }
+                self.db.execute(
+                    "INSERT OR REPLACE INTO grafts(path,original,replacements) VALUES (?1,?2,?3)",
+                    params![
+                        d.output_path("out")?,
+                        labels.get("original").cloned().unwrap_or_default(),
+                        serde_json::to_string(&pairs).map_err(|e| Error::Build(e.to_string()))?
+                    ],
+                )?;
+            }
         } else {
             ruix_builder::run(d, &mounts, &labels, &scratch, bwrap)
                 .map_err(|e| Error::Build(format!("{} ({id}): {e}", d.name)))?;
@@ -932,14 +975,153 @@ fn run_builtin(
             ruix_source::unpack_archive(archive, &destination, format)
                 .map_err(|e| Error::Build(format!("unpack: {e}")))
         }
+        "graft" => {
+            let path_of = |label: &str| -> Result<(&String, &PathBuf)> {
+                let logical = labels
+                    .get(label)
+                    .ok_or_else(|| Error::Build(format!("graft: missing input {label}")))?;
+                let host = mounts
+                    .get(logical)
+                    .ok_or_else(|| Error::Build(format!("graft: {label} is not mounted")))?;
+                Ok((logical, host))
+            };
+            let (original, source) = path_of("original")?;
+            let output = d.output_path("out")?;
+            // References to the original's own path become the graft's,
+            // which needs equal lengths; a graft named otherwise works for
+            // outputs that do not refer to themselves.
+            let mut replacements = Vec::new();
+            if original.len() == output.len() {
+                replacements.push((original.clone(), output.clone()));
+            } else if tree_contains(source, original.as_bytes())? {
+                return Err(Error::Build(format!(
+                    "graft: {original} refers to itself; name the graft with as many characters as the original"
+                )));
+            }
+            for i in 0.. {
+                let Ok((old, _)) = path_of(&format!("old-{i}")) else {
+                    break;
+                };
+                let (new, _) = path_of(&format!("new-{i}"))?;
+                replacements.push((old.clone(), new.clone()));
+            }
+            for (old, new) in &replacements {
+                if old.len() != new.len() {
+                    return Err(Error::Build(format!(
+                        "graft: {old} and {new} differ in length; name the replacement (and the graft) with names of equal length"
+                    )));
+                }
+            }
+            let destination = scratch.join(output.trim_start_matches("/ruix/store/"));
+            graft_tree(source, &destination, &replacements)
+        }
         other => Err(Error::Build(format!("unknown builtin {other}"))),
     }
+}
+
+/// Replace every occurrence of each `(old, new)` byte string (equal
+/// lengths) in `data`.
+pub(crate) fn rewrite(data: &[u8], replacements: &[(String, String)]) -> Vec<u8> {
+    let mut out = data.to_vec();
+    for (old, new) in replacements {
+        let (old, new) = (old.as_bytes(), new.as_bytes());
+        let mut i = 0;
+        while i + old.len() <= out.len() {
+            if &out[i..i + old.len()] == old {
+                out[i..i + old.len()].copy_from_slice(new);
+                i += old.len();
+            } else {
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+/// Whether any file content or symlink target under `path` contains `needle`.
+fn tree_contains(path: &Path, needle: &[u8]) -> Result<bool> {
+    let meta = fs::symlink_metadata(path)?;
+    let found = if meta.file_type().is_symlink() {
+        let target = fs::read_link(path)?;
+        target
+            .as_os_str()
+            .as_bytes()
+            .windows(needle.len())
+            .any(|w| w == needle)
+    } else if meta.is_dir() {
+        for entry in fs::read_dir(path)? {
+            if tree_contains(&entry?.path(), needle)? {
+                return Ok(true);
+            }
+        }
+        false
+    } else {
+        fs::read(path)?.windows(needle.len()).any(|w| w == needle)
+    };
+    Ok(found)
+}
+
+/// Copy the tree `source` to `destination`, rewriting file contents and
+/// symlink targets.
+fn graft_tree(source: &Path, destination: &Path, replacements: &[(String, String)]) -> Result<()> {
+    let meta = fs::symlink_metadata(source)?;
+    if meta.file_type().is_symlink() {
+        let target = fs::read_link(source)?;
+        let rewritten = rewrite(target.as_os_str().as_bytes(), replacements);
+        std::os::unix::fs::symlink(std::ffi::OsStr::from_bytes(&rewritten), destination)?;
+    } else if meta.is_dir() {
+        fs::create_dir(destination)?;
+        for entry in fs::read_dir(source)? {
+            let entry = entry?;
+            graft_tree(
+                &entry.path(),
+                &destination.join(entry.file_name()),
+                replacements,
+            )?;
+        }
+    } else {
+        fs::write(destination, rewrite(&fs::read(source)?, replacements))?;
+        fs::set_permissions(destination, meta.permissions())?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn grafting_rewrites_contents_and_symlink_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        fs::create_dir_all(source.join("bin")).unwrap();
+        fs::write(
+            source.join("bin/tool"),
+            format!("#!{DEP}/bin/sh\n{DEP}{DEP}"),
+        )
+        .unwrap();
+        fs::set_permissions(source.join("bin/tool"), fs::Permissions::from_mode(0o755)).unwrap();
+        std::os::unix::fs::symlink(format!("{DEP}/lib"), source.join("lib")).unwrap();
+        let fixed = DEP.replace('a', "c");
+        let replacements = vec![(DEP.to_string(), fixed.clone())];
+        let out = dir.path().join("out");
+        graft_tree(&source, &out, &replacements).unwrap();
+        assert_eq!(
+            fs::read_to_string(out.join("bin/tool")).unwrap(),
+            format!("#!{fixed}/bin/sh\n{fixed}{fixed}")
+        );
+        assert_eq!(
+            fs::metadata(out.join("bin/tool")).unwrap().mode() & 0o777,
+            0o755
+        );
+        assert_eq!(
+            fs::read_link(out.join("lib")).unwrap(),
+            Path::new(&format!("{fixed}/lib"))
+        );
+        assert!(tree_contains(&source, DEP.as_bytes()).unwrap());
+        assert!(!tree_contains(&out, DEP.as_bytes()).unwrap());
+    }
 
     const DEP: &str = "/ruix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-dep";
     const OTHER: &str = "/ruix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-other";

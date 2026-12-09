@@ -18,7 +18,7 @@ type Result<T> = std::result::Result<T, Error>;
 const CORE: &str = include_str!("../../../scheme/core/records.scm");
 mod language;
 use language::FileKind;
-pub use language::PRELUDE;
+pub use language::{PRELUDE, set_channel_resolver};
 
 /// Check, load and run an entry file with its imports in a fresh sandboxed
 /// engine, returning the lowered value of its final expression.
@@ -1788,6 +1788,52 @@ mod language_tests {
         // Both libraries import base.scm; it is evaluated once, so its
         // definition does not collide with itself.
         assert_eq!(plan.derivations.len(), 1);
+    }
+
+    #[test]
+    fn channel_imports_read_another_channels_recipes() {
+        let upstream = tempfile::tempdir().unwrap();
+        write(
+            upstream.path(),
+            "scheme/lib/base.scm",
+            &format!(r#"(include-text greeting "text/greeting.txt") (define base-system "{SYS}")"#),
+        );
+        write(upstream.path(), "scheme/lib/text/greeting.txt", "hello\n");
+        let tree = upstream.path().to_path_buf();
+        crate::set_channel_resolver(move |name| match name {
+            "upstream" => Ok(tree.clone()),
+            other => Err(format!("no channel named {other}")),
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let entry = write(
+            dir.path(),
+            "chains/top.scm",
+            &format!(
+                r#"(import "channel:upstream/scheme/lib/base.scm")
+                   (include-text again "channel:upstream/scheme/lib/text/greeting.txt")
+                   (module (declarations (source "s" "{HASH}" (list "https://a.example/s.tgz") "source")
+                                         (unpack (string-append "s-" (if (equal? greeting again) "same" "differ")) base-system "s" "tar.gz"))
+                           (root "s-same" "out"))"#
+            ),
+        );
+        let plan = evaluate_file(&entry).unwrap();
+        assert_eq!(plan.derivations[0].name, "s-same");
+        for (bad, reason) in [
+            (
+                "channel:missing/scheme/lib/base.scm",
+                "no channel named missing",
+            ),
+            ("channel:upstream/../x.scm", "must stay inside the channel"),
+            ("channel:upstream.scm", "expected channel:<name>/<path>"),
+        ] {
+            let top = write(
+                dir.path(),
+                "chains/bad.scm",
+                &format!(r#"(import "{bad}") (module)"#),
+            );
+            let e = evaluate_file(&top).unwrap_err().to_string();
+            assert!(e.contains(reason), "{bad}: {e}");
+        }
     }
 
     #[test]

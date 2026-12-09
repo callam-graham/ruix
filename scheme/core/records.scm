@@ -153,3 +153,20 @@
   (package name system
     (builtin-derivation "unpack" (list (string-field "archive format" format))
       (list (seed-input "source" source)) (list (ordinary-output "out")))))
+;; A graft (roadmap Phase 12): the output of package `original`, with every
+;; reference to an `old` package's output replaced by its `new` one, built
+;; by rewriting bytes instead of rebuilding. replacements is a list of
+;; (old new) package names; each pair's names must be the same length, so
+;; store paths keep their length, and the graft is usually named like the
+;; original for the same reason.
+(define (graft-inputs replacements n)
+  (if (null? replacements)
+      (list)
+      (append (list (package-input (string-append "old-" (number->string n)) (car (car replacements)) "out")
+                    (package-input (string-append "new-" (number->string n)) (car (cdr (car replacements))) "out"))
+              (graft-inputs (cdr replacements) (+ n 1)))))
+(define (graft name system original replacements)
+  (package name system
+    (builtin-derivation "graft" (list)
+      (cons (package-input "original" original "out") (graft-inputs replacements 0))
+      (list (ordinary-output "out")))))

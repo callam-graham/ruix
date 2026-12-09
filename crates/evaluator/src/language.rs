@@ -531,8 +531,44 @@ fn join_import(base: &Path, relative: &str) -> Result<PathBuf> {
     join_path(base, relative, "import")
 }
 
-/// Lexically join a relative path (no absolute or prefix components).
+/// Resolves the `channel:<name>/<path>` form of `import` and
+/// `include-text` to a channel's recipes (set by the CLI from its channel
+/// set: a pull generation, a time-machine run, or `RUIX_CHANNEL_PATH`).
+type ChannelResolver = Box<dyn Fn(&str) -> std::result::Result<PathBuf, String> + Send + Sync>;
+static CHANNEL_RESOLVER: std::sync::OnceLock<ChannelResolver> = std::sync::OnceLock::new();
+
+/// Install the resolver for `channel:` paths (once per process).
+pub fn set_channel_resolver(
+    resolver: impl Fn(&str) -> std::result::Result<PathBuf, String> + Send + Sync + 'static,
+) {
+    let _ = CHANNEL_RESOLVER.set(Box::new(resolver));
+}
+
+/// Lexically join a relative path (no absolute or prefix components). A
+/// `channel:<name>/<path>` path is taken from that channel's recipes
+/// instead, and may not leave them.
 fn join_path(base: &Path, relative: &str, what: &str) -> Result<PathBuf> {
+    if let Some(rest) = relative.strip_prefix("channel:") {
+        let (name, inner) = rest
+            .split_once('/')
+            .ok_or_else(|| Error(format!("{what} {relative}: expected channel:<name>/<path>")))?;
+        if inner.is_empty()
+            || !Path::new(inner)
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)))
+        {
+            return Err(Error(format!(
+                "{what} {relative}: a channel path must stay inside the channel"
+            )));
+        }
+        let resolver = CHANNEL_RESOLVER.get().ok_or_else(|| {
+            Error(format!(
+                "{what} {relative}: channel paths are not available here"
+            ))
+        })?;
+        let tree = resolver(name).map_err(|e| Error(format!("{what} {relative}: {e}")))?;
+        return Ok(tree.join(inner));
+    }
     let mut out = base.to_path_buf();
     for c in Path::new(relative).components() {
         match c {

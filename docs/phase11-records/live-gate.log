@@ -1,15 +1,18 @@
-generations: first 39b5d4d520af060be7c332f7a19cea8024c01321f9f6457d78f5c29612cad302, second e8df6bfe9636fd060a31d08da51cb127eec656057d3ae66277281de09dacf01c, broken 9c93426c27b545364b51fb62e50a5f6a2aaf4cfc183c14ae8abee2966aa1cdd4
+generations: first bf7d40cbfe9120e96a596a522ee2584c152862749327b663bb0d8debefee5574, second 2fe25c433fdcdbf42da1711e05a266c65db5c43c1367e860d21428c26d8c434b, broken 8109740c9aca84419d3ffb63684d95087292c42593f9876f9440e14b025694b3
 boot first: SSH up
-first: revision first, web v1, boot 8a2e1491-c52c-4590-9da4-e373b0c2a285
-ruix: deploy e8df6bfe9636fd060a31d08da51cb127eec656057d3ae66277281de09dacf01c: 1 of 7 store path(s) to send
-ruix: substituting /ruix/store/nqqollah7illmri6xtd6kkhqvixkwuatl3vr475wexnwopvn3fvq-zlib-1.3.2-out from file:///tmp/receive-gNEuD6/deployment/substitutes
-ruix: received 1 store path(s); generation e8df6bfe9636fd060a31d08da51cb127eec656057d3ae66277281de09dacf01c
-switched from 39b5d4d520af060be7c332f7a19cea8024c01321f9f6457d78f5c29612cad302 to e8df6bfe9636fd060a31d08da51cb127eec656057d3ae66277281de09dacf01c (ok kept=shell,sshd stopped=web started=web)
+first: revision first, web v1, boot 6f19c152-e1cd-413d-9414-6e43ea5c4264
+ruix: deploy 2fe25c433fdcdbf42da1711e05a266c65db5c43c1367e860d21428c26d8c434b: 2 of 8 store path(s) to send
+ruix: substituting /ruix/store/nqqollah7illmri6xtd6kkhqvixkwuatl3vr475wexnwopvn3fvq-zlib-1.3.2-out from file:///tmp/receive-G3BrVL/deployment/substitutes
+ruix: substituting /ruix/store/pstmr3cu7tefoxdy3xspcddmsu3msftsg5h3dwnoyskdrudechhq-linux-6.12.73-out from file:///tmp/receive-G3BrVL/deployment/substitutes
+ruix: received 2 store path(s); generation 2fe25c433fdcdbf42da1711e05a266c65db5c43c1367e860d21428c26d8c434b
+switched from bf7d40cbfe9120e96a596a522ee2584c152862749327b663bb0d8debefee5574 to 2fe25c433fdcdbf42da1711e05a266c65db5c43c1367e860d21428c26d8c434b (ok kept=shell,sshd stopped=web started=web)
 second: deploy sent nqqollah7illmri6xtd6kkhqvixkwuatl3vr475wexnwopvn3fvq-zlib-1.3.2-out, which the image did not hold
-second: deployed live; revision second, web v2, same boot 8a2e1491-c52c-4590-9da4-e373b0c2a285, sshd and shell kept
-ruix: activation of 9c93426c27b545364b51fb62e50a5f6a2aaf4cfc183c14ae8abee2966aa1cdd4 failed: service web failed to start: exited during startup (exit status: 1); generation e8df6bfe9636fd060a31d08da51cb127eec656057d3ae66277281de09dacf01c is still running
+second: deployed live; revision second, web v2, same boot 6f19c152-e1cd-413d-9414-6e43ea5c4264, sshd and shell kept
+ruix: activation of 8109740c9aca84419d3ffb63684d95087292c42593f9876f9440e14b025694b3 failed: service web failed to start: exited during startup (exit status: 1); generation 2fe25c433fdcdbf42da1711e05a266c65db5c43c1367e860d21428c26d8c434b is still running
 broken: refused; second still running with web v2
 boot again: SSH up
-reboot: boots second (new boot 79ba3a83-c179-4adf-9a59-348c696c5fed)
-qemu-system-x86_64: terminating on signal 15 from pid 4129419 (bash)
+reboot: boots second (new boot 1231ff4b-b5e6-498b-8035-05d3bc77dfc1)
+reboot: booted second's own kernel file vmlinuz-2fe25c433fdc, installed by the switch
+qemu-system-x86_64: terminating on signal 15 from pid 4151684 (bash)
 Phase 11 live-operations gate passed
+exit 0

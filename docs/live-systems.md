@@ -51,8 +51,15 @@ and the command fails.
 
 On success, the generation becomes the boot default. ruix mounts the boot
 partition (the first partition of the root file system's disk), adds a
-Syslinux entry if needed and sets `DEFAULT`. A kernel change still needs
-`ruix image` and a reboot: entries share the installed kernel.
+Syslinux entry if needed and sets `DEFAULT`.
+
+**Kernels.** A generation can name its kernel in its manifest's
+provenance (`"kernel": "/ruix/store/<linux>/bzImage"`, with the kernel
+package among its packages). `switch` then copies that kernel to the boot
+partition as `vmlinuz-<first 12 characters of the generation ID>`, and the
+generation's entry boots it. So a kernel change takes effect at the next
+reboot without rebuilding the image. The kernel is checked before anything
+changes. Generations without a kernel boot the image's `/vmlinuz`.
 
 `ruix-init`'s control socket accepts `reload <manifest>` (root only, mode
 0600). It also writes the manifest's static files. Then
@@ -84,6 +91,13 @@ Then it creates the generation and switches to it. As with Guix's
 `guix archive --authorize`, the target must already trust the deploying
 key.
 
+## Boot files in provenance
+
+`ruix image` takes its `--kernel`, `--busybox` (for the initramfs),
+`--tools` and `--ssh-shim` from the default generation's provenance when
+they are not given (`kernel`, `initrd-busybox`, `image-tools`,
+`ssh-shim`). On a ruix machine, `--init` defaults to `/sbin/ruix-init`.
+
 ## Installing
 
 An installer is an ordinary ruix image. Its generation carries what
@@ -104,7 +118,12 @@ ruix image <target> --store /ruix --kernel /ruix/store/<linux>/bzImage \
   --ruix /sbin/ruix --tools /ruix/store/<image-tools-profile> --output /dev/sdb
 ```
 
-There is no interactive installer program yet.
+`ruix system install [<generation> <disk>] [--size-mib N] [--yes]` does
+that with the defaults above, sizing the root file system to the disk. It
+refuses the disk holding the running system, and asks you to type the
+disk's path before erasing it, unless `--yes`. Run on a terminal with no
+arguments, it lists the store's generations and the machine's disks and
+asks for both.
 
 ## The shared store: `ruix daemon`
 
@@ -137,19 +156,26 @@ On a ruix machine the store is real, so a profile's
 `current/bin/<program>` runs directly. Without a daemon, or with
 `--store`, they use a store of their own, as in Phase 10.
 
+`ruix delete-generations [<n>...] [--profile NAME]` deletes the named
+profile generations, or every one but the current, and removes their GC
+roots (through the daemon for a shared store), so `ruix gc` can collect
+what only they kept.
+
 **Not yet:**
-- Separate build accounts (Guix's `guixbuild` users): the daemon runs
-  builds in the same sandbox `ruix build` uses.
-- `ruix gc` run through the daemon on a user's behalf.
-- Deleting old profile generations.
+- **Separate build accounts** (Guix's `guixbuild` users). The daemon
+  runs builds in the same sandbox `ruix build` uses, as root inside its
+  user namespace. Testing build accounts on a ruix machine needs
+  Bubblewrap in the system and a kernel with unprivileged user
+  namespaces; neither is in the image yet.
+- **`ruix gc` through the daemon** on a user's behalf.
 
 ## Gates
 
 | Script | Checks |
 |---|---|
-| `bootstrap/test-qemu-live.sh` | A deploy over SSH that sends a store object the machine lacks. A live service change with unchanged services kept, on the same boot. A failed activation that leaves the running generation in place. After a reboot, the deployed generation boots |
+| `bootstrap/test-qemu-live.sh` | A deploy over SSH that sends a store object the machine lacks. A live service change with unchanged services kept, on the same boot. A failed activation that leaves the running generation in place. After a reboot, the deployed generation boots with its own kernel file, which the switch installed |
 | `bootstrap/test-qemu-daemon.sh` | Two users install through the daemon. The output is stored once, and their per-user profiles run natively. Planted unsigned and untrusted-signed substitutes are refused. Users cannot write or open the store, or choose substitutes. GC keeps both users' generations |
-| `bootstrap/test-qemu-installer.sh` | The installer writes the target generation to a second disk, which then boots on its own |
+| `bootstrap/test-qemu-installer.sh` | `ruix system install` refuses without confirmation, then writes the target generation (boot files from its provenance) to a second disk, which boots on its own |
 
 `cargo test -p ruix-supervisor` covers reconfiguration and rollback, and
 `cargo test -p ruix-cli --test phase11_daemon` covers the daemon without

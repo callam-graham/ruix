@@ -185,6 +185,11 @@ second architecture (aarch64) once the bootstrap allows.
 the graft is visible in `ruix describe`; a set of homelab services runs from
 ruix packages.
 
+Gate passed 2026-12-09 for the first homelab service, can-you-hear-me
+(`docs/phase12-records/homelab-gate.log`, `docs/security-updates.md`); the
+graft is shown by `ruix system describe`. More services, non-crate CVE
+data and aarch64 remain.
+
 ### Phase 13: Comparison with Guix (final phase, added 2026-12-09)
 
 **Scope:** An evidence-based comparison of ruix with current Guix. The
@@ -288,7 +293,8 @@ make it reasonable to accept them; the gate requires a local spot check.
 
 ## Open questions
 
-1. Which homelab services should Phase 12 package first?
+1. Which homelab services should Phase 12 package first? Answered
+   2026-12-09: can-you-hear-me first, in a private `ruix-homelab` channel.
 2. Run the Phase 10 OCI image under a container runtime on the homelab
    itself (the gate ran it under Docker and Podman on a GitHub runner;
    the development LXC container has neither). Deferred, possibly until

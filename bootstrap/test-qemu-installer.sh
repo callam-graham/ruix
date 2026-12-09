@@ -61,9 +61,10 @@ ssh-keygen -q -t ed25519 -N '' -f "$work/clientkey"
 
 make_generation() {  # name extra-packages...
   local name=$1; shift
-  python3 - "$work/manifest-$name.json" "$work/roots-$name.json" "$profile" "$work/clientkey.pub" "$name" "$@" <<'PY'
+  python3 - "$work/manifest-$name.json" "$work/roots-$name.json" "$profile" "$work/clientkey.pub" "$name" \
+    "$kernel_path" "$busybox_path" "/ruix/store/$tools" "$shim_path" "$@" <<'PY'
 import json, sys
-out, roots, profile, pub_file, name, *extra = sys.argv[1:]
+out, roots, profile, pub_file, name, kernel, busybox, tools, shim, *extra = sys.argv[1:]
 pub = open(pub_file).read()
 p = "/ruix/store/" + profile
 bb = p + "/bin/busybox"
@@ -85,6 +86,15 @@ manifest = {
                           "user": "root", "group": "root", "restart_limit": 3}},
     "provenance": {"demo": "Phase 11 installer gate", "profile": profile},
 }
+if name == "installed":
+    # Boot files the installer takes from the target's provenance.
+    manifest["provenance"].update({"kernel": kernel, "initrd-busybox": busybox,
+                                   "image-tools": tools, "ssh-shim": shim})
+    for path in (kernel, busybox, tools, shim):
+        obj = path[len("/ruix/store/"):].split("/")[0]
+        if obj not in manifest["packages"]:
+            manifest["packages"].append(obj)
+            extra.append(obj)
 json.dump(manifest, open(out, "w"))
 json.dump({k: "/ruix/store/" + k for k in [profile] + extra}, open(roots, "w"))
 PY
@@ -115,9 +125,11 @@ boot() {  # label drives...
 }
 boot installer -drive "file=$image,format=raw,if=ide,index=0" -drive "file=$disk,format=raw,if=ide,index=1"
 [[ $(vm /bin/busybox cat /etc/ruix/revision) == installer ]]
-vm "/sbin/ruix image $target --store /ruix --kernel $kernel_path --busybox $busybox_path \
-  --init /sbin/ruix-init --ruix /sbin/ruix --ssh-shim $shim_path --tools /ruix/store/$tools \
-  --output /dev/sdb --size-mib 1024 && /bin/busybox sync && echo INSTALLED" | tee "$work/install.out"
+# Refused without confirmation; then installed with --yes.
+if vm "echo /dev/sdz | /sbin/ruix system install $target /dev/sdb" > /dev/null 2>&1; then
+  echo "install ran without confirmation" >&2; exit 1
+fi
+vm "/sbin/ruix system install $target /dev/sdb --yes --size-mib 1024 && echo INSTALLED" | tee "$work/install.out"
 grep -qx INSTALLED "$work/install.out"
 vm '/bin/busybox kill -TERM 1' || true
 wait "$qemu_pid" 2>/dev/null || true

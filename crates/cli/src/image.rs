@@ -785,9 +785,20 @@ fn assemble_root(
 
     fs::copy(request.kernel, root.join("boot/vmlinuz"))
         .map_err(|e| format!("copy kernel {}: {e}", request.kernel.display()))?;
+    // A generation naming its kernel (provenance.kernel) boots that file;
+    // the others boot the image's --kernel.
+    let mut boot_files = vec![(request.kernel.to_path_buf(), "vmlinuz".to_string())];
     let mut conf = format!("DEFAULT {}\nPROMPT 0\nTIMEOUT 10\n", default.id);
     for generation in selected {
-        conf.push_str(&label_entry(&generation.id));
+        let file = match generation.manifest.provenance.get("kernel") {
+            Some(kernel) => {
+                let name = kernel_file_name(&generation.id);
+                boot_files.push((resolve_store_file(&store_view, kernel)?, name.clone()));
+                name
+            }
+            None => "vmlinuz".into(),
+        };
+        conf.push_str(&label_entry(&generation.id, &file));
     }
 
     let initrd = scratch.join("initrd");
@@ -870,11 +881,14 @@ fn assemble_root(
     )?;
     let config = scratch.join("syslinux.cfg");
     fs::write(&config, conf).map_err(|e| format!("write syslinux.cfg: {e}"))?;
-    for (source, target) in [
-        (request.kernel, "::/vmlinuz"),
-        (initrd_path.as_path(), "::/initramfs.cpio.gz"),
-        (config.as_path(), "::/syslinux.cfg"),
-    ] {
+    let mut copies: Vec<(PathBuf, String)> = boot_files
+        .into_iter()
+        .map(|(source, name)| (source, format!("::/{name}")))
+        .collect();
+    copies.dedup_by(|a, b| a.1 == b.1);
+    copies.push((initrd_path.clone(), "::/initramfs.cpio.gz".into()));
+    copies.push((config.clone(), "::/syslinux.cfg".into()));
+    for (source, target) in &copies {
         run_tool(
             Command::new(&tools.mcopy)
                 .arg("-i")
@@ -1186,11 +1200,39 @@ pub fn select(image: &Path, label: &str, mcopy: &Path) -> Result<(), String> {
 }
 
 /// Rewrite the `DEFAULT` line of a Syslinux configuration.
-/// The Syslinux entry booting generation `id`.
-pub fn label_entry(id: &str) -> String {
+/// The Syslinux entry booting generation `id` with the boot partition's
+/// kernel file `kernel`.
+pub fn label_entry(id: &str, kernel: &str) -> String {
     format!(
-        "LABEL {id}\n  LINUX /vmlinuz\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL={ROOT_LABEL} rw ruix_generation={id}\n"
+        "LABEL {id}\n  LINUX /{kernel}\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL={ROOT_LABEL} rw ruix_generation={id}\n"
     )
+}
+
+/// The boot partition's file for the kernel a generation names.
+pub fn kernel_file_name(id: &str) -> String {
+    format!("vmlinuz-{}", &id[..id.len().min(12)])
+}
+
+/// A file inside a store object, by logical path (`/ruix/store/<object>/...`),
+/// resolved to the store's backing path.
+pub fn resolve_store_file(store: &ruix_store::Store, logical: &str) -> Result<PathBuf, String> {
+    let rest = logical
+        .strip_prefix("/ruix/store/")
+        .ok_or_else(|| format!("{logical} is not a store path"))?;
+    let (object, inner) = rest.split_once('/').unwrap_or((rest, ""));
+    if inner.split('/').any(|c| c == ".." || c == ".") {
+        return Err(format!("{logical}: invalid path"));
+    }
+    let mut path = store
+        .backing_path(&format!("/ruix/store/{object}"))
+        .map_err(|e| format!("{logical}: {e}"))?;
+    if !inner.is_empty() {
+        path = path.join(inner);
+    }
+    if !path.exists() {
+        return Err(format!("{logical} is not in the store"));
+    }
+    Ok(path)
 }
 
 pub fn select_in_config(contents: &str, label: &str) -> Result<String, String> {
