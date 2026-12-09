@@ -116,6 +116,9 @@ outputs CI built for that commit.
 derivations; an unauthorised commit is refused; a pull followed by a
 rollback restores the earlier recipes.
 
+Gate passed 2026-12-09 (`docs/phase9-records/channel-gate.txt`; design
+in `docs/channels.md`).
+
 ### Phase 10: User profiles and environments
 
 **Scope:** Package management for users, not only systems.

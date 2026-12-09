@@ -16,7 +16,7 @@ here=$(dirname "$(realpath "$0")")
 work=$(mktemp -d "${TMPDIR:-/tmp}/ruix-channel.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export RUIX_CONFIG_DIR="$work/config" RUIX_STATE_DIR="$work/state"
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 LC_ALL=C
 mkdir -p "$RUIX_CONFIG_DIR"
 channels() {
     printf '[channel ruix]\nurl = %s\nbranch = main\nintroduction = %s\nsigner = %s\n' \

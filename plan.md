@@ -371,7 +371,18 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
-- **Phase 9 — 2026-12-09 (channels implemented; gate record pending):**
+- **Phase 9 — 2026-12-09 (gate passed):** the ruix repository is a
+  channel, introduced at commit 1405cca1 and signed by the development
+  host's key `ruix-dev-1` (`.ruix-authorizations`,
+  `keys/channel-introduction`); every commit on `main` must now be
+  SSH-signed by an authorised key. `bootstrap/test-channel.sh` ran on the
+  development host and on a GitHub runner (`channel.yml` run 48192174767)
+  at commit 67979c7, each with fresh state directories. Both rolled back
+  to the introduction and switched forward again, and both refused a
+  fork's unsigned commit and its commit signed by an unauthorised key.
+  The IR hashes of all 27 chain modules are identical on the two machines
+  (`docs/phase9-records/channel-gate.txt`). Next: Phase 10.
+- **Phase 9 — 2026-12-09 (channels implemented):**
   the `ruix-channel` crate and `ruix pull`, `describe` and `time-machine`
   (`docs/channels.md`). Channels are Git repositories authenticated as
   Guix's are: an introduction (commit and signer fingerprint), and
@@ -393,8 +404,6 @@ promise or expand an earlier phase.
   copy of the repository elsewhere, so pulled channels find the published
   substitutes. Also the Phase 8 follow-up: `ruix build` reads
   `<config>/substitutes` (or `--substitutes <file>`; `--no-substitutes`).
-  Remaining for the gate: the ruix repository as a real channel (signed
-  commits) evaluated on two machines.
 
 - **Phase 6 — 2026-12-08 (closed as superseded by Phase 7):** Phase 6 was
   overtaken, not finished: binutils, GCC stage 1 and zlib were rebuilt from
@@ -774,8 +783,8 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   and the Phase 5 QEMU gate passes on the result. Phase 6's self-hosting
   toolchain goals are met by those chains, and it is closed as superseded
   (2026-12-08; its SDK-era entry points were retired in R1). Phase 8's gate
-  passed; Phase 9 (channels, `docs/channels.md`) is implemented and its
-  gate record is pending (`docs/roadmap-after-phase7.md`). Phase 4
+  passed; Phase 9 (channels, `docs/channels.md`) passed its gate; next is
+  Phase 10 (`docs/roadmap-after-phase7.md`). Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,

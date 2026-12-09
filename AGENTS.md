@@ -30,13 +30,18 @@ the SDK-era Phase 3–6 entry points are retired. Phases 8–12 (approved
 2026-12-08; detail in `docs/roadmap-after-phase7.md`) are in the plan;
 Phase 8's gate passed (2026-12-09, `bootstrap/test-substitute-trust.sh`
 checks tamper, signature and content-hash refusal and a local rebuild
-against the published releases). Phase 9 (channels) is implemented,
-with its gate record pending: `ruix pull`, `describe` and `time-machine`, and
+against the published releases). Phase 9 (channels) passed its gate
+(2026-12-09, `bootstrap/test-channel.sh` on the development host and the
+`channel.yml` workflow; next is Phase 10): `ruix pull`, `describe` and `time-machine`, and
 `--channel <name>` on the recipe commands, use authenticated Git channels
 (`ruix-channel` crate, `docs/channels.md`; `.ruix-authorizations`, SSH-signed
 commits, pull generations under the state directory); `ruix build` reads
 `<config>/substitutes`. Tests: `cargo test -p ruix-cli --test phase9_channels`
-(needs `git` and `ssh-keygen`). Phase 5's two-generation
+(needs `git` and `ssh-keygen`). This repository is the `ruix` channel
+(introduction in `keys/channel-introduction`): every commit on `main` must
+be SSH-signed by a key in `.ruix-authorizations`; this checkout signs with
+the development host's `ruix-dev-1` key (repository-local Git config), and
+GitHub web-interface merges would be refused by `ruix pull`. Phase 5's two-generation
 QEMU reboot rollback gate passed. The [Phase 7 plan](docs/phase7-bootstrap.md)
 records the trust-reduction ladder (R1-R6) from the
 [Opus 5.5 review](docs/phase6-review-opus55.md). `ruix seeds [--json] <module.scm>`

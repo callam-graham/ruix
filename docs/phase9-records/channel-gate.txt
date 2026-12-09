@@ -1,0 +1,84 @@
+Phase 9 channel gate (2026-12-09)
+
+Channel: https://github.com/callam-graham/ruix.git, introduction
+1405cca16448db2563da0df3a2c9501a74e067cb signed by ruix-dev-1
+(SHA256:AmcQu4kXNtUtA9+/sVvnCovAgAzorFLAhoXi3kc9IiA), evaluated at
+67979c7f7be534b078a58072212b66ff56508c2f with bootstrap/test-channel.sh
+on two machines, each with fresh configuration and state directories:
+
+- development host (LXC container, ruix built from 67979c7);
+- GitHub runner ubuntu-24.04, workflow channel.yml run 48192174767
+  (artifact record-channel).
+
+Both pulled generation 1 at the introduction and generation 2 at
+67979c7, rolled back to generation 1 and switched back to 2, and both
+refused a fork's unsigned commit and its commit signed by a fresh key
+not in .ruix-authorizations. The 27 chain modules' IR hashes are
+identical (only the listing order differed: the runner sorted in
+another locale; the script now sets LC_ALL=C).
+
+== GitHub runner (run 48192174767) ==
+rollback: generation 2 (67979c7f7be534b078a58072212b66ff56508c2f) -> 1 (1405cca16448db2563da0df3a2c9501a74e067cb) -> 2
+refused (unsigned): ruix: pull: channel ruix: commit 8150120585b3c34033f43412104ee38df66642f6 is not signed
+refused (unauthorised): ruix: pull: channel ruix: commit 83e2842774d99496db6baafc901c2b4261b17d33 is signed by SHA256:HLqE4AFlvOSJJiMaV76Wr8FpPyCkS596GOhGYm/ihgY, which is not authorised by its parent 67979c7f7be534b078a58072212b66ff56508c2f
+channel ruix 67979c7f7be534b078a58072212b66ff56508c2f
+85928ff4a6fb8ddcdc63f0691fb903760900582132701eb9ce5f58943c026f3f  scheme/chains/binutils-boot.scm
+26dbd0ad34d8b63c3cd5c5d1feeb4f9617cbf89c34a097004c0e361d87981a51  scheme/chains/cross-x86_64.scm
+71164e515da2d0ec363172472611459d2823df9591e9f45041e660841c9f8657  scheme/chains/gcc-4.7.4.scm
+6e7adf3f6aa5bbaa172e649d538646f6e59d4e5835ea2d410746bc2fbe742e6e  scheme/chains/gcc-boot.scm
+cefa0a27ac02b0c11babc172ea84c55043876a5cb5a0005f8d029d1ffbcfc984  scheme/chains/gcc-deps.scm
+a02924a75b939670ca33e9a1b4ba99abe7194d1e55125adc3a708c4b436c5c64  scheme/chains/kaem-tools.scm
+118a5dff34f4680fb17da8694ee74f9b51568ece03ed9ee7d3a9002e4a1d89be  scheme/chains/linux-x86_64.scm
+c5106d70e4b5922687794202e2de07479c552d7ccaef6e420e8a57a3aa03e6d0  scheme/chains/mes.scm
+f123256cdcda3011a588c8d420c23719d71e538e42ae378aadf38e8a3c92cb57  scheme/chains/musl-boot.scm
+16227a6b93e6bff717c7e793b614d02074aa578d1895e41dcf5a468cc9faf78b  scheme/chains/musl-tools.scm
+a5b1d78f626e19e14ee98fd087281e2701b7a14fe48f153676969fb9a9f04580  scheme/chains/native-x86_64.scm
+44193495cc5ae6c8455dad41b50e3fa61f109c74493d811530dd5e9e549cf97b  scheme/chains/r2-system.scm
+812eabe7068a372c17a7ac0a505c5224e5b54ddf152d1eb402e403f04d91fb9a  scheme/chains/r2.scm
+e7abc8e6f3602c7a8f7ba97e1ebd477f7afb9afc8de296054287fde4dbd0bd81  scheme/chains/r3.scm
+c41c90013e0e23536c290614e92af884f0067a985795dedbc83f843c5467a14b  scheme/chains/r4-1.91.1.scm
+a5be50274df5f66c56212ebda0bd63c64e67043795219c1b6e66264176790e62  scheme/chains/r4-1.95.0.scm
+fbe32d2fdefd13f281d23e42a98c0f0c5ca851cc7d24e1133524e15b0d3f95a6  scheme/chains/r4-1.98.1.scm
+1046b0fa13037fe414dd155396380a37636dc907280c8c9284e8d3b4020d975b  scheme/chains/r4-llvm.scm
+9a775c02fffb3982410ba2efe3d167f769889633a8fbe9c5650b5c0ce4e76d99  scheme/chains/r4-llvm22.scm
+7c6cdb6201f56ca9216b636c4abe565841e210074b7c0ccbda005c4b359cae29  scheme/chains/r4-run.scm
+738ba4d256f61bbe3c292e57cdbc490e18697d5b0ce3b2bf45caaea209714ef9  scheme/chains/r4.scm
+3c584a73df2debf82ff69f810cfa90ae6e8bcba87558b8dc6a228a1a45c38dba  scheme/chains/r5.scm
+bc9fda0673ab5539a181d5de7bb33b37e96f9f803d6f9fb9fe3ac6527c126086  scheme/chains/r6.scm
+6a8d7ab6b2c0d12ea4725409a5f58b582eb14c961dcc7e553bdf2a1f758f148f  scheme/chains/stage0.scm
+058944a04f762f6147ee2e4c833941078a279668a9ea845835961b215075b18f  scheme/chains/system-x86_64.scm
+2f93c73d0b507f694333222e2b1c75f8b5253fc59882e11dacda4e02b8b5a370  scheme/chains/tcc.scm
+c3dd1c8473990af8ae4b78b9e1d47d17a8501facc58dc05c793e838d0ae27500  scheme/chains/tools-x86_64.scm
+
+== development host ==
+rollback: generation 2 (67979c7f7be534b078a58072212b66ff56508c2f) -> 1 (1405cca16448db2563da0df3a2c9501a74e067cb) -> 2
+refused (unsigned): ruix: pull: channel ruix: commit 69d934ac32c719323cfd7764a84dfb97c9626ab0 is not signed
+refused (unauthorised): ruix: pull: channel ruix: commit b4425a12907e8c0b8b29f953e18036480377f9ec is signed by SHA256:6/OOId6lQS1xMm18pzOylBohl6F/47iW3G6wrOqT8YI, which is not authorised by its parent 67979c7f7be534b078a58072212b66ff56508c2f
+channel ruix 67979c7f7be534b078a58072212b66ff56508c2f
+85928ff4a6fb8ddcdc63f0691fb903760900582132701eb9ce5f58943c026f3f  scheme/chains/binutils-boot.scm
+26dbd0ad34d8b63c3cd5c5d1feeb4f9617cbf89c34a097004c0e361d87981a51  scheme/chains/cross-x86_64.scm
+71164e515da2d0ec363172472611459d2823df9591e9f45041e660841c9f8657  scheme/chains/gcc-4.7.4.scm
+6e7adf3f6aa5bbaa172e649d538646f6e59d4e5835ea2d410746bc2fbe742e6e  scheme/chains/gcc-boot.scm
+cefa0a27ac02b0c11babc172ea84c55043876a5cb5a0005f8d029d1ffbcfc984  scheme/chains/gcc-deps.scm
+a02924a75b939670ca33e9a1b4ba99abe7194d1e55125adc3a708c4b436c5c64  scheme/chains/kaem-tools.scm
+118a5dff34f4680fb17da8694ee74f9b51568ece03ed9ee7d3a9002e4a1d89be  scheme/chains/linux-x86_64.scm
+c5106d70e4b5922687794202e2de07479c552d7ccaef6e420e8a57a3aa03e6d0  scheme/chains/mes.scm
+f123256cdcda3011a588c8d420c23719d71e538e42ae378aadf38e8a3c92cb57  scheme/chains/musl-boot.scm
+16227a6b93e6bff717c7e793b614d02074aa578d1895e41dcf5a468cc9faf78b  scheme/chains/musl-tools.scm
+a5b1d78f626e19e14ee98fd087281e2701b7a14fe48f153676969fb9a9f04580  scheme/chains/native-x86_64.scm
+44193495cc5ae6c8455dad41b50e3fa61f109c74493d811530dd5e9e549cf97b  scheme/chains/r2-system.scm
+812eabe7068a372c17a7ac0a505c5224e5b54ddf152d1eb402e403f04d91fb9a  scheme/chains/r2.scm
+e7abc8e6f3602c7a8f7ba97e1ebd477f7afb9afc8de296054287fde4dbd0bd81  scheme/chains/r3.scm
+c41c90013e0e23536c290614e92af884f0067a985795dedbc83f843c5467a14b  scheme/chains/r4-1.91.1.scm
+a5be50274df5f66c56212ebda0bd63c64e67043795219c1b6e66264176790e62  scheme/chains/r4-1.95.0.scm
+fbe32d2fdefd13f281d23e42a98c0f0c5ca851cc7d24e1133524e15b0d3f95a6  scheme/chains/r4-1.98.1.scm
+1046b0fa13037fe414dd155396380a37636dc907280c8c9284e8d3b4020d975b  scheme/chains/r4-llvm.scm
+9a775c02fffb3982410ba2efe3d167f769889633a8fbe9c5650b5c0ce4e76d99  scheme/chains/r4-llvm22.scm
+7c6cdb6201f56ca9216b636c4abe565841e210074b7c0ccbda005c4b359cae29  scheme/chains/r4-run.scm
+738ba4d256f61bbe3c292e57cdbc490e18697d5b0ce3b2bf45caaea209714ef9  scheme/chains/r4.scm
+3c584a73df2debf82ff69f810cfa90ae6e8bcba87558b8dc6a228a1a45c38dba  scheme/chains/r5.scm
+bc9fda0673ab5539a181d5de7bb33b37e96f9f803d6f9fb9fe3ac6527c126086  scheme/chains/r6.scm
+6a8d7ab6b2c0d12ea4725409a5f58b582eb14c961dcc7e553bdf2a1f758f148f  scheme/chains/stage0.scm
+058944a04f762f6147ee2e4c833941078a279668a9ea845835961b215075b18f  scheme/chains/system-x86_64.scm
+2f93c73d0b507f694333222e2b1c75f8b5253fc59882e11dacda4e02b8b5a370  scheme/chains/tcc.scm
+c3dd1c8473990af8ae4b78b9e1d47d17a8501facc58dc05c793e838d0ae27500  scheme/chains/tools-x86_64.scm
