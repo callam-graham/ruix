@@ -1,0 +1,52 @@
+Phase 10 gate (2026-12-09)
+
+bootstrap/test-user-profiles.sh, as an ordinary user, with fresh state and
+packages substituted from the signed substitutes-* releases (nothing
+built), at commit 2334e40:
+
+- GitHub runner ubuntu-24.04, workflow profiles.yml run 48203520367
+  (artifact record-profiles), with Docker and Podman;
+- development host (LXC container, no container runtime), same output up
+  to the runtime lines.
+
+Both packed the same OCI image (sha256 4fd422f1...), and the image
+packed twice was identical. The upgrade path is covered by
+crates/cli/tests/phase10_profiles.rs (a recipe change, then ruix upgrade,
+roll-back and switch-generation).
+
+== GitHub runner ==
+user: runner (uid 1001)
+profile default generation 1
+profile default generation 2
+switched from generation 2 to 1
+roll-back: generation 2 (core-profile, zlib) -> 1 (core-profile)
+generation 1 (current)
+  core-profile	out	/ruix/store/w7epib75zymyweviabkc6zqpe5kvdp5gyptoijv4ljjm2cnpaehq-core-profile-out	scheme/chains/system-x86_64.scm
+generation 2
+  core-profile	out	/ruix/store/w7epib75zymyweviabkc6zqpe5kvdp5gyptoijv4ljjm2cnpaehq-core-profile-out	scheme/chains/system-x86_64.scm
+  zlib-1.3.2	out	/ruix/store/nqqollah7illmri6xtd6kkhqvixkwuatl3vr475wexnwopvn3fvq-zlib-1.3.2-out	scheme/chains/system-x86_64.scm
+container /ruix/store = closure of core-profile (5 objects)
+container: /usr, /etc, /var and /root are absent (only the current directory is shared)
+container sh: Linux ok
+image: 4fd422f1d222c549aecd765e8a24ccae438a40c73fddc0b798567be5b7fc34ec  core.tar
+image: packed twice, identical
+docker: Docker version 28.0.4, build b8034c0: hello from ruix
+podman: podman version 4.9.3: hello from ruix
+
+== development host ==
+user: callam (uid 1001)
+profile default generation 1
+profile default generation 2
+switched from generation 2 to 1
+roll-back: generation 2 (core-profile, zlib) -> 1 (core-profile)
+generation 1 (current)
+  core-profile	out	/ruix/store/w7epib75zymyweviabkc6zqpe5kvdp5gyptoijv4ljjm2cnpaehq-core-profile-out	scheme/chains/system-x86_64.scm
+generation 2
+  core-profile	out	/ruix/store/w7epib75zymyweviabkc6zqpe5kvdp5gyptoijv4ljjm2cnpaehq-core-profile-out	scheme/chains/system-x86_64.scm
+  zlib-1.3.2	out	/ruix/store/nqqollah7illmri6xtd6kkhqvixkwuatl3vr475wexnwopvn3fvq-zlib-1.3.2-out	scheme/chains/system-x86_64.scm
+container /ruix/store = closure of core-profile (5 objects)
+container: /usr, /etc, /var and /root are absent (only the current directory is shared)
+container sh: Linux ok
+image: 4fd422f1d222c549aecd765e8a24ccae438a40c73fddc0b798567be5b7fc34ec  core.tar
+image: packed twice, identical
+no container runtime available: OCI run not checked

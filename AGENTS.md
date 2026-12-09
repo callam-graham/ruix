@@ -32,7 +32,7 @@ Phase 8's gate passed (2026-12-09, `bootstrap/test-substitute-trust.sh`
 checks tamper, signature and content-hash refusal and a local rebuild
 against the published releases). Phase 9 (channels) passed its gate
 (2026-12-09, `bootstrap/test-channel.sh` on the development host and the
-`channel.yml` workflow; next is Phase 10): `ruix pull`, `describe` and `time-machine`, and
+`channel.yml` workflow): `ruix pull`, `describe` and `time-machine`, and
 `--channel <name>` on the recipe commands, use authenticated Git channels
 (`ruix-channel` crate, `docs/channels.md`; `.ruix-authorizations`, SSH-signed
 commits, pull generations under the state directory); `ruix build` reads
@@ -41,7 +41,16 @@ commits, pull generations under the state directory); `ruix build` reads
 (introduction in `keys/channel-introduction`): every commit on `main` must
 be SSH-signed by a key in `.ruix-authorizations`; this checkout signs with
 the development host's `ruix-dev-1` key (repository-local Git config), and
-GitHub web-interface merges would be refused by `ruix pull`. Phase 5's two-generation
+GitHub web-interface merges would be refused by `ruix pull`. Phase 10 (user
+profiles, `docs/profiles.md`) passed its gate (2026-12-09,
+`bootstrap/test-user-profiles.sh` and the `profiles.yml` workflow with
+Docker and Podman; next is Phase 11): `ruix install`, `upgrade`, `remove`,
+`list-generations`, `roll-back` and `switch-generation` manage per-user
+profiles in the user's own store (`<state>/store`, no root); packages are
+`<module.scm>[:<root>]`; `ruix shell [--container]` runs commands through
+unprivileged Bubblewrap with that store at `/ruix/store`; `ruix pack`
+writes reproducible tarballs and OCI images. Tests: `cargo test -p ruix-cli
+--test phase10_profiles` (needs `rustc` and Bubblewrap). Phase 5's two-generation
 QEMU reboot rollback gate passed. The [Phase 7 plan](docs/phase7-bootstrap.md)
 records the trust-reduction ladder (R1-R6) from the
 [Opus 5.5 review](docs/phase6-review-opus55.md). `ruix seeds [--json] <module.scm>`

@@ -133,6 +133,9 @@ ad hoc environments, with `--container` using the existing sandbox;
 `ruix shell --container` runs a command that sees only the requested
 packages; a packed OCI image runs under a standard container runtime.
 
+Gate passed 2026-12-09 (`docs/phase10-records/profiles-gate.txt`; design
+in `docs/profiles.md`). `ruix home` and relocatable packs remain.
+
 ### Phase 11: Live system operations
 
 **Scope:** Change running systems safely.

@@ -371,6 +371,38 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 10 — 2026-12-09 (gate passed):** user profiles, `ruix shell`
+  and `ruix pack` (`docs/profiles.md`), without root.
+  - **Profiles:** each user has their own store (`<state>/store`).
+    `ruix install`, `upgrade`, `remove`, `list-generations`, `roll-back`
+    and `switch-generation` manage profile generations: unions of symlinks
+    to `/ruix/store` paths, with a manifest recording each package's
+    module (path or channel) so `upgrade` evaluates it again. Each
+    generation's packages are GC roots. Packages are module roots
+    (`<module.scm>[:<root>]`); `BuildPlan::restrict_to_roots` builds only
+    what the chosen roots need, and builds without substitutes now fetch
+    only the sources their roots need.
+  - **`ruix shell`** runs commands through unprivileged Bubblewrap with
+    the user's store at `/ruix/store`. `--container` shows only the
+    packages' closure, the profile (also as `/bin`, `/sbin`, `/lib`) and
+    the current directory.
+  - **`ruix pack`** writes a reproducible tarball or an OCI image (OCI
+    layout plus Docker `manifest.json`).
+  - **Gate:** `cargo test -p ruix-cli --test phase10_profiles` (install,
+    upgrade after a recipe change, remove, collision refusal, roll-back,
+    switch, GC keeping generations; the container's `/ruix/store` equals
+    the closure and host paths are absent; packs are byte-identical and
+    OCI blobs match their digests). `bootstrap/test-user-profiles.sh` ran
+    with real substituted packages on the development host and in
+    `profiles.yml` run 48203520367 as the runner's ordinary user. It
+    installed core-profile and zlib, rolled back, ran BusyBox in a
+    container shell seeing only core-profile's 5-object closure, and
+    packed core-profile as an OCI image (the same bytes on both machines)
+    that Docker 28.0.4 and Podman 4.9.3 loaded and ran
+    (`docs/phase10-records/profiles-gate.txt`).
+  - **Not yet:** `ruix home`, relocatable packs, deleting profile
+    generations, and a multi-user shared store. Next: Phase 11.
+
 - **Phase 9 — 2026-12-09 (gate passed):** the ruix repository is a
   channel, introduced at commit 1405cca1 and signed by the development
   host's key `ruix-dev-1` (`.ruix-authorizations`,
@@ -783,8 +815,9 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   and the Phase 5 QEMU gate passes on the result. Phase 6's self-hosting
   toolchain goals are met by those chains, and it is closed as superseded
   (2026-12-08; its SDK-era entry points were retired in R1). Phase 8's gate
-  passed; Phase 9 (channels, `docs/channels.md`) passed its gate; next is
-  Phase 10 (`docs/roadmap-after-phase7.md`). Phase 4
+  passed; Phase 9 (channels, `docs/channels.md`) and Phase 10 (user
+  profiles, shells and packs, `docs/profiles.md`) passed their gates; next
+  is Phase 11 (`docs/roadmap-after-phase7.md`). Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,
