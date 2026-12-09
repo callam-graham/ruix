@@ -166,6 +166,10 @@ stored once. A user cannot add an unsigned, untrusted or mismatched
 substitute, or write to the store directly. `ruix gc` keeps every user's
 profile generations.
 
+Gate passed 2026-12-09 (`docs/phase11-records/`; design in
+`docs/live-systems.md`). Separate build accounts and an interactive
+installer remain.
+
 ### Phase 12: Security updates and breadth
 
 **Scope:** Keep systems patched and grow the package set.

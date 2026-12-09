@@ -492,7 +492,7 @@ pub fn assemble_image(
     if request.generation_ids.is_empty() {
         return Err("at least one generation is required".into());
     }
-    if request.output.symlink_metadata().is_ok() {
+    if request.output.symlink_metadata().is_ok() && !is_block_device(request.output) {
         return Err(format!(
             "refusing to overwrite {}",
             request.output.display()
@@ -537,6 +537,26 @@ pub fn assemble_image(
             image_store
                 .create_generation_with_roots(&generation.manifest, &roots)
                 .map_err(|e| format!("generation {} in the image's store: {e}", generation.id))?;
+        }
+        drop(image_store);
+        // The store links its roots by absolute backing path, which here is
+        // the scratch directory; on the machine the store is /ruix.
+        let scratch_store = fs::canonicalize(root.join("ruix")).map_err(|e| e.to_string())?;
+        for dir in ["gc-roots", "roots"] {
+            let Ok(entries) = fs::read_dir(root.join("ruix").join(dir)) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let link = entry.path();
+                let Ok(target) = fs::read_link(&link) else {
+                    continue;
+                };
+                if let Ok(rest) = target.strip_prefix(&scratch_store) {
+                    fs::remove_file(&link).map_err(|e| e.to_string())?;
+                    std::os::unix::fs::symlink(Path::new("/ruix").join(rest), &link)
+                        .map_err(|e| format!("relink {}: {e}", link.display()))?;
+                }
+            }
         }
         Ok::<(), String>(())
     })();
@@ -875,18 +895,29 @@ fn assemble_root(
         return Err(format!("{} is too small for an MBR", tools.mbr.display()));
     }
 
-    let mut disk = fs::OpenOptions::new()
-        .create_new(true)
-        .read(true)
-        .write(true)
-        .open(request.output)
-        .map_err(|e| format!("create {}: {e}", request.output.display()))?;
+    // A block device (the installer writing a disk) is written in place;
+    // otherwise a new image file is created.
+    let device = is_block_device(request.output);
+    let mut disk = if device {
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(request.output)
+    } else {
+        fs::OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .open(request.output)
+    }
+    .map_err(|e| format!("open {}: {e}", request.output.display()))?;
     let written = write_disk(
         &mut disk,
         &mbr[..440],
         &boot_image,
         &root_image,
         root_sectors,
+        device,
     )
     .and_then(|_| {
         disk.sync_all()
@@ -894,7 +925,9 @@ fn assemble_root(
     });
     if let Err(e) = written {
         drop(disk);
-        let _ = fs::remove_file(request.output);
+        if !device {
+            let _ = fs::remove_file(request.output);
+        }
         return Err(e);
     }
     Ok(())
@@ -1064,12 +1097,22 @@ fn write_disk(
     boot_image: &Path,
     root_image: &Path,
     root_sectors: u32,
+    device: bool,
 ) -> Result<(), String> {
     let io = |e: std::io::Error| format!("write disk image: {e}");
     let boot_sectors = (BOOT_MIB * 2048) as u32;
     let root_start = BOOT_START + boot_sectors;
     let total_bytes = (u64::from(root_start) + u64::from(root_sectors)) * 512;
-    disk.set_len(total_bytes).map_err(io)?;
+    if device {
+        let size = disk.seek(SeekFrom::End(0)).map_err(io)?;
+        if size < total_bytes {
+            return Err(format!(
+                "the device holds {size} bytes; the image needs {total_bytes} (lower --size-mib)"
+            ));
+        }
+    } else {
+        disk.set_len(total_bytes).map_err(io)?;
+    }
     disk.seek(SeekFrom::Start(0)).map_err(io)?;
     disk.write_all(mbr_code).map_err(io)?;
     let entry = |active: u8, kind: u8, start: u32, count: u32| {
@@ -1101,6 +1144,11 @@ fn write_disk(
         std::io::copy(&mut input, disk).map_err(io)?;
     }
     Ok(())
+}
+
+fn is_block_device(path: &Path) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    fs::metadata(path).is_ok_and(|m| m.file_type().is_block_device())
 }
 
 /// Make `label` the next-boot generation by rewriting Syslinux's DEFAULT.
@@ -1520,6 +1568,10 @@ mod tests {
         let roots = debugfs("ls -l /ruix/gc-roots");
         for id in [&first.id, &second.id] {
             assert!(roots.contains(id.as_str()), "{roots}");
+            // Rooted at the machine's store path, not the build's scratch
+            // (a short target is a fast symlink, shown by stat).
+            let link = debugfs(&format!("stat /ruix/gc-roots/{id}"));
+            assert!(link.contains("link dest: \"/ruix/store/"), "{link}");
         }
         assert!(debugfs("ls /ruix").contains("generations"));
         assert!(!debugfs("ls /ruix").contains(" lock "));

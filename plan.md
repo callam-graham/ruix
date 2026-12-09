@@ -385,6 +385,55 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 11 — 2026-12-09 (gate passed):** live system operations and
+  the shared store (`docs/live-systems.md`).
+  - **Live reconfiguration.** `ruix image` writes a real store at `/ruix`
+    (closure, metadata, generations as GC roots, linked to machine paths)
+    and installs a static `/sbin/ruix` with `--ruix`. `ruix-init`'s
+    control socket takes `reload <manifest>`: `Supervisor::reconfigure`
+    keeps unchanged services, replaces changed ones and their
+    dependents, and on a start failure restores the previous services.
+    `ruix system switch` installs a generation's view, reloads, restores
+    `/etc` and `/ruix/current` if activation fails, and sets the Syslinux
+    default on the boot partition.
+  - **Deploy.** `ruix deploy` asks the target what it lacks (`ruix store
+    missing`), sends those paths as substitutes signed by the deploying
+    key, and the target (`ruix system receive --switch`) adds them with
+    substitution's checks against `/etc/ruix/authorized-keys`.
+  - **Installer.** `ruix image` writes block devices in place, so an
+    installer image carrying the target generation and the image tools
+    installs with `ruix image <target> --output /dev/sdX`.
+  - **Shared store.** `ruix daemon` (root) builds clients' plans with
+    root's substitutes only, keeps per-user roots (`user-<uid>-...`) and
+    per-user profile directories (`/ruix/var/profiles/per-user/<user>`);
+    profile, shell and pack commands use it when it listens.
+  - **Gate (QEMU, TCG, development host;**
+    `docs/phase11-records/`):
+    - `bootstrap/test-qemu-live.sh`: a deploy over SSH that sent the one
+      store path the machine lacked (zlib) and switched live (sshd and
+      shell kept, web replaced, same boot ID); a generation whose service
+      fails was refused and the deployed one kept running; after a
+      reboot the deployed generation booted.
+    - `bootstrap/test-qemu-daemon.sh`: users alice and bob installed the
+      same package through the daemon (built once, stored once, bob
+      reused it); their profiles ran natively from their per-user
+      directories; substitutes alice planted in root's servers, unsigned
+      and signed by her own key, were refused and the daemon built
+      instead; users could not write `/ruix/store`, open the store
+      directly or choose substitutes; `ruix gc` kept both generations
+      (it collected nothing in this run).
+    - `bootstrap/test-qemu-installer.sh`: the installer wrote the target
+      generation to a second disk, which then booted alone.
+
+    Tests: `cargo test -p ruix-supervisor` (reconfigure, rollback,
+    reload) and `cargo test -p ruix-cli --test phase11_daemon`.
+  - **Not yet:** separate build accounts for the daemon; an interactive
+    installer; kernel changes without `ruix image`; deleting profile
+    generations; GC on a user's behalf. Building the machine's static
+    `ruix` needs `x86_64-linux-musl-gcc`; the development host uses
+    Debian's musl packages unpacked under `~/.local/musl-tools`.
+    Next: Phase 12.
+
 - **Phase 10 — 2026-12-09 (gate passed):** user profiles, `ruix shell`
   and `ruix pack` (`docs/profiles.md`), without root.
   - **Profiles:** each user has their own store (`<state>/store`).
@@ -829,9 +878,10 @@ limitations. Keep the current phase in `AGENTS.md` consistent with this record.
   and the Phase 5 QEMU gate passes on the result. Phase 6's self-hosting
   toolchain goals are met by those chains, and it is closed as superseded
   (2026-12-08; its SDK-era entry points were retired in R1). Phase 8's gate
-  passed; Phase 9 (channels, `docs/channels.md`) and Phase 10 (user
-  profiles, shells and packs, `docs/profiles.md`) passed their gates; next
-  is Phase 11 (`docs/roadmap-after-phase7.md`). Phase 4
+  passed; Phase 9 (channels, `docs/channels.md`), Phase 10 (user
+  profiles, shells and packs, `docs/profiles.md`) and Phase 11 (live
+  systems and the shared store, `docs/live-systems.md`) passed their
+  gates; next is Phase 12 (`docs/roadmap-after-phase7.md`). Phase 4
   has provisional version 1 `SystemManifest` and `ServiceSpec` IR types, plus
   generation creation/listing, provenance recording, GC-root recording, and
   test-root atomic profile selection in the Rust store/activator. PID 1,

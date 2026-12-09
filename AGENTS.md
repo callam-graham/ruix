@@ -46,13 +46,24 @@ the development host's `ruix-dev-1` key (repository-local Git config), and
 GitHub web-interface merges would be refused by `ruix pull`. Phase 10 (user
 profiles, `docs/profiles.md`) passed its gate (2026-12-09,
 `bootstrap/test-user-profiles.sh` and the `profiles.yml` workflow with
-Docker and Podman; next is Phase 11): `ruix install`, `upgrade`, `remove`,
+Docker and Podman): `ruix install`, `upgrade`, `remove`,
 `list-generations`, `roll-back` and `switch-generation` manage per-user
 profiles in the user's own store (`<state>/store`, no root); packages are
 `<module.scm>[:<root>]`; `ruix shell [--container]` runs commands through
 unprivileged Bubblewrap with that store at `/ruix/store`; `ruix pack`
 writes reproducible tarballs and OCI images. Tests: `cargo test -p ruix-cli
---test phase10_profiles` (needs `rustc` and Bubblewrap). Phase 5's two-generation
+--test phase10_profiles` (needs `rustc` and Bubblewrap). Phase 11 (live
+systems, `docs/live-systems.md`) passed its gate (2026-12-09, QEMU scripts
+`bootstrap/test-qemu-live.sh`, `test-qemu-daemon.sh`,
+`test-qemu-installer.sh`; next is Phase 12): images carry a real store at
+`/ruix` and `/sbin/ruix` (`ruix image --ruix`); `ruix-init` takes `reload
+<manifest>` on its control socket (`/run/ruix/ctl.sock`); `ruix system
+switch`, `ruix deploy` (with `ruix store missing` and `ruix system
+receive`) and `ruix daemon` (shared store, per-user roots and profiles
+under `/ruix/var/profiles/per-user`). A static musl `ruix` needs
+`x86_64-linux-musl-gcc` (on the development host, put
+`~/.local/musl-tools/bin` on PATH). QEMU gate scripts hard-link the source
+store: only make copied directories writable when cleaning up. Phase 5's two-generation
 QEMU reboot rollback gate passed. The [Phase 7 plan](docs/phase7-bootstrap.md)
 records the trust-reduction ladder (R1-R6) from the
 [Opus 5.5 review](docs/phase6-review-opus55.md). `ruix seeds [--json] <module.scm>`
