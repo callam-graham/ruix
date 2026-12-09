@@ -72,9 +72,12 @@ the `graft` builtin and `ruix system describe`; `ruix lint [--cve]
 (`RUIX_CHANNEL_PATH=name=dir` for checkouts); `ruix delete-generations`,
 `ruix system install`, generation kernels and boot files from manifest
 provenance (`kernel`, `initrd-busybox`, `image-tools`, `ssh-shim`); the
-`ca-certificates` package. The private homelab channel lives at
-`~/Projects/ruix-homelab` (cyhm from can-you-hear-me; its source is an
-origin imported with `ruix import-seed`), signed like this one. Phase 5's two-generation
+`ca-certificates` package. can-you-hear-me is public: its `cyhm-1.0.0`
+package is in this channel (`scheme/lib/cyhm.scm`, `scheme/chains/cyhm.scm`,
+from its GitHub archive). The private homelab channel lives at
+`~/Projects/ruix-homelab` (cyhm's homelab configuration, service profile
+and graft, importing `channel:ruix/scheme/lib/cyhm.scm`; private projects
+go there), signed like this one. Phase 5's two-generation
 QEMU reboot rollback gate passed. The [Phase 7 plan](docs/phase7-bootstrap.md)
 records the trust-reduction ladder (R1-R6) from the
 [Opus 5.5 review](docs/phase6-review-opus55.md). `ruix seeds [--json] <module.scm>`

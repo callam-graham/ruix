@@ -161,32 +161,19 @@ pub fn lint(rest: &[String]) -> Result<(), String> {
         crates.dedup();
         let client = client()?;
         for ((name, version), ids) in osv_crates(&crates)? {
-            let mut serious = false;
-            let mut notes = Vec::new();
-            for id in &ids {
-                // RustSec's informational advisories (unmaintained,
-                // unsound) are warnings; the rest are vulnerabilities.
-                let advisory: serde_json::Value = client
-                    .get(format!("https://api.osv.dev/v1/vulns/{id}"))
-                    .send()
-                    .and_then(|r| r.error_for_status())
-                    .and_then(|r| r.json())
-                    .unwrap_or_default();
-                let informational = advisory["database_specific"]["informational"]
-                    .as_str()
-                    .or_else(|| {
-                        advisory["affected"][0]["database_specific"]["informational"].as_str()
-                    })
-                    .map(str::to_owned);
-                let summary = advisory["summary"].as_str().unwrap_or("").to_owned();
-                match informational {
-                    Some(kind) => notes.push(format!("{id} ({kind}): {summary}")),
-                    None => {
-                        serious = true;
-                        notes.push(format!("{id}: {summary}"));
-                    }
-                }
-            }
+            let advisories: Vec<(String, serde_json::Value)> = ids
+                .iter()
+                .map(|id| {
+                    let advisory = client
+                        .get(format!("https://api.osv.dev/v1/vulns/{id}"))
+                        .send()
+                        .and_then(|r| r.error_for_status())
+                        .and_then(|r| r.json())
+                        .unwrap_or_default();
+                    (id.clone(), advisory)
+                })
+                .collect();
+            let (serious, notes) = classify(&advisories);
             if serious {
                 vulnerable += 1;
             }
@@ -220,6 +207,60 @@ pub fn lint(rest: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn aliases(advisory: &serde_json::Value) -> Vec<String> {
+    advisory["aliases"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// RustSec's informational advisories (unmaintained, unsound).
+fn informational(advisory: &serde_json::Value) -> Option<String> {
+    advisory["database_specific"]["informational"]
+        .as_str()
+        .or_else(|| advisory["affected"][0]["database_specific"]["informational"].as_str())
+        .map(str::to_owned)
+}
+
+/// Whether a crate's OSV advisories include a vulnerability, and one note
+/// per advisory. Informational ones are warnings. The same advisory in two
+/// databases (a GHSA copy of a RUSTSEC one) is reported once, by its
+/// RUSTSEC ID, with the RUSTSEC classification.
+fn classify(advisories: &[(String, serde_json::Value)]) -> (bool, Vec<String>) {
+    let mut serious = false;
+    let mut notes = Vec::new();
+    for (id, advisory) in advisories {
+        let linked: Vec<&(String, serde_json::Value)> = advisories
+            .iter()
+            .filter(|(other, a)| {
+                other != id && (aliases(advisory).contains(other) || aliases(a).contains(id))
+            })
+            .collect();
+        if !id.starts_with("RUSTSEC-")
+            && linked
+                .iter()
+                .any(|(other, _)| other.starts_with("RUSTSEC-"))
+        {
+            continue;
+        }
+        let kind =
+            informational(advisory).or_else(|| linked.iter().find_map(|(_, a)| informational(a)));
+        let summary = advisory["summary"].as_str().unwrap_or("").trim();
+        match kind {
+            Some(kind) => notes.push(format!("{id} ({kind}): {summary}")),
+            None => {
+                serious = true;
+                notes.push(format!("{id}: {summary}"));
+            }
+        }
+    }
+    (serious, notes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,5 +272,33 @@ mod tests {
             Some(("serde-json".into(), "1.0.2".into()))
         );
         assert_eq!(crate_of("https://example.org/serde-1.0.crate"), None);
+    }
+
+    use serde_json::json;
+
+    #[test]
+    fn ghsa_copies_take_their_rustsec_classification() {
+        let unsound = vec![
+            (
+                "GHSA-x".to_owned(),
+                json!({"aliases": ["RUSTSEC-1"], "summary": "copy"}),
+            ),
+            (
+                "RUSTSEC-1".to_owned(),
+                json!({"aliases": ["GHSA-x"], "summary": "unsound thing",
+                       "database_specific": {"informational": "unsound"}}),
+            ),
+        ];
+        assert_eq!(
+            classify(&unsound),
+            (false, vec!["RUSTSEC-1 (unsound): unsound thing".to_owned()])
+        );
+        let vulnerable = vec![
+            ("GHSA-y".to_owned(), json!({"summary": "unlinked"})),
+            ("RUSTSEC-2".to_owned(), json!({"summary": "overflow"})),
+        ];
+        let (serious, notes) = classify(&vulnerable);
+        assert!(serious);
+        assert_eq!(notes.len(), 2);
     }
 }

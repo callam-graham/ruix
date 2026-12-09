@@ -385,6 +385,18 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Between Phases 12 and 13 — 2026-12-09:** can-you-hear-me went
+  public, so its package moved into this channel as `cyhm-1.0.0`
+  (`scheme/lib/cyhm.scm`, from the GitHub archive of `fe5dd18`; 213 pinned
+  crates with no advisories). `ruix-homelab` keeps the homelab's
+  configuration, profile and graft and imports it. The homelab gate passed
+  again with it (`docs/phase12-records/homelab-gate.log`). A dependency
+  audit (`docs/security-updates.md`) found OpenSSH 9.9p2 affected by
+  CVE-2026-123158 (on CISA's exploited list; stock ruix systems not
+  exposed), OpenSSL 3.6 out of support, Linux 6.12.73 behind on four
+  exploited-list fixes, unpatched musl and BusyBox CVEs, and R5's ruix pin
+  on vulnerable crates. `ruix lint --cve` now folds GHSA copies into their
+  RustSec advisories.
 - **Phase 12 — 2026-12-09 (gate passed):** security updates, importers and
   the first homelab service (`docs/security-updates.md`).
   - **Grafts:** a `graft` builtin rewrites a package's references (file

@@ -2,8 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Phase 12 gate, homelab services and grafts: a QEMU machine runs
-# can-you-hear-me's `cyhm serve` as a ruix service, from the cyhm package
-# the private ruix-homelab channel builds on the source-built Rust. The
+# can-you-hear-me's `cyhm serve` as a ruix service, from the ruix channel's
+# cyhm package (built on the source-built Rust) and the private
+# ruix-homelab channel's configuration and service profile. The
 # host checks its HTTP API (token refused and accepted, a transcript
 # polished). Then a configuration fix reaches the running system as a
 # graft: the service profile is rewritten onto cyhm-config-1.1 without

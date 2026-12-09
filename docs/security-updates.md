@@ -82,16 +82,21 @@ Paths must stay inside the channel. Derivation IDs depend on content, not
 location, so the same commits give the same derivations whether the
 recipes come from a pull or a checkout.
 
-## Homelab packages: the `ruix-homelab` channel
+## Homelab packages: cyhm and the `ruix-homelab` channel
 
-A private channel holds the homelab's packages. It lives outside this
-repository, at `~/Projects/ruix-homelab`, to be pushed to the homelab's
-Forgejo.
+- **`cyhm-1.0.0`** (`scheme/lib/cyhm.scm`, `scheme/chains/cyhm.scm`),
+  can-you-hear-me's dictation service, is in this channel. It is built
+  from a pinned commit's GitHub archive
+  (github.com/callam-graham/can-you-hear-me) by the source-built rustc
+  1.98.1, with all 213 crates pinned (`cyhm-crates.scm`). To move it,
+  check the new lock file with `ruix lint --cve --cargo-lock`, then update
+  the commit, the archive's hash and `ruix import crates` output together.
 
-- **`cyhm-0.1.0`**, can-you-hear-me's dictation service. It is built from
-  a pinned commit by the source-built rustc 1.98.1, with all 211 crates
-  pinned. The repository is private, so the source is an origin that is
-  imported into the building store with its SHA-256 checked, not fetched.
+A private channel holds what is specific to the homelab, and packages of
+projects that stay private. It lives outside this repository, at
+`~/Projects/ruix-homelab`, to be pushed to the homelab's Forgejo, and
+imports `channel:ruix/scheme/lib/cyhm.scm`:
+
 - **cyhm's configuration** is two versioned packages, `cyhm-config-1.0`
   and `-1.1`. The API token is a secret, so it is a system static file,
   not a store object.
@@ -118,6 +123,68 @@ packages and deploys the graft over SSH.
 - **CA certificates.** Running cyhm also showed that ruix systems had none.
   `scheme/lib/ca-certificates.scm` packages Mozilla's bundle; services
   point `SSL_CERT_FILE` at it.
+
+### Dependency audit, 2026-12-09
+
+A full pass over what ruix builds: `ruix lint --cve` on every lock file,
+and a manual check of the C packages against NVD, CISA's Known Exploited
+Vulnerabilities catalogue (2026.12.08), the Debian and Alpine trackers and
+upstream advisories. The recipes apply no security patches.
+
+**Rust lock files** (`ruix lint --cve --cargo-lock`):
+
+| Lock file | Result |
+|---|---|
+| ruix (`Cargo.lock`) | No vulnerabilities. Warnings for Steel's dependencies: `im-rc`, `sized-chunks` (unsound, RUSTSEC-2026-0255), `bitmaps`, `bincode`, `chrono` (unmaintained) |
+| can-you-hear-me `fe5dd18` | None |
+| R5 ruix pin (`ruix-crates.scm`, 9efb2b4) | `curve25519-dalek` 4.1.3, `libsqlite3-sys` 0.30.1 (bundled SQLite), `serde_json` 1.0.154, `url` 2.5.8, all fixed in ruix's current lock file. The pin has to move |
+| R5 uutils 0.12.0 | `zip` 8.6.0 (path traversal and more) and `lru` are in its lock file but not compiled: ruix builds only `--features echo` (`cargo tree`). `rustix` 1.1.4 (unsound, informational) is compiled |
+| rustc 1.98.1's vendored crates (compiler, bootstrap, cargo) | Cargo's `rustls`, `h2`, `rustls-webpki`, `libz-sys`; `serde_json`, `url`, `tar`, `rkyv`, `ruzstd` and others. ruix runs cargo `--offline` on hash-pinned, vendored sources, so none of the network paths run. Fixed by a newer Rust (1.100.1 is current) |
+
+`ruix lint --cve` now reports a GitHub (GHSA) copy of a RustSec advisory
+once, under its RUSTSEC ID and classification, so copies of informational
+advisories are no longer errors.
+
+**System packages, by priority:**
+
+1. **OpenSSH 9.9p2** (10.6p2 is current). **CVE-2026-123158**, on CISA's
+   exploited list: with musl and no PAM, sshd accepts an over-long
+   password for an account whose shadow field is `*` when some other
+   account has a `$5$`/`$6$`/bcrypt hash. ruix matches the build
+   conditions and writes `*` for every account, but writes no `$` hashes
+   and every sshd configuration it ships sets `PasswordAuthentication no`,
+   so a stock ruix system is not exposed. Setting a password (BusyBox
+   `passwd`) with password logins on would be. Several more sshd and
+   client CVEs are fixed between 9.9p2 and 10.6p2. 10.x adds
+   `sshd-auth`, which the recipe must install.
+2. **OpenSSL 3.6.0.** The 3.6 series is out of support; about 60
+   advisories are fixed in 3.6.1–3.6.5. ruix builds only static libcrypto
+   for OpenSSH and the kernel's `extract-cert`, which use little of what
+   they cover. Move to 3.5.10 (LTS) or 4.x.
+3. **Linux 6.12.73** (6.12.121 is current). Four kernel CVEs on CISA's
+   exploited list are fixed since. Checked against the built
+   configuration, CVE-2026-53362 (IPv6) applies; CVE-2026-31431
+   (`algif_aead`) and CVE-2026-53266 (ebtables) are not built;
+   CVE-2026-46300 (ESP) needs `CAP_NET_ADMIN`, since `USER_NS` is off.
+4. **musl 1.2.5**, unpatched: CVE-2025-26519 (iconv out-of-bounds write);
+   CVE-2026-107891 (`regcomp` integer overflows, reachable through
+   BusyBox's grep, sed and awk); CVE-2026-6042. Every static binary embeds
+   it, so the fix (1.2.6 plus the advisory patches) means rebuilding them.
+5. **BusyBox 1.37.0** (1.38.0 is current): archive extraction outside the
+   target directory (tar, cpio, unzip), escape sequences (tar, netstat),
+   udhcpc and passwd/group parsing bugs, among others. httpd, ftpd and
+   TLS, where several others are, are not built. Some are fixed only by
+   Debian's and Alpine's patches.
+6. **zlib 1.3.2**: CVE-2026-85091 in `gz_write`, which OpenSSH does not
+   use.
+7. **Build tools** (xz 5.6.4, Perl, Python, tar, gzip, patch, gawk): CVEs
+   in archive and regex handling. Inputs are hash-pinned, so these matter
+   less; update them with the chain.
+
+e2fsprogs, mtools, libcap and Bubblewrap are current with no open CVEs.
+coreutils 9.4's `split` CVE does not apply, since only `cp` is used.
+Syslinux 6.03 has no CVEs but is unmaintained. The deliberately old
+bootstrap tools only ever process pinned inputs, and never ship.
 
 ## Not yet
 
