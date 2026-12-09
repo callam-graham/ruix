@@ -45,6 +45,27 @@ trusted-key = ruix-github-1:<base64 public key>
 builds everything locally. Releases are deduplicated across the
 `substitutes-*` tags, so list every release.
 
+## The ruix channel
+
+This repository is itself a channel, introduced at commit `1405cca1`
+(2026-12-09) and signed by the development host's key `ruix-dev-1`
+(`.ruix-authorizations`; the introduction is in `keys/channel-introduction`):
+
+```text
+[channel ruix]
+url = https://github.com/callam-graham/ruix.git
+branch = main
+introduction = 1405cca16448db2563da0df3a2c9501a74e067cb
+signer = SHA256:AmcQu4kXNtUtA9+/sVvnCovAgAzorFLAhoXi3kc9IiA
+```
+
+So every commit on `main` from then on must be SSH-signed by an
+authorised key. Changes cannot be merged through GitHub's web interface.
+`bootstrap/test-channel.sh` (and the `channel.yml` workflow, on a GitHub
+runner) pulls the channel into fresh directories and checks rollback. It
+also checks that a fork's unsigned and unauthorised commits are refused,
+and prints the IR hash of every chain module.
+
 ## Commands
 
 ```sh
