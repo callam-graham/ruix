@@ -1,4 +1,4 @@
-# Python 3.13.9 for x86_64, static, built by the native GCC 13.4.0 for
+# Python 3.13.18 for x86_64, static, built by the native GCC 13.4.0 for
 # ruix (Phase 7 R3). Replaces the python-build-standalone runtime that
 # Rust's bootstrap (x.py) used.
 #

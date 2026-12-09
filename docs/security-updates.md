@@ -186,6 +186,35 @@ coreutils 9.4's `split` CVE does not apply, since only `cp` is used.
 Syslinux 6.03 has no CVEs but is unmaintained. The deliberately old
 bootstrap tools only ever process pinned inputs, and never ship.
 
+### Security update, 2026-12-09
+
+The audit's fixes, applied together, since musl, OpenSSL, zlib, Perl and
+Python feed every later stage (the whole chain from R2's cross compiler
+on is rebuilt):
+
+| Package | From | To | Notes |
+|---|---|---|---|
+| OpenSSH | 9.9p2 | 10.6p2 | CVE-2026-123158 and the other sshd and client fixes. Installs `libexec/sshd-auth`; sshd configurations name it with `SshdAuthPath` |
+| OpenSSL | 3.6.0 | 3.5.10 | 3.5 is the LTS series (to 2030); 3.6 is out of support |
+| Linux | 6.12.73 | 6.12.121 | Also the API headers in the system musl |
+| musl | 1.2.5 | 1.2.6 + patches | Every musl build (the cross and native toolchains, the system musl, Rust's). `musl-1.2.6-security.patch`: ten upstream commits since 1.2.6 (CVE-2026-6042, CVE-2026-107891; strtod, scanf, qsort, DNS, error-string and popen fixes) |
+| BusyBox | 1.37.0 | 1.38.0 + patches | `busybox-1.38.0-security.patch`: Debian's eight CVE fixes and three of Alpine's. The configuration enables `FEATURE_PATH_TRAVERSAL_PROTECTION` and keeps TLS out (1.38's new `SSL_SERVER` would pull it in) |
+| zlib | 1.3.2 | 1.4 | |
+| Build tools | xz 5.6.4, Perl 5.42.0, Python 3.13.9, tar 1.34, gzip 1.13, patch 2.8, gawk 5.3.0 | xz 5.8.5, Perl 5.42.3, Python 3.13.18, tar 1.35, gzip 1.15, patch 2.8.1, gawk 5.4.2 | |
+| R5's ruix | 9efb2b4 | 8bc1fb9 | Its lock file has no advisories |
+
+Every new tarball was checked against its upstream signature or published
+digest before being pinned. The patches are vendored in
+`scheme/lib/bash/` and applied by the build scripts, as Guix keeps its
+patches with its recipes.
+
+Left as they are: the deliberately old bootstrap tools; GCC 13.4.0 and
+binutils 2.43.1 (low-severity, build-time CVEs, and the compiler is the
+chain's most expensive step); Rust 1.98.1 (no Rust advisories affect it;
+its vendored Cargo crates' network code does not run offline); uutils
+0.12.0; Steel's unmaintained `im-rc` and `sized-chunks`, which wait on
+Steel.
+
 ## Not yet
 
 - **CVE data for non-crate sources:** the system packages (BusyBox,

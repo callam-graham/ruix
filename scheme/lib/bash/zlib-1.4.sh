@@ -1,4 +1,4 @@
-# zlib 1.3.2, static, built by the native GCC 13.4.0 for ruix (Phase 7
+# zlib 1.4, static, built by the native GCC 13.4.0 for ruix (Phase 7
 # R2.12), for OpenSSH. zlib's configure is not autoconf: it takes neither
 # --build/--host nor --disable-nls. Static only, so OpenSSH needs no libz.so
 # at run time.

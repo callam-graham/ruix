@@ -77,8 +77,8 @@ genuine=$work/genuine
 summary "$work/genuine.err"
 [[ $(summary "$work/genuine.err") == "built 0,"* ]] || fail "genuine run built something"
 profile=$(grep -- '-core-profile-out$' "$work/genuine.out")
-zlib=$(grep -- '-zlib-1.3.2-out$' "$work/genuine.out")
-ssh=$(grep -- '-openssh-9.9p2-out$' "$work/genuine.out")
+zlib=$(grep -- '-zlib-1.4-out$' "$work/genuine.out")
+ssh=$(grep -- '-openssh-10.6p2-out$' "$work/genuine.out")
 
 # Build-time inputs of the samples, substituted too, so the local builds
 # below need no substitutes and start from published outputs.
@@ -105,7 +105,7 @@ plan = json.load(open(sys.argv[1]))
 by_id = {drv_id(d): d for d in plan["derivations"]}
 if not {r["id"] for r in plan["roots"]} <= by_id.keys():
     sys.exit("derivation IDs do not match the plan's roots")
-samples = {"core-profile", "zlib-1.3.2", "openssh-9.9p2"}
+samples = {"core-profile", "zlib-1.4", "openssh-10.6p2"}
 names = {by_id[i["id"]]["name"] for d in plan["derivations"] if d["name"] in samples
          for i in d.get("inputs", {}).values() if i.get("kind") == "derivation"}
 print("\n".join(sorted(names - samples)))

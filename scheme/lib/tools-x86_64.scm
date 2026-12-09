@@ -24,7 +24,7 @@
 
 ;; The compiler: GCC 13.4.0 with the native binutils. CC names the
 ;; static-only musl as its sysroot, so every program is static.
-(define x86-static-musl "musl-1.2.5-x86_64-static")
+(define x86-static-musl "musl-1.2.6-x86_64-static")
 (define x86-compiler (list "gcc-13.4.0" "binutils-2.43.1" x86-static-musl))
 (define x86-cc-env
   (append
@@ -95,9 +95,9 @@
                 "2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9"
                 (gnu-mirror "grep/grep-3.12.tar.xz") "tar.xz" "grep-3.12" gnu-x86_64-sh x86-make
                 (list (environment "CONFIGURE_FLAGS" "--disable-perl-regexp")))
-   (x86-package "gawk-5.3.0" "gawk-5.3.0.tar.xz"
-                "ca9c16d3d11d0ff8c69d79dc0b47267e1329a69b39b799895604ed447d3ca90b"
-                (gnu-mirror "gawk/gawk-5.3.0.tar.xz") "tar.xz" "gawk-5.3.0" gnu-x86_64-sh x86-make
+   (x86-package "gawk-5.4.2" "gawk-5.4.2.tar.xz"
+                "b95e4909533b5f988c6b5e5539b3b3ddf76e7d7df02ca2e5b5b7d6f62db78e6a"
+                (gnu-mirror "gawk/gawk-5.4.2.tar.xz") "tar.xz" "gawk-5.4.2" gnu-x86_64-sh x86-make
                 (list (environment "CONFIGURE_FLAGS" "--disable-extensions --disable-pma")))
    (x86-package "coreutils-9.4" "coreutils-9.4.tar.xz"
                 "ea613a4cf44612326e917201bbbcdfbd301de21ffc3b59b6e5c07e040b275e52"
@@ -110,22 +110,22 @@
    (x86-package "findutils-4.10.0" "findutils-4.10.0.tar.xz"
                 "1387e0b67ff247d2abde998f90dfbf70c1491391a59ddfecb8ae698789f0a4f5"
                 (gnu-mirror "findutils/findutils-4.10.0.tar.xz") "tar.xz" "findutils-4.10.0" gnu-x86_64-sh x86-make (list))
-   (x86-package "patch-2.8" "patch-2.8.tar.xz"
-                "f87cee69eec2b4fcbf60a396b030ad6aa3415f192aa5f7ee84cad5e11f7f5ae3"
-                (gnu-mirror "patch/patch-2.8.tar.xz") "tar.xz" "patch-2.8" gnu-x86_64-sh x86-make (list))
-   (x86-package "tar-1.34" "tar-1.34.tar.xz"
-                "63bebd26879c5e1eea4352f0d03c991f966aeb3ddeb3c7445c902568d5411d28"
-                (gnu-mirror "tar/tar-1.34.tar.xz") "tar.xz" "tar-1.34" gnu-x86_64-sh x86-make (list run-as-root-env))
-   (x86-package "gzip-1.13" "gzip-1.13.tar.xz"
-                "7454eb6935db17c6655576c2e1b0fabefd38b4d0936e0f87f48cd062ce91a057"
-                (gnu-mirror "gzip/gzip-1.13.tar.xz") "tar.xz" "gzip-1.13" gnu-x86_64-sh x86-make (list))
+   (x86-package "patch-2.8.1" "patch-2.8.1.tar.xz"
+                "3240c7959c5347c8ed347e3c4201c0337bf4240d5cf09d68889e58eeaba30e17"
+                (gnu-mirror "patch/patch-2.8.1.tar.xz") "tar.xz" "patch-2.8.1" gnu-x86_64-sh x86-make (list))
+   (x86-package "tar-1.35" "tar-1.35.tar.xz"
+                "4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16"
+                (gnu-mirror "tar/tar-1.35.tar.xz") "tar.xz" "tar-1.35" gnu-x86_64-sh x86-make (list run-as-root-env))
+   (x86-package "gzip-1.15" "gzip-1.15.tar.xz"
+                "9aa0cc780dec156b8282844833b342ab7cb08c25d2cd9a1869cdd0df31deff48"
+                (gnu-mirror "gzip/gzip-1.15.tar.xz") "tar.xz" "gzip-1.15" gnu-x86_64-sh x86-make (list))
    ;; live-bootstrap pins the .tar.bz2 (176d510c...), which the unpack
    ;; builtin can't read; the .tar.gz is signed by the same key and unpacks
    ;; to an identical tree.
-   (x86-package "xz-5.6.4" "xz-5.6.4.tar.gz"
-                "269e3f2e512cbd3314849982014dc199a7b2148cf5c91cedc6db629acdf5e09b"
-                (list "https://github.com/tukaani-project/xz/releases/download/v5.6.4/xz-5.6.4.tar.gz")
-                "tar.gz" "xz-5.6.4" gnu-x86_64-sh x86-make
+   (x86-package "xz-5.8.5" "xz-5.8.5.tar.gz"
+                "7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789"
+                (list "https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz")
+                "tar.gz" "xz-5.8.5" gnu-x86_64-sh x86-make
                 (list (environment "CONFIGURE_FLAGS" "--disable-shared --disable-doc")))
    (x86-step "bzip2-1.0.8-x86_64" "bzip2-1.0.8.tar.gz" "tar.gz" "bzip2-1.0.8" bzip2-x86_64-sh x86-make (list))
    (x86-package "m4-1.4.19" "m4-1.4.19.tar.xz"
@@ -135,15 +135,15 @@
 ;; The build tools, newest first; the i686 ones remain behind them for
 ;; anything not yet replaced.
 (define x86-new-tools
-  (list "make-4.4.1" "bash-5.2.15" "coreutils-9.4" "sed-4.8" "grep-3.12" "gawk-5.3.0"
-        "diffutils-3.10" "findutils-4.10.0" "patch-2.8" "tar-1.34" "gzip-1.13" "xz-5.6.4"
+  (list "make-4.4.1" "bash-5.2.15" "coreutils-9.4" "sed-4.8" "grep-3.12" "gawk-5.4.2"
+        "diffutils-3.10" "findutils-4.10.0" "patch-2.8.1" "tar-1.35" "gzip-1.15" "xz-5.8.5"
         "bzip2-1.0.8-x86_64" "m4-1.4.19"))
 (define x86-tools (append x86-new-tools x86-compiler))
 
 ;; Step 1b: tools built with the step-1 tools: bison and flex (parsers),
 ;; bc and Perl (Linux's build needs all four). Their pregenerated parsers
 ;; and scanners are used as shipped (R3 exception).
-(include-text perl-5.42.0-sh "bash/perl-5.42.0.sh")
+(include-text perl-5.42.3-sh "bash/perl-5.42.3.sh")
 (define tools-x86_64-2
   (declarations
    tools-x86_64
@@ -160,8 +160,8 @@
                 (gnu-mirror "bc/bc-1.08.1.tar.xz") "tar.xz" "bc-1.08.1" gnu-x86_64-sh
                 (append (list "flex-2.6.4" "bison-3.8.2") x86-new-tools)
                 (list (environment "MAKE_FLAGS" "MAKEINFO=true")))
-   (x86-package "perl-5.42.0" "perl-5.42.0.tar.xz"
-                "73cf6cc1ea2b2b1c110a18c14bbbc73a362073003893ffcedc26d22ebdbdd0c3"
-                (list "https://www.cpan.org/src/5.0/perl-5.42.0.tar.xz") "tar.xz" "perl-5.42.0" perl-5.42.0-sh
+   (x86-package "perl-5.42.3" "perl-5.42.3.tar.xz"
+                "c9387e1473a1866935cb047ece7c2e0a80767a3acdecb79d4a375f8a95970ddc"
+                (list "https://www.cpan.org/src/5.0/perl-5.42.3.tar.xz") "tar.xz" "perl-5.42.3" perl-5.42.3-sh
                 x86-new-tools (list (environment "STATIC_MUSL" (string-append "@input:" x86-static-musl))))))
-(define x86-tools-2 (append (list "perl-5.42.0" "bc-1.08.1" "flex-2.6.4" "bison-3.8.2") x86-tools))
+(define x86-tools-2 (append (list "perl-5.42.3" "bc-1.08.1" "flex-2.6.4" "bison-3.8.2") x86-tools))

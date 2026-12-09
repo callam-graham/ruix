@@ -1,13 +1,16 @@
 ;; Phase 7 R2, step 10: from the i686 bootstrap to x86_64-unknown-linux-musl.
 ;; GCC 4.7.4 (i686) builds cross binutils 2.43.1 and a GCC 10.5 cross
-;; compiler: first C-only against the musl 1.2.5 headers, which builds musl
+;; compiler: first C-only against the musl 1.2.6 headers, which builds musl
 ;; for x86_64, then C/C++ against that musl. Scripts: scheme/lib/bash/.
 (import "platform.scm")
 (import "live-bootstrap.scm")
 (import "gcc-deps.scm")
 
 (include-text binutils-2.43.1-sh "bash/binutils-2.43.1.sh")
-(include-text musl-1.2.5-x86_64-sh "bash/musl-1.2.5-x86_64.sh")
+(include-text musl-1.2.6-x86_64-sh "bash/musl-1.2.6-x86_64.sh")
+;; Upstream security fixes since musl 1.2.6, for every musl build of it.
+(include-text musl-1.2.6-security-patch "bash/musl-1.2.6-security.patch")
+(define musl-patch (generated-file "step/musl-1.2.6-security.patch" musl-1.2.6-security-patch))
 (include-text gcc-10.5.0-cross-sh "bash/gcc-10.5.0-cross.sh")
 
 (define x86_64-triplet "x86_64-unknown-linux-musl")
@@ -36,9 +39,12 @@
 ;; unpack package and `dir` its top directory, moved into place by the
 ;; script's src_unpack from @build/src.
 (define (cross-step name step script archives unpacked dir tools env)
+  (cross-step-with-files name step script archives (list) unpacked dir tools env))
+;; The same, with further generated files (patches).
+(define (cross-step-with-files name step script archives files unpacked dir tools env)
   (live-bootstrap-bash-step*
    name step "ruix.sh" archives
-   (list (generated-file "step/ruix.sh" script))
+   (cons (generated-file "step/ruix.sh" script) files)
    tools env
    (if (equal? unpacked "") (list) (list (list "src-tree" unpacked)))
    (if (equal? unpacked "") (list) (list (copy-tree "src-tree" dir (string-append "src/" dir) "writable")))))
@@ -48,8 +54,8 @@
    gcc-4.7.4
    (source "binutils-2.43.1.tar.xz" "13f74202a3c4c51118b797a39ea4200d3f6cfbe224da6d1d95bb938480132dfd"
            (gnu-mirror "binutils/binutils-2.43.1.tar.xz") "source")
-   (source "musl-1.2.5.tar.gz" "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
-           (list "https://musl.libc.org/releases/musl-1.2.5.tar.gz") "source")
+   (source "musl-1.2.6.tar.gz" "d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a"
+           (list "https://musl.libc.org/releases/musl-1.2.6.tar.gz") "source")
    (source "gcc-10.5.0.tar.xz" "25109543fdf46f397c347b5d8b7a2c7e5694a5a51cce4b9c6e1ea8a71ca307c1"
            (gnu-mirror "gcc/gcc-10.5.0/gcc-10.5.0.tar.xz") "source")
    (unpack "binutils-2.43.1-source" ruix-system "binutils-2.43.1.tar.xz" "tar.xz")
@@ -58,29 +64,29 @@
    (cross-step "binutils-2.43.1-cross" "" binutils-2.43.1-sh (list)
                "binutils-2.43.1-source" "binutils-2.43.1" gcc-4.7.4-tools
                (cons (environment "HOST" musl-triplet) host-musl-env))
-   (cross-step "musl-1.2.5-headers" "" musl-1.2.5-x86_64-sh (list "musl-1.2.5.tar.gz")
+   (cross-step-with-files "musl-1.2.6-headers" "" musl-1.2.6-x86_64-sh (list "musl-1.2.6.tar.gz") (list musl-patch)
                "" "" gcc-4.7.4-tools
                (list (environment "MUSL_HEADERS_ONLY" "1")))
    (cross-step "gcc-10.5.0-cross-stage1" "gcc-10.5.0" gcc-10.5.0-cross-sh (list)
                "gcc-10.5.0-source" "gcc-10.5.0"
-               (append (list "binutils-2.43.1-cross" "musl-1.2.5-headers") gcc-4.7.4-tools)
+               (append (list "binutils-2.43.1-cross" "musl-1.2.6-headers") gcc-4.7.4-tools)
                (append depstyle-env (list (environment "GCC_STAGE" "1")
-                     (environment "SYSROOT" "@input:musl-1.2.5-headers")
+                     (environment "SYSROOT" "@input:musl-1.2.6-headers")
                      (environment "CROSS_BINUTILS" "@input:binutils-2.43.1-cross")
                      (environment "HOST_MUSL" "@input:musl-1.1.24-as")
                      (environment "HOST_MUSL_LIBDIR" (musl-libdir "musl-1.1.24-as"))
                      (environment "GMP" "@input:gmp-6.2.1")
                      (environment "MPFR" "@input:mpfr-4.1.0")
                      (environment "MPC" "@input:mpc-1.2.1"))))
-   (cross-step "musl-1.2.5-x86_64" "" musl-1.2.5-x86_64-sh (list "musl-1.2.5.tar.gz")
-               "" "" (append (list "gcc-10.5.0-cross-stage1" "binutils-2.43.1-cross" "musl-1.2.5-headers")
+   (cross-step-with-files "musl-1.2.6-x86_64" "" musl-1.2.6-x86_64-sh (list "musl-1.2.6.tar.gz") (list musl-patch)
+               "" "" (append (list "gcc-10.5.0-cross-stage1" "binutils-2.43.1-cross" "musl-1.2.6-headers")
                              gcc-4.7.4-tools)
                (list (environment "MUSL_HEADERS_ONLY" "0")))
    (cross-step "gcc-10.5.0-cross" "gcc-10.5.0" gcc-10.5.0-cross-sh (list)
                "gcc-10.5.0-source" "gcc-10.5.0"
-               (append (list "binutils-2.43.1-cross" "musl-1.2.5-x86_64") gcc-4.7.4-tools)
+               (append (list "binutils-2.43.1-cross" "musl-1.2.6-x86_64") gcc-4.7.4-tools)
                (append depstyle-env (list (environment "GCC_STAGE" "2")
-                     (environment "SYSROOT" "@input:musl-1.2.5-x86_64")
+                     (environment "SYSROOT" "@input:musl-1.2.6-x86_64")
                      (environment "CROSS_BINUTILS" "@input:binutils-2.43.1-cross")
                      (environment "HOST_MUSL" "@input:musl-1.1.24-as")
                      (environment "HOST_MUSL_LIBDIR" (musl-libdir "musl-1.1.24-as"))
@@ -92,12 +98,12 @@
 ;; by the GCC 10.5 cross compiler as static x86_64 programs. This is the
 ;; toolchain that replaces the Buildroot SDK seed.
 (include-text gcc-13.4.0-sh "bash/gcc-13.4.0.sh")
-(include-text musl-1.2.5-x86_64-static-sh "bash/musl-1.2.5-x86_64-static.sh")
+(include-text musl-1.2.6-x86_64-static-sh "bash/musl-1.2.6-x86_64-static.sh")
 ;; Binary tool variable name (AR) to its program name (ar).
 (define (binutils-program tool)
   (cond ((equal? tool "AR") "ar") ((equal? tool "RANLIB") "ranlib") ((equal? tool "NM") "nm")
         ((equal? tool "STRIP") "strip") ((equal? tool "OBJDUMP") "objdump") (else "readelf")))
-(define cross-tools (append (list "gcc-10.5.0-cross" "binutils-2.43.1-cross" "musl-1.2.5-x86_64")
+(define cross-tools (append (list "gcc-10.5.0-cross" "binutils-2.43.1-cross" "musl-1.2.6-x86_64")
                             gcc-4.7.4-tools))
 (define native-x86_64
   (declarations
@@ -114,13 +120,13 @@
    (unpack "gmp-6.3.0-source" ruix-system "gmp-6.3.0.tar.xz" "tar.xz")
    (unpack "mpfr-4.1.1-source" ruix-system "mpfr-4.1.1.tar.xz" "tar.xz")
    (unpack "mpc-1.3.1-source" ruix-system "mpc-1.3.1.tar.gz" "tar.gz")
-   (cross-step "musl-1.2.5-x86_64-static" "" musl-1.2.5-x86_64-static-sh (list "musl-1.2.5.tar.gz")
+   (cross-step-with-files "musl-1.2.6-x86_64-static" "" musl-1.2.6-x86_64-static-sh (list "musl-1.2.6.tar.gz") (list musl-patch)
                "" "" cross-tools (list))
    (cross-step "binutils-2.43.1" "" binutils-2.43.1-sh (list)
-               "binutils-2.43.1-source" "binutils-2.43.1" (cons "musl-1.2.5-x86_64-static" cross-tools)
+               "binutils-2.43.1-source" "binutils-2.43.1" (cons "musl-1.2.6-x86_64-static" cross-tools)
                (list (environment "HOST" x86_64-triplet)
                      ;; Static programs: link against the static-only musl.
-                     (environment "CC" "x86_64-unknown-linux-musl-gcc --sysroot=@input:musl-1.2.5-x86_64-static")
+                     (environment "CC" "x86_64-unknown-linux-musl-gcc --sysroot=@input:musl-1.2.6-x86_64-static")
                      (environment "AR" "x86_64-unknown-linux-musl-ar")
                      (environment "RANLIB" "x86_64-unknown-linux-musl-ranlib")
                      (environment "NM" "x86_64-unknown-linux-musl-nm")
@@ -128,13 +134,13 @@
    (live-bootstrap-bash-step**
     "gcc-13.4.0" "" "ruix.sh" (list)
     (list (generated-file "step/ruix.sh" gcc-13.4.0-sh))
-    (append (list "binutils-2.43.1" "musl-1.2.5-x86_64-static") cross-tools)
+    (append (list "binutils-2.43.1" "musl-1.2.6-x86_64-static") cross-tools)
     ;; Configured as native, so name the x86_64 binary tools explicitly
     ;; rather than whatever `ar` comes first on PATH.
     (append
      depstyle-env
-     (list (environment "MUSL" "@input:musl-1.2.5-x86_64")
-           (environment "STATIC_MUSL" "@input:musl-1.2.5-x86_64-static")
+     (list (environment "MUSL" "@input:musl-1.2.6-x86_64")
+           (environment "STATIC_MUSL" "@input:musl-1.2.6-x86_64-static")
            (environment "NATIVE_BINUTILS" "@input:binutils-2.43.1"))
      (apply append
             (map (lambda (tool)
@@ -150,7 +156,7 @@
           (copy-tree "mpc-src" "mpc-1.3.1" "src/mpc-1.3.1" "writable"))
     ;; The new compiler's target-library configure scripts run test
     ;; programs, which link dynamically against musl by default.
-    (list (runtime-mount "/lib/ld-musl-x86_64.so.1" "musl-1.2.5-x86_64" "lib/libc.so")))))
+    (list (runtime-mount "/lib/ld-musl-x86_64.so.1" "musl-1.2.6-x86_64" "lib/libc.so")))))
 
 ;; A compiler functional check: compile `source` (file `file`) with
 ;; `argv` (inputs named by label), run the program, and verify its
@@ -194,7 +200,7 @@
    (compiler-check
     "gcc-10.5.0-cross-check"
     (list (list "gcc" "gcc-10.5.0-cross") (list "binutils" "binutils-2.43.1-cross")
-          (list "musl" "musl-1.2.5-x86_64"))
+          (list "musl" "musl-1.2.6-x86_64"))
     (list "@input:gcc/bin/x86_64-unknown-linux-musl-g++" "-O2" "-static" "-o" "hello" "hello.cc")
     (list (environment "PATH" "@input:gcc/bin:@input:binutils/bin"))
     "hello.cc" cxx-check-program (cxx-check-answers "10.5.0"))))
@@ -207,7 +213,7 @@
    (compiler-check
     "gcc-13.4.0-check"
     (list (list "gcc" "gcc-13.4.0") (list "binutils" "binutils-2.43.1")
-          (list "musl" "musl-1.2.5-x86_64"))
+          (list "musl" "musl-1.2.6-x86_64"))
     (list "@input:gcc/bin/g++" "-O2" "-static" "-o" "hello" "hello.cc")
     (list (environment "PATH" "@input:gcc/bin:@input:binutils/bin"))
     "hello.cc" cxx-check-program (cxx-check-answers "13.4.0"))))

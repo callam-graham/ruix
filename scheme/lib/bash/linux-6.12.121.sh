@@ -1,4 +1,4 @@
-# Linux 6.12.73 for x86_64, for ruix (Phase 7 R2.12), built by the native
+# Linux 6.12.121 for x86_64, for ruix (Phase 7 R2.12), built by the native
 # GCC 13.4.0. Replaces the Phase 3 ruix-linux-config and ruix-linux-build
 # helpers. With LINUX_STAGE=config the output is share/linux/config, the
 # x86_64_defconfig configuration (as before); otherwise that configuration
@@ -13,8 +13,8 @@
 
 src_unpack() {
     # build.sh enters "${dirname}" after unpacking.
-    dirname=linux-6.12.73
-    xz -dc "${DISTFILES}/linux-6.12.73.tar.xz" | tar --no-same-owner -xf -
+    dirname=linux-6.12.121
+    xz -dc "${DISTFILES}/linux-6.12.121.tar.xz" | tar --no-same-owner -xf -
 }
 
 src_prepare() {

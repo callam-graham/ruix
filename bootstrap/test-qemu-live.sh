@@ -94,7 +94,7 @@ manifest = {
         "/etc/ruix/revision": name + "\n",
         "/etc/ruix/authorized-keys": deploy_pub + "\n",
         "/etc/ruix/ssh/authorized_keys": pub,
-        "/etc/ruix/ssh/sshd_config": "Port 22\nListenAddress 0.0.0.0\nHostKey /etc/ruix/ssh/ssh_host_ed25519_key\nPidFile /run/sshd.pid\nAuthorizedKeysFile /etc/ruix/ssh/authorized_keys\nPermitRootLogin yes\nPasswordAuthentication no\nPubkeyAuthentication yes\nUsePAM no\nSshdSessionPath /libexec/sshd-session\n",
+        "/etc/ruix/ssh/sshd_config": "Port 22\nListenAddress 0.0.0.0\nHostKey /etc/ruix/ssh/ssh_host_ed25519_key\nPidFile /run/sshd.pid\nAuthorizedKeysFile /etc/ruix/ssh/authorized_keys\nPermitRootLogin yes\nPasswordAuthentication no\nPubkeyAuthentication yes\nUsePAM no\nSshdSessionPath /libexec/sshd-session\nSshdAuthPath /libexec/sshd-auth\n",
     },
     "activation": [],
     "services": {
@@ -127,8 +127,8 @@ PY
 }
 web_loop() { echo "while true; do echo $1 > /run/web-version; BB sleep 1; done"; }
 gen1=$(make_generation first "$(web_loop v1)")
-extra=$(cd "$store/store" && ls -d *-zlib-1.3.2-out | head -n1)
-[[ -n $extra ]] || { echo "no zlib-1.3.2 output in RUIX_SOURCE_STORE" >&2; exit 2; }
+extra=$(cd "$store/store" && ls -d *-zlib-1.4-out | head -n1)
+[[ -n $extra ]] || { echo "no zlib-1.4 output in RUIX_SOURCE_STORE" >&2; exit 2; }
 kernel_path=/ruix/store/${kernel#"$source_store/store/"}
 gen2=$(make_generation second "$(web_loop v2)" "$extra" "$kernel_path")
 gen3=$(make_generation broken "echo starting; exit 1" "$extra")

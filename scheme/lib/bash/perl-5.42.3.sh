@@ -1,7 +1,7 @@
-# Perl 5.42.0 for x86_64, static (no dynamic loading: every extension is
+# Perl 5.42.3 for x86_64, static (no dynamic loading: every extension is
 # linked in), built by the native GCC 13.4.0 for ruix (Phase 7 R2.12).
 #
-# A ruix step after live-bootstrap's perl-5.42.0 Configure options, but
+# A ruix step after live-bootstrap's perl-5.42.3 Configure options, but
 # with the release's pregenerated Configure, headers and Unicode tables
 # used as shipped (R3 exception) rather than regenerated. config.over pins
 # what Configure would otherwise read from the build host (uname,
@@ -15,8 +15,8 @@ src_unpack() {
 
 src_prepare() {
     cat > config.over <<'OVER'
-osvers=6.12.73
-myuname="linux ruix 6.12.73 x86_64 gnulinux "
+osvers=6.12.121
+myuname="linux ruix 6.12.121 x86_64 gnulinux "
 cf_time="Thu Jan  1 00:00:00 UTC 1970"
 cf_by=ruix
 cf_email=ruix@localhost

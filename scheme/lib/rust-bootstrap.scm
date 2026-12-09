@@ -49,14 +49,14 @@
 (define (rust-xpy version prev llvm extra)
   (system-step (string-append "rustc-" version) rustc-xpy-sh
                (list (string-append "rustc-" version "-src.tar.xz")) "" "" (list)
-               (append (list system-musl prev llvm "gcc-13.4.0-shared" "python-3.13.9" "openssl-3.6.0")
+               (append (list system-musl prev llvm "gcc-13.4.0-shared" "python-3.13.18" "openssl-3.5.10")
                        extra)
                (list (environment "VERSION" version)
                      (environment "PREV" (string-append "@input:" prev))
                      (environment "LLVM" (string-append "@input:" llvm))
                      (environment "GCC" "@input:gcc-13.4.0-shared")
                      (environment "MUSL" (string-append "@input:" system-musl))
-                     (environment "OPENSSL" "@input:openssl-3.6.0"))
+                     (environment "OPENSSL" "@input:openssl-3.5.10"))
                system-musl-mounts))
 
 ;; The system musl with PTHREAD_KEYS_MAX 256 (glibc's value) instead of
@@ -64,13 +64,14 @@
 ;; keys ("ran out of TLS keys", mrustc issue #388). Only that rustc uses
 ;; it, as its C library and program interpreter (it is dynamically linked,
 ;; so that it can load proc macros); rustc builds by rustc do not need it.
-(define rust-musl "musl-1.2.5-keys256")
+(define rust-musl "musl-1.2.6-keys256")
 (define rust-musl-sh
   (string-append
-   musl-1.2.5-system-sh
+   musl-1.2.6-system-sh
    "
-# musl-1.2.5-keys256: the system musl with 256 thread-local keys.
+# musl-1.2.6-keys256: the system musl with 256 thread-local keys.
 src_prepare() {
+    patch -p1 < \"${base_dir}/musl-1.2.6-security.patch\"
     sed -i -E 's/^#define PTHREAD_KEYS_MAX[ ]+128$/#define PTHREAD_KEYS_MAX 256/' include/limits.h
     grep -q '^#define PTHREAD_KEYS_MAX 256$' include/limits.h
 }
@@ -86,21 +87,21 @@ src_prepare() {
    (apply declarations (map rust-ladder-source rust-ladder-sources))
    (unpack "mrustc-0.12.0-source" ruix-system "mrustc-0.12.0.tar.gz" "tar.gz")
    (system-step "mrustc-0.12.0" mrustc-0.12.0-sh (list) "mrustc-0.12.0-source" "mrustc-0.12.0" (list)
-                (list system-musl "zlib-1.3.2")
+                (list system-musl "zlib-1.4")
                 (list (environment "MUSL" (string-append "@input:" system-musl))
-                      (environment "ZLIB" "@input:zlib-1.3.2"))
+                      (environment "ZLIB" "@input:zlib-1.4"))
                 (list))
    (system-step "llvm-rust-1.90.0" llvm-rust-1.90.0-sh (list "rustc-1.90.0-src.tar.xz") "" "" (list)
-                (list system-musl "cmake-3.31.10" "python-3.13.9")
+                (list system-musl "cmake-3.31.10" "python-3.13.18")
                 (list (environment "MUSL" (string-append "@input:" system-musl)))
                 (list))
-   (system-step rust-musl rust-musl-sh (list "musl-1.2.5.tar.gz") "" "" (list)
-                (list "linux-headers-6.12.73")
-                (list (environment "LINUX_HEADERS" "@input:linux-headers-6.12.73")) (list))
-   ;; perl-5.42.0 configures cargo's vendored OpenSSL.
+   (system-step rust-musl rust-musl-sh (list "musl-1.2.6.tar.gz") "" "" (list musl-patch)
+                (list "linux-headers-6.12.121")
+                (list (environment "LINUX_HEADERS" "@input:linux-headers-6.12.121")) (list))
+   ;; perl-5.42.3 configures cargo's vendored OpenSSL.
    (system-step "rustc-1.90.0-mrustc" rustc-1.90.0-mrustc-sh (list "rustc-1.90.0-src.tar.xz") "" "" (list)
-                (list rust-musl "gcc-13.4.0-shared" "mrustc-0.12.0" "llvm-rust-1.90.0" "perl-5.42.0"
-                      "python-3.13.9")
+                (list rust-musl "gcc-13.4.0-shared" "mrustc-0.12.0" "llvm-rust-1.90.0" "perl-5.42.3"
+                      "python-3.13.18")
                 (list (environment "MUSL" (string-append "@input:" rust-musl))
                       (environment "GCC" "@input:gcc-13.4.0-shared")
                       (environment "MRUSTC" "@input:mrustc-0.12.0")
@@ -145,7 +146,7 @@ src_prepare() {
    (rust-xpy "1.95.0" "rustc-1.94.1" "llvm-rust-1.90.0" (list))
    ;; 1.96.1 and later need LLVM 21 or later: the LLVM 22 of 1.98.1.
    (system-step "llvm-rust-1.98.1" llvm-rust-1.98.1-sh (list "rustc-1.98.1-src.tar.xz") "" "" (list)
-                (list system-musl "cmake-3.31.10" "python-3.13.9")
+                (list system-musl "cmake-3.31.10" "python-3.13.18")
                 (list (environment "MUSL" (string-append "@input:" system-musl)))
                 (list))
    (rust-xpy "1.96.1" "rustc-1.95.0" "llvm-rust-1.98.1" (list))

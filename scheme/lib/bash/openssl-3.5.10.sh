@@ -1,7 +1,7 @@
-# libcrypto from OpenSSL 3.6.0, static, with headers, for Linux's
+# libcrypto from OpenSSL 3.5.10, static, with headers, for Linux's
 # certificate tools (extract-cert), built by the native GCC 13.4.0 for ruix
 # (Phase 7 R2.12). Replaces the Alpine libcrypto the Phase 3 kernel build
-# imported. Configure is Perl (perl-5.42.0 from the R2.12 tools).
+# imported. Configure is Perl (perl-5.42.3 from the R2.12 tools).
 
 src_unpack() {
     # build.sh enters "${dirname}" after unpacking.

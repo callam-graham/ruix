@@ -385,6 +385,14 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Security update — 2026-12-09 (in progress):** the audit's fixes
+  (`docs/security-updates.md`): OpenSSH 10.6p2, OpenSSL 3.5.10 LTS, Linux
+  6.12.121, musl 1.2.6 with ten upstream fixes (every musl build), BusyBox
+  1.38.0 with Debian's and Alpine's security patches (path-traversal
+  protection on, TLS off), zlib 1.4, newer xz, Perl, Python, tar, gzip,
+  patch and gawk, and R5's ruix pin moved to 8bc1fb9. The whole chain is
+  rebuilt from R2's cross compiler on; R2.12's recorded outputs are
+  re-recorded, and the QEMU gates re-run on the new system.
 - **Between Phases 12 and 13 — 2026-12-09:** can-you-hear-me went
   public, so its package moved into this channel as `cyhm-1.0.0`
   (`scheme/lib/cyhm.scm`, from the GitHub archive of `fe5dd18`; 213 pinned

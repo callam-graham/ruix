@@ -1,4 +1,4 @@
-# musl 1.2.5 for x86_64, for ruix (Phase 7 R2.10).
+# musl 1.2.6 for x86_64, for ruix (Phase 7 R2.10).
 #
 # A ruix step. With MUSL_HEADERS_ONLY=1 only the headers are installed (no
 # compiler needed): the sysroot the first cross GCC is configured against.
@@ -10,12 +10,13 @@
 
 src_unpack() {
     # build.sh enters "${dirname}" after unpacking.
-    dirname=musl-1.2.5
-    tar -xzf "${DISTFILES}/musl-1.2.5.tar.gz"
+    dirname=musl-1.2.6
+    tar -xzf "${DISTFILES}/musl-1.2.6.tar.gz"
 }
 
 src_prepare() {
-    :
+    # Upstream security fixes since 1.2.6 (musl-1.2.6-security.patch).
+    patch -p1 < "${base_dir}/musl-1.2.6-security.patch"
 }
 
 src_configure() {

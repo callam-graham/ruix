@@ -25,7 +25,7 @@ r() { "$ruix" "$@"; }
 
 echo "user: $(id -un) (uid $(id -u))"
 r install "$module:core-profile" --bwrap "$bwrap" | sed -n 1p
-r install "$module:zlib-1.3.2" --bwrap "$bwrap" | sed -n 1p
+r install "$module:zlib-1.4" --bwrap "$bwrap" | sed -n 1p
 test -L "$RUIX_STATE_DIR/profiles/default/current/lib/libz.a" || { echo "zlib not in profile" >&2; exit 1; }
 r roll-back
 test ! -L "$RUIX_STATE_DIR/profiles/default/current/lib/libz.a" || { echo "rollback kept zlib" >&2; exit 1; }

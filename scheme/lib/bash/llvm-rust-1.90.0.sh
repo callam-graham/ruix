@@ -1,5 +1,5 @@
 # LLVM 20 from rustc 1.90.0's src/llvm-project, for the Rust chain, built by
-# the native GCC 13.4.0 with CMake 3.31.10 and Python 3.13.9 for ruix
+# the native GCC 13.4.0 with CMake 3.31.10 and Python 3.13.18 for ruix
 # (Phase 7 R4). This is the LLVM rustc 1.90.0 ships with; mrustc's
 # rustc 1.90.0 and the following x.py builds link it (static libraries,
 # llvm-config). Options follow mrustc's minicargo.mk (X86 only here, no

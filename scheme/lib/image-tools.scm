@@ -70,7 +70,7 @@
            "source")
    (system-step "syslinux-6.03" syslinux-6.03-sh (list "syslinux-6.03.tar.xz") "" ""
                 (list (generated-file "step/syslinux-6.03-buildroot.patch" syslinux-6.03-patch))
-                (list system-musl "nasm-3.01" "perl-5.42.0")
+                (list system-musl "nasm-3.01" "perl-5.42.3")
                 (list (environment "MUSL" (string-append "@input:" system-musl))
                       (environment "NASM" "@input:nasm-3.01"))
                 (list))

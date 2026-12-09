@@ -1,4 +1,4 @@
-# Linux 6.12.73 user-space API headers for x86_64, for ruix (Phase 7
+# Linux 6.12.121 user-space API headers for x86_64, for ruix (Phase 7
 # R2.12). Replaces the Phase 3 ruix-linux-headers helper: `make headers`
 # (host programs built by the native GCC 13.4.0, static), then every
 # generated .h under usr/include is copied to include/ (headers_install
@@ -7,8 +7,8 @@
 
 src_unpack() {
     # build.sh enters "${dirname}" after unpacking.
-    dirname=linux-6.12.73
-    xz -dc "${DISTFILES}/linux-6.12.73.tar.xz" | tar -xf -
+    dirname=linux-6.12.121
+    xz -dc "${DISTFILES}/linux-6.12.121.tar.xz" | tar -xf -
 }
 
 src_prepare() {

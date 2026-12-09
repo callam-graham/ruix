@@ -32,8 +32,8 @@ one() {
   echo "$m"
 }
 core=$(one '*-core-profile-out')
-kernel_obj=$(one '*-linux-6.12.73-out')
-busybox_obj=$(one '*-busybox-1.37.0-out')
+kernel_obj=$(one '*-linux-6.12.121-out')
+busybox_obj=$(one '*-busybox-1.38.0-out')
 shim_obj=$(one '*-setgroups-shim-out')
 tools=$(one '*-image-tools-profile-out')
 profile1=${RUIX_HOMELAB_PROFILE:-$(one '*-homelab-profile-out')}
@@ -99,7 +99,7 @@ manifest = {
         # The API token is a secret: a static file, not part of the store.
         "/etc/cyhm/server.token": token + "\n",
         "/etc/ruix/ssh/authorized_keys": pub,
-        "/etc/ruix/ssh/sshd_config": "Port 22\nListenAddress 0.0.0.0\nHostKey /etc/ruix/ssh/ssh_host_ed25519_key\nPidFile /run/sshd.pid\nAuthorizedKeysFile /etc/ruix/ssh/authorized_keys\nPermitRootLogin yes\nPasswordAuthentication no\nPubkeyAuthentication yes\nUsePAM no\nSshdSessionPath /libexec/sshd-session\n",
+        "/etc/ruix/ssh/sshd_config": "Port 22\nListenAddress 0.0.0.0\nHostKey /etc/ruix/ssh/ssh_host_ed25519_key\nPidFile /run/sshd.pid\nAuthorizedKeysFile /etc/ruix/ssh/authorized_keys\nPermitRootLogin yes\nPasswordAuthentication no\nPubkeyAuthentication yes\nUsePAM no\nSshdSessionPath /libexec/sshd-session\nSshdAuthPath /libexec/sshd-auth\n",
     },
     "activation": [],
     "services": {

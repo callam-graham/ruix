@@ -104,8 +104,11 @@ native x86_64-musl GCC 13.4.0 (per-step entries: `stage0`, `mes`, `tcc`,
 `ruix build scheme/chains/r2-system.scm` (R2.12) continues with static
 x86_64 build tools, the Phase 3–5 system packages (musl, BusyBox, zlib,
 OpenSSL, OpenSSH, Linux headers), a helper-free `core-profile` and the
-Linux 6.12.73 kernel (entries `tools-x86_64`, `system-x86_64`,
-`linux-x86_64`). The
+Linux 6.12.121 kernel (entries `tools-x86_64`, `system-x86_64`,
+`linux-x86_64`). Security patches are vendored next to the build scripts
+(`scheme/lib/bash/musl-1.2.6-security.patch` for every musl build,
+`busybox-1.38.0-security.patch`), Guix-style, and listed in
+`docs/security-updates.md`. The
 builder sets `RUIX_BUILD_CORES` (host value or available parallelism, not
 hashed) in every sandbox; heavy R4 steps use it for `make -j`. Heavy
 builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted build scripts live in
@@ -130,8 +133,8 @@ builds from hex0 to rustc 1.98.1 in a fresh store (compare two runs'
 `record-r4`; input `source_tools` builds with the source-built ruix and
 Bubblewrap of `scheme/chains/r5.scm`, the R5 fixed point). R5's
 `scheme/lib/ruix-self.scm` pins a ruix commit; regenerate
-`scheme/lib/ruix-crates.scm` with `bootstrap/gen-crate-sources.py` when
-moving it. On main, `chain.yml`
+`scheme/lib/ruix-crates.scm` with `ruix import crates` when moving it
+(check the lock file with `ruix lint --cve --cargo-lock` first). On main, `chain.yml`
 publishes every store output no `substitutes-*` release has yet (each
 stage's roots and runtime closures, and the build-time tools, so recipes
 can build on the chain from substitutes alone) as signed substitutes to

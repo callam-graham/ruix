@@ -1,5 +1,5 @@
 # LLVM 22 from rustc 1.98.1's src/llvm-project, for the Rust chain, built by
-# the native GCC 13.4.0 with CMake 3.31.10 and Python 3.13.9 for ruix
+# the native GCC 13.4.0 with CMake 3.31.10 and Python 3.13.18 for ruix
 # (Phase 7 R4). This is the LLVM rustc 1.98.1 ships with; the x.py builds
 # of rustc 1.96.1 to 1.98.1 link it (static libraries, llvm-config), as
 # they need LLVM 21 or later. Same configuration as llvm-rust-1.90.0.sh.

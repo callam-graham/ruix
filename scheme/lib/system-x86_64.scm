@@ -1,9 +1,10 @@
 ;; Phase 7 R2.12, step 2: the Phase 3-5 system packages rebuilt on the R2
-;; toolchain: musl 1.2.5 (with its dynamic loader), BusyBox 1.37.0, zlib
-;; 1.3.2, OpenSSL 3.6.0 (static libcrypto), OpenSSH 9.9p2 and the Linux
-;; 6.12.73 API headers, and the core profile the Phase 5 image boots. Same versions
-;; and configurations as the Buildroot-SDK-era recipes (bootstrap/examples,
-;; crates/source/src/bin/ruix-*-build.rs), but compiled by the native
+;; toolchain: musl 1.2.6 (with its dynamic loader), BusyBox 1.38.0, zlib
+;; 1.4, OpenSSL 3.5.10 (static libcrypto), OpenSSH 10.6p2 and the Linux
+;; 6.12.121 API headers, and the core profile the Phase 5 image boots. The
+;; configurations of the Buildroot-SDK-era recipes (bootstrap/examples,
+;; crates/source/src/bin/ruix-*-build.rs), at the versions and with the
+;; security patches of the 2026-12-09 update, but compiled by the native
 ;; GCC 13.4.0 with the x86_64 build tools (scheme/lib/tools-x86_64.scm),
 ;; under bash 5.2 as /bin/sh, with no Buildroot SDK, BusyBox, musl-loader or
 ;; host make seed. Scripts: scheme/lib/bash/.
@@ -11,16 +12,17 @@
 (import "live-bootstrap.scm")
 (import "tools-x86_64.scm")
 
-(include-text musl-1.2.5-system-sh "bash/musl-1.2.5-system.sh")
-(include-text busybox-1.37.0-sh "bash/busybox-1.37.0.sh")
+(include-text musl-1.2.6-system-sh "bash/musl-1.2.6-system.sh")
+(include-text busybox-1.38.0-sh "bash/busybox-1.38.0.sh")
 (include-text busybox-config "../../bootstrap/busybox/ruix.config")
-(include-text zlib-1.3.2-sh "bash/zlib-1.3.2.sh")
-(include-text openssh-9.9p2-sh "bash/openssh-9.9p2.sh")
-(include-text openssl-3.6.0-sh "bash/openssl-3.6.0.sh")
-(include-text linux-headers-6.12.73-sh "bash/linux-headers-6.12.73.sh")
+(include-text busybox-1.38.0-security-patch "bash/busybox-1.38.0-security.patch")
+(include-text zlib-1.4-sh "bash/zlib-1.4.sh")
+(include-text openssh-10.6p2-sh "bash/openssh-10.6p2.sh")
+(include-text openssl-3.5.10-sh "bash/openssl-3.5.10.sh")
+(include-text linux-headers-6.12.121-sh "bash/linux-headers-6.12.121.sh")
 
 ;; The system C library, its name as an input label and package.
-(define system-musl "musl-1.2.5")
+(define system-musl "musl-1.2.6")
 ;; Programs linked against the system musl need its dynamic loader to run
 ;; during the build (configure test programs) and in the audit.
 (define system-musl-mounts
@@ -56,15 +58,16 @@
         (list "bin/ssh" "ssh" "bin/ssh")
         (list "bin/ssh-keygen" "ssh" "bin/ssh-keygen")
         (list "sbin/sshd" "ssh" "sbin/sshd")
-        (list "libexec/sshd-session" "ssh" "libexec/sshd-session")))
+        (list "libexec/sshd-session" "ssh" "libexec/sshd-session")
+        (list "libexec/sshd-auth" "ssh" "libexec/sshd-auth")))
 (define (system-profile name links extra)
   (package name ruix-system
     (phase-derivation-with-mounts
      "coreutils" "bin/cp"
      (append (list (package-input "coreutils" "coreutils-9.4" "out")
-                   (package-input "busybox" "busybox-1.37.0" "out")
+                   (package-input "busybox" "busybox-1.38.0" "out")
                    (package-input "musl" system-musl "out")
-                   (package-input "ssh" "openssh-9.9p2" "out"))
+                   (package-input "ssh" "openssh-10.6p2" "out"))
              (map (lambda (input) (package-input (car input) (cadr input) "out")) extra))
      (list (ordinary-output "out"))
      (list
@@ -108,47 +111,48 @@
 (define system-x86_64
   (declarations
    tools-x86_64-2
-   (source "openssl-3.6.0.tar.gz" "b6a5f44b7eb69e3fa35dbf15524405b44837a481d43d81daddde3ff21fcbb8e9"
-           (list "https://github.com/openssl/openssl/releases/download/openssl-3.6.0/openssl-3.6.0.tar.gz")
+   (source "openssl-3.5.10.tar.gz" "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03"
+           (list "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz")
            "source")
-   (unpack "openssl-3.6.0-source" ruix-system "openssl-3.6.0.tar.gz" "tar.gz")
-   (source "busybox-1.37.0.tar.bz2" "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4"
-           (list "https://busybox.net/downloads/busybox-1.37.0.tar.bz2"
-                 "https://sources.buildroot.net/busybox/busybox-1.37.0.tar.bz2")
+   (unpack "openssl-3.5.10-source" ruix-system "openssl-3.5.10.tar.gz" "tar.gz")
+   (source "busybox-1.38.0.tar.bz2" "34f9ea6ff8636f2c9241153b9114eefa9e65674a45318ae1ef95bb5f31c53bb2"
+           (list "https://busybox.net/downloads/busybox-1.38.0.tar.bz2"
+                 "https://sources.buildroot.net/busybox/busybox-1.38.0.tar.bz2")
            "source")
-   (source "zlib-1.3.2.tar.xz" "d7a0654783a4da529d1bb793b7ad9c3318020af77667bcae35f95d0e42a792f3"
-           (list "https://zlib.net/zlib-1.3.2.tar.xz"
-                 "https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.xz"
-                 "https://sources.buildroot.net/libzlib/zlib-1.3.2.tar.xz")
+   (source "zlib-1.4.tar.xz" "4f11c512053d7bab8d9e9b89bde3575add3e4c50a383b42ef6cb837035fc5a7c"
+           (list "https://zlib.net/zlib-1.4.tar.xz"
+                 "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.xz"
+                 "https://sources.buildroot.net/libzlib/zlib-1.4.tar.xz")
            "source")
-   (source "openssh-9.9p2.tar.gz" "91aadb603e08cc285eddf965e1199d02585fa94d994d6cae5b41e1721e215673"
-           (list "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-9.9p2.tar.gz") "source")
-   (source "linux-6.12.73.tar.xz" "4059d394cbf8e9548df36d37e0b8a80c4409ac4e14ecc5019a72a770ef7b41ba"
-           (list "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.73.tar.xz") "source")
-   (unpack "zlib-1.3.2-source" ruix-system "zlib-1.3.2.tar.xz" "tar.xz")
-   (unpack "openssh-9.9p2-source" ruix-system "openssh-9.9p2.tar.gz" "tar.gz")
-   (system-step system-musl musl-1.2.5-system-sh (list "musl-1.2.5.tar.gz") "" "" (list)
-                (list "linux-headers-6.12.73")
-                (list (environment "LINUX_HEADERS" "@input:linux-headers-6.12.73")) (list))
-   (system-step "busybox-1.37.0" busybox-1.37.0-sh (list "busybox-1.37.0.tar.bz2") "" ""
-                (list (generated-file "busybox.config" busybox-config))
+   (source "openssh-10.6p2.tar.gz" "9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b"
+           (list "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz") "source")
+   (source "linux-6.12.121.tar.xz" "7b2d2012e6ec4014dd5c4762100e110bc48ee03852ca687afde8a21e85d62608"
+           (list "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.121.tar.xz") "source")
+   (unpack "zlib-1.4-source" ruix-system "zlib-1.4.tar.xz" "tar.xz")
+   (unpack "openssh-10.6p2-source" ruix-system "openssh-10.6p2.tar.gz" "tar.gz")
+   (system-step system-musl musl-1.2.6-system-sh (list "musl-1.2.6.tar.gz") "" "" (list musl-patch)
+                (list "linux-headers-6.12.121")
+                (list (environment "LINUX_HEADERS" "@input:linux-headers-6.12.121")) (list))
+   (system-step "busybox-1.38.0" busybox-1.38.0-sh (list "busybox-1.38.0.tar.bz2") "" ""
+                (list (generated-file "busybox.config" busybox-config)
+                      (generated-file "step/busybox-1.38.0-security.patch" busybox-1.38.0-security-patch))
                 (list system-musl) (list (environment "MUSL" (string-append "@input:" system-musl)))
                 system-musl-mounts)
-   (system-step "zlib-1.3.2" zlib-1.3.2-sh (list) "zlib-1.3.2-source" "zlib-1.3.2" (list)
+   (system-step "zlib-1.4" zlib-1.4-sh (list) "zlib-1.4-source" "zlib-1.4" (list)
                 (list system-musl) (list (environment "MUSL" (string-append "@input:" system-musl)))
                 system-musl-mounts)
    ;; Static libcrypto, for OpenSSH and Linux's certificate tools.
-   (system-step "openssl-3.6.0" openssl-3.6.0-sh (list) "openssl-3.6.0-source" "openssl-3.6.0" (list)
-                (list system-musl "perl-5.42.0")
+   (system-step "openssl-3.5.10" openssl-3.5.10-sh (list) "openssl-3.5.10-source" "openssl-3.5.10" (list)
+                (list system-musl "perl-5.42.3")
                 (list (environment "MUSL" (string-append "@input:" system-musl)))
                 system-musl-mounts)
-   (system-step "openssh-9.9p2" openssh-9.9p2-sh (list) "openssh-9.9p2-source" "openssh-9.9p2" (list)
-                (list system-musl "zlib-1.3.2" "openssl-3.6.0")
+   (system-step "openssh-10.6p2" openssh-10.6p2-sh (list) "openssh-10.6p2-source" "openssh-10.6p2" (list)
+                (list system-musl "zlib-1.4" "openssl-3.5.10")
                 (list (environment "MUSL" (string-append "@input:" system-musl))
-                      (environment "ZLIB" "@input:zlib-1.3.2")
-                      (environment "OPENSSL" "@input:openssl-3.6.0"))
+                      (environment "ZLIB" "@input:zlib-1.4")
+                      (environment "OPENSSL" "@input:openssl-3.5.10"))
                 system-musl-mounts)
-   (system-step "linux-headers-6.12.73" linux-headers-6.12.73-sh (list "linux-6.12.73.tar.xz") "" ""
+   (system-step "linux-headers-6.12.121" linux-headers-6.12.121-sh (list "linux-6.12.121.tar.xz") "" ""
                 (list) (list) (list) (list))
    core-profile
    setgroups-shim))
