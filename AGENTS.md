@@ -26,8 +26,10 @@ fixed-output fetch derivations use IR version 3; ordinary builds remain offline.
 Phase 6 is closed as superseded by Phase 7 (2026-12-08; closing entry in
 `plan.md`). Phase 7 (Guix-style source bootstrap) is complete (2026-12-08): every
 output is built from pinned sources starting at the stage0 hex0 seed, and
-the SDK-era Phase 3–6 entry points are retired. Phases 8–12 (approved
-2026-12-08; detail in `docs/roadmap-after-phase7.md`) are in the plan;
+the SDK-era Phase 3–6 entry points are retired. Phases 8–13 (8–12 approved
+2026-12-08; Phase 11 gained the shared daemon store and Phase 13, the final
+Guix comparison, was added 2026-12-09; detail in
+`docs/roadmap-after-phase7.md`) are in the plan;
 Phase 8's gate passed (2026-12-09, `bootstrap/test-substitute-trust.sh`
 checks tamper, signature and content-hash refusal and a local rebuild
 against the published releases). Phase 9 (channels) passed its gate

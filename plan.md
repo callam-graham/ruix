@@ -321,7 +321,7 @@ trust boundary from the concrete chain; do not assert a seed-size target in adva
 
 **Excluded:** Removing hardware/firmware trust or every runtime-environment assumption.
 
-### Phases 8–12 (adopted 2026-12-08)
+### Phases 8–13 (8–12 adopted 2026-12-08; Phase 13 added 2026-12-09)
 
 The [roadmap after Phase 7](docs/roadmap-after-phase7.md) holds each phase's
 deliverables; its gates are the completion gates here.
@@ -341,13 +341,27 @@ deliverables; its gates are the completion gates here.
   upgrade and roll back without root; a container shell sees only the
   requested packages; a packed OCI image runs.
 - **Phase 11: Live system operations.** `ruix system reconfigure` without
-  reboot, `ruix deploy` over SSH, an installer image. Gate: a live service
-  change in the QEMU system; a failed activation keeps the old generation;
-  a remote QEMU machine deployed over SSH.
+  reboot, `ruix deploy` over SSH, an installer image, and a shared
+  daemon-owned store for every user of a ruix system (added 2026-12-09).
+  Gate: a live service change in the QEMU system; a failed activation
+  keeps the old generation; a remote QEMU machine deployed over SSH; two
+  unprivileged users installing through the daemon share outputs, cannot
+  add untrusted ones, and keep their generations through GC.
 - **Phase 12: Security updates and breadth.** Grafts, importers and an
   updater, `ruix lint`, CVE checks, homelab packages, aarch64. Gate: a
   grafted fix reaches a system without rebuilding dependents; a set of
   homelab services runs from ruix packages.
+- **Phase 13 (final): Comparison with Guix.** Fetch the latest Guix
+  source (pinned commit and hash) and compare ruix with it area by area
+  in `docs/guix-comparison.md`: what is present, partial, different by
+  design or missing, and a ranked list of shortfalls with proposed
+  follow-up work. Not a plan to copy Guix. Gate: every area has a status
+  with references to both code bases; the shortfalls and proposals are
+  reviewed with the maintainer before any is scheduled.
+
+Deferred: running the Phase 10 OCI image under a container runtime on the
+homelab itself (the gate ran it under Docker and Podman on a GitHub runner;
+the development LXC has neither), possibly after Phase 13.
 
 ## 7. Deferred Decisions
 

@@ -144,11 +144,27 @@ in `docs/profiles.md`). `ruix home` and relocatable packs remain.
 without a reboot (activation plus supervisor service replacement, with
 reboot still available for kernel changes); `ruix deploy` for remote
 machines over SSH (copy closures, substituting where possible, then
-activate); an installer image.
+activate); an installer image; a **shared store** for every user of a
+ruix system (added 2026-12-09).
+
+The shared store follows Guix's daemon model. A root-owned build daemon
+owns `/ruix/store`, and users ask it for builds and substitutes over a
+Unix socket. It accepts only outputs it built itself from a derivation,
+in the existing sandbox under dedicated build accounts, or substitutes
+signed by keys that root trusts, so one user cannot place an output
+another user will run. Per-user profiles and their GC roots live under
+`/ruix/var/profiles/per-user/<user>`, registered with the daemon. Phase
+10's profile code is reused; commands reach the store through the daemon
+when it runs. Phase 10's per-user store remains the rootless mode for
+hosts without the daemon (as Nix's portable mode).
 
 **Gate:** a service configuration change is applied live in the QEMU
 system, a failed activation leaves the old generation running, and a
-remote QEMU machine is deployed over SSH.
+remote QEMU machine is deployed over SSH. In the QEMU system, two
+unprivileged users install through the daemon. An output both need is
+stored once. A user cannot add an unsigned, untrusted or mismatched
+substitute, or write to the store directly. `ruix gc` keeps every user's
+profile generations.
 
 ### Phase 12: Security updates and breadth
 
@@ -164,6 +180,49 @@ second architecture (aarch64) once the bootstrap allows.
 **Gate:** a grafted fix reaches a system without rebuilding dependents and
 the graft is visible in `ruix describe`; a set of homelab services runs from
 ruix packages.
+
+### Phase 13: Comparison with Guix (final phase, added 2026-12-09)
+
+**Scope:** An evidence-based comparison of ruix with current Guix. The
+aim is to find what ruix lacks, where its design differs and where it
+falls short, not to make ruix a Rust copy of Guix.
+
+**Deliverables:**
+
+- **The Guix sources.** Fetch the latest Guix source (the newest release
+  tag, plus `master` at a recorded commit, with its hash) and the
+  matching manual. The pinned manual in `docs/reference/guix/` is
+  updated or compared against it.
+- **`docs/guix-comparison.md`.** For each area it records how Guix does it
+  (citing Guix source files at the pinned commit), how ruix does it (code
+  and docs), and a status: present, partial, different by design, or
+  missing. The areas:
+  - the store and daemon;
+  - derivations and build isolation;
+  - the bootstrap and trust root;
+  - package definitions, build systems and package coverage;
+  - grafts;
+  - substitutes (`challenge`, `weather`);
+  - channels and authentication;
+  - profiles, `home`, `shell`, `pack` and containers;
+  - `operating-system` (bootloaders, file systems, users, networking,
+    services and Shepherd versus `ruix-init`);
+  - `system reconfigure`, `deploy` and installers;
+  - system tests;
+  - GC and store tooling (`size`, `graph`, `gc` options, `describe`);
+  - importers, updaters, `lint` and CVE checks;
+  - architectures and cross-building;
+  - documentation.
+- **A ranked shortfall list:** security and correctness first, then gaps
+  in features users rely on, then conveniences. Each entry gets an
+  effort estimate, the place where ruix's different choices (Steel and
+  IR, Rust PID 1, per-step bootstrap) help or hurt, and proposed
+  follow-up work.
+
+**Gate:** the report pins the Guix commit and archive hash it read. Every
+area has a status with references on both sides. The ranked shortfalls
+and follow-up proposals are reviewed with the maintainer before any of
+them is scheduled.
 
 ### Documentation (from R5 onward, alongside the phases)
 
@@ -226,3 +285,7 @@ make it reasonable to accept them; the gate requires a local spot check.
 ## Open questions
 
 1. Which homelab services should Phase 12 package first?
+2. Run the Phase 10 OCI image under a container runtime on the homelab
+   itself (the gate ran it under Docker and Podman on a GitHub runner;
+   the development LXC container has neither). Deferred, possibly until
+   after Phase 13.
