@@ -501,7 +501,7 @@ impl Store {
     /// hash, references) into the store and register them in one metadata
     /// transaction. On any error, unregistered objects are removed; a
     /// process crash is handled by recover().
-    pub(super) fn register_outputs(
+    pub(crate) fn register_outputs(
         &mut self,
         id: &str,
         results: &[(String, String, PathBuf, String, Vec<String>)],
@@ -693,7 +693,7 @@ pub(crate) fn remove_tree(path: &Path) -> Result<()> {
 }
 // The content hash: SHA-256 of the canonical tree stream (`ruix-tree-v1`),
 // which is also the substitute archive format (ruix-substitute's archive).
-pub(super) fn content_hash(path: &Path) -> Result<String> {
+pub(crate) fn content_hash(path: &Path) -> Result<String> {
     ruix_substitute::archive::tree_hash(path).map_err(|e| match e {
         ruix_substitute::Error::Io(e) => Error::Io(e),
         other => Error::Build(other.to_string()),

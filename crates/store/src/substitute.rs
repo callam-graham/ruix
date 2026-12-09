@@ -103,7 +103,7 @@ impl Substituter {
     /// The first trusted, well-formed info document for `path`, with the
     /// base URL it came from. Untrusted or malformed documents are reported
     /// and skipped.
-    fn find(&self, path: &str) -> Option<(String, Info)> {
+    pub(crate) fn find(&self, path: &str) -> Option<(String, Info)> {
         let basename = path.rsplit('/').next()?;
         for base in &self.urls {
             let text = match self.open(base, &format!("{basename}.info")) {
@@ -148,7 +148,7 @@ impl Substituter {
 }
 
 impl Store {
-    fn is_registered(&self, path: &str) -> Result<bool> {
+    pub(crate) fn is_registered(&self, path: &str) -> Result<bool> {
         for table in ["outputs", "seeds"] {
             let found: Option<i64> = self
                 .db
@@ -206,7 +206,7 @@ impl Store {
     }
 
     /// Substitute one store path a substitute refers to.
-    fn substitute_path(
+    pub(crate) fn substitute_path(
         &mut self,
         path: &str,
         substituter: &Substituter,
@@ -296,9 +296,22 @@ impl Store {
         dir: &Path,
         part_size: u64,
     ) -> Result<Vec<String>> {
+        let closure = self.closure(roots)?;
+        self.publish_paths(&closure, key, dir, part_size)
+    }
+
+    /// Publish exactly `paths` (not their closure) into `dir`, as
+    /// [`Store::publish`] does.
+    pub fn publish_paths(
+        &self,
+        paths: &[String],
+        key: &SecretKey,
+        dir: &Path,
+        part_size: u64,
+    ) -> Result<Vec<String>> {
         fs::create_dir_all(dir)?;
         let mut written = Vec::new();
-        for path in self.closure(roots)? {
+        for path in paths.iter().cloned() {
             let row: Option<(String, String, String, String)> = self
                 .db
                 .query_row(

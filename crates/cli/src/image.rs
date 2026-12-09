@@ -245,7 +245,7 @@ fn normalize_dir_modes(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
+pub(crate) fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
     fs::create_dir_all(dst).map_err(|e| format!("create {}: {e}", dst.display()))?;
     for entry in fs::read_dir(src).map_err(|e| format!("read {}: {e}", src.display()))? {
         let entry = entry.map_err(|e| format!("read entry in {}: {e}", src.display()))?;
@@ -277,7 +277,7 @@ fn copy_tree(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn write_file(path: &Path, data: &[u8], mode: u32) -> Result<(), String> {
+pub(crate) fn write_file(path: &Path, data: &[u8], mode: u32) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
     }
@@ -400,16 +400,18 @@ exec switch_root /newroot /sbin/ruix-init /etc/ruix/system.json
     )
 }
 
-struct SelectedGeneration {
-    id: String,
-    manifest_bytes: Vec<u8>,
-    manifest: ruix_common::SystemManifest,
-    profile: Option<String>,
+pub(crate) struct SelectedGeneration {
+    pub id: String,
+    pub manifest_bytes: Vec<u8>,
+    pub manifest: ruix_common::SystemManifest,
+    pub profile: Option<String>,
+    /// Resolved store paths, in package-identifier order.
+    pub references: Vec<String>,
 }
 
 /// The profile store path of a generation: its only package, or the
 /// package named by `provenance.profile` when there are several.
-fn choose_profile(
+pub(crate) fn choose_profile(
     id: &str,
     manifest: &ruix_common::SystemManifest,
     references: &[String],
@@ -472,6 +474,8 @@ pub struct ImageRequest<'a> {
     pub kernel: &'a Path,
     pub busybox: &'a Path,
     pub init: &'a Path,
+    /// A static `ruix` for the machine, installed as `/sbin/ruix`.
+    pub ruix: Option<&'a Path>,
     /// Logical store path of a registered `setgroups` shim seed, or of a
     /// file inside a registered build output.
     pub ssh_shim: Option<&'a str>,
@@ -494,79 +498,185 @@ pub fn assemble_image(
             request.output.display()
         ));
     }
-    let retained = store
-        .generations()
-        .map_err(|e| format!("list generations: {e}"))?;
     let mut selected = Vec::new();
     let mut closure_refs = BTreeSet::new();
     for id in request.generation_ids {
-        let generation = retained
-            .iter()
-            .find(|g| g.id == *id || g.path == *id)
-            .ok_or_else(|| format!("generation not retained: {id}"))?;
+        let generation = load_generation(store, id)?;
         if selected
             .iter()
             .any(|s: &SelectedGeneration| s.id == generation.id)
         {
             return Err(format!("generation listed twice: {id}"));
         }
-        let backing = store
-            .backing_path(&generation.path)
-            .map_err(|e| format!("generation {id}: {e}"))?;
-        let manifest_bytes = fs::read(backing.join("manifest.json"))
-            .map_err(|e| format!("read manifest of generation {id}: {e}"))?;
-        let manifest: ruix_common::SystemManifest = serde_json::from_slice(&manifest_bytes)
-            .map_err(|e| format!("decode manifest of generation {id}: {e}"))?;
-        manifest
-            .validate()
-            .map_err(|e| format!("invalid manifest of generation {id}: {e}"))?;
-        let references: Vec<String> = serde_json::from_slice(
-            &fs::read(backing.join("references.json"))
-                .map_err(|e| format!("read references of generation {id}: {e}"))?,
-        )
-        .map_err(|e| format!("decode references of generation {id}: {e}"))?;
-        let profile = choose_profile(&generation.id, &manifest, &references)?;
-        closure_refs.extend(references);
-        selected.push(SelectedGeneration {
-            id: generation.id.clone(),
-            manifest_bytes,
-            manifest,
-            profile,
-        });
+        closure_refs.extend(generation.references.iter().cloned());
+        selected.push(generation);
     }
     let closure_refs: Vec<String> = closure_refs.into_iter().collect();
-    let closure = store
-        .closure(&closure_refs)
-        .map_err(|e| format!("compute image closure: {e}"))?;
 
     let scratch = tempfile::tempdir().map_err(|e| format!("create scratch directory: {e}"))?;
     let root = scratch.path().join("root");
     fs::create_dir_all(&root).map_err(|e| format!("create image root: {e}"))?;
     fs::set_permissions(&root, fs::Permissions::from_mode(0o755))
         .map_err(|e| format!("chmod image root: {e}"))?;
-    for logical in &closure {
-        let object = store
-            .backing_path(logical)
-            .map_err(|e| format!("store object {logical}: {e}"))?;
-        let target = root
-            .join("ruix/store")
-            .join(logical.trim_start_matches("/ruix/store/"));
-        if object.is_dir() {
-            copy_tree(&object, &target)?;
-        } else {
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|e| format!("create {}: {e}", parent.display()))?;
+    // /ruix is a real store on the machine (`ruix --store /ruix`): the
+    // closure with its metadata, and every generation, rooted.
+    let written = (|| {
+        let mut image_store = ruix_store::Store::open(root.join("ruix"))
+            .map_err(|e| format!("create the image's store: {e}"))?;
+        image_store
+            .copy_closure_from(store, &closure_refs)
+            .map_err(|e| format!("copy the closure into the image's store: {e}"))?;
+        for generation in &selected {
+            let roots = generation
+                .manifest
+                .packages
+                .iter()
+                .cloned()
+                .zip(generation.references.iter().cloned())
+                .collect();
+            image_store
+                .create_generation_with_roots(&generation.manifest, &roots)
+                .map_err(|e| format!("generation {} in the image's store: {e}", generation.id))?;
+        }
+        Ok::<(), String>(())
+    })();
+    let _ = fs::remove_file(root.join("ruix/lock"));
+    if let Err(e) = written {
+        make_writable(&root);
+        return Err(e);
+    }
+    let result = assemble_root(
+        store,
+        tools,
+        request,
+        &selected,
+        &root,
+        scratch.path(),
+        root_sectors,
+    );
+    make_writable(&root);
+    result
+}
+
+/// Make every directory under `dir` writable again (store objects are
+/// read-only), so a scratch tree can be removed.
+pub(crate) fn make_writable(dir: &Path) {
+    if let Ok(meta) = fs::symlink_metadata(dir)
+        && meta.is_dir()
+    {
+        let _ = fs::set_permissions(dir, fs::Permissions::from_mode(0o755));
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                make_writable(&entry.path());
             }
-            fs::copy(&object, &target).map_err(|e| {
-                format!(
-                    "copy store object {} to {}: {e}",
-                    object.display(),
-                    target.display()
-                )
-            })?;
         }
     }
+}
+
+/// Read a retained generation of `store` (by ID or store path).
+pub(crate) fn load_generation(
+    store: &ruix_store::Store,
+    id: &str,
+) -> Result<SelectedGeneration, String> {
+    let retained = store
+        .generations()
+        .map_err(|e| format!("list generations: {e}"))?;
+    let generation = retained
+        .iter()
+        .find(|g| g.id == id || g.path == id)
+        .ok_or_else(|| format!("generation not retained: {id}"))?;
+    let backing = store
+        .backing_path(&generation.path)
+        .map_err(|e| format!("generation {id}: {e}"))?;
+    let manifest_bytes = fs::read(backing.join("manifest.json"))
+        .map_err(|e| format!("read manifest of generation {id}: {e}"))?;
+    let manifest: ruix_common::SystemManifest = serde_json::from_slice(&manifest_bytes)
+        .map_err(|e| format!("decode manifest of generation {id}: {e}"))?;
+    manifest
+        .validate()
+        .map_err(|e| format!("invalid manifest of generation {id}: {e}"))?;
+    let references: Vec<String> = serde_json::from_slice(
+        &fs::read(backing.join("references.json"))
+            .map_err(|e| format!("read references of generation {id}: {e}"))?,
+    )
+    .map_err(|e| format!("decode references of generation {id}: {e}"))?;
+    let profile = choose_profile(&generation.id, &manifest, &references)?;
+    Ok(SelectedGeneration {
+        id: generation.id.clone(),
+        manifest_bytes,
+        manifest,
+        profile,
+        references,
+    })
+}
+
+/// Write generation `generation`'s root view to `views/<id>`: `etc/`
+/// (accounts, `ruix/system.json`, static files under `/etc`),
+/// `managed-files` and the `profile` link. Returns the profile's top-level
+/// directories among `bin`, `lib` and `libexec`, and the account homes.
+pub(crate) fn write_view(
+    store: &ruix_store::Store,
+    generation: &SelectedGeneration,
+    views: &Path,
+) -> Result<(BTreeSet<&'static str>, BTreeMap<String, (u32, u32)>), String> {
+    let view = views.join(&generation.id);
+    let etc = view.join("etc");
+    let db = generation.manifest.account_databases();
+    let mut managed = vec![
+        "/etc/passwd".to_string(),
+        "/etc/group".into(),
+        "/etc/shadow".into(),
+        "/etc/ruix/system.json".into(),
+    ];
+    write_file(&etc.join("passwd"), db.passwd.as_bytes(), 0o644)?;
+    write_file(&etc.join("group"), db.group.as_bytes(), 0o644)?;
+    write_file(&etc.join("shadow"), db.shadow.as_bytes(), 0o600)?;
+    write_file(
+        &etc.join("ruix/system.json"),
+        &generation.manifest_bytes,
+        0o644,
+    )?;
+    for (path, content) in &generation.manifest.static_files {
+        if let Some(rel) = path.strip_prefix("/etc/") {
+            write_file(&etc.join(rel), content.as_bytes(), 0o644)?;
+            managed.push(path.clone());
+        }
+    }
+    managed.sort();
+    let list: String = managed.iter().map(|p| format!("{p}\n")).collect();
+    write_file(&view.join("managed-files"), list.as_bytes(), 0o644)?;
+    let mut profile_dirs = BTreeSet::new();
+    if let Some(profile) = &generation.profile {
+        std::os::unix::fs::symlink(profile, view.join("profile"))
+            .map_err(|e| format!("link profile of generation {}: {e}", generation.id))?;
+        let backing = store
+            .backing_path(profile)
+            .map_err(|e| format!("profile {profile}: {e}"))?;
+        for dir in ["bin", "lib", "libexec"] {
+            if backing.join(dir).is_dir() {
+                profile_dirs.insert(dir);
+            }
+        }
+    }
+    let mut homes = BTreeMap::new();
+    for account in generation.manifest.accounts.values() {
+        homes
+            .entry(account.home.clone())
+            .or_insert((account.uid, account.gid));
+    }
+    Ok((profile_dirs, homes))
+}
+
+fn assemble_root(
+    source: &ruix_store::Store,
+    tools: &ImageTools,
+    request: &ImageRequest,
+    selected: &[SelectedGeneration],
+    root: &Path,
+    scratch: &Path,
+    root_sectors: u32,
+) -> Result<(), String> {
+    let root = root.to_path_buf();
     for dir in [
         "etc/ruix",
         "dev",
@@ -587,49 +697,14 @@ pub fn assemble_image(
     // One complete root view per generation.
     let mut profile_dirs = BTreeSet::new();
     let mut homes = BTreeMap::<String, (u32, u32)>::new();
-    for generation in &selected {
-        let view = root.join("ruix/generations").join(&generation.id);
-        let etc = view.join("etc");
-        let db = generation.manifest.account_databases();
-        let mut managed = vec![
-            "/etc/passwd".to_string(),
-            "/etc/group".into(),
-            "/etc/shadow".into(),
-            "/etc/ruix/system.json".into(),
-        ];
-        write_file(&etc.join("passwd"), db.passwd.as_bytes(), 0o644)?;
-        write_file(&etc.join("group"), db.group.as_bytes(), 0o644)?;
-        write_file(&etc.join("shadow"), db.shadow.as_bytes(), 0o600)?;
-        write_file(
-            &etc.join("ruix/system.json"),
-            &generation.manifest_bytes,
-            0o644,
-        )?;
-        for (path, content) in &generation.manifest.static_files {
-            if let Some(rel) = path.strip_prefix("/etc/") {
-                write_file(&etc.join(rel), content.as_bytes(), 0o644)?;
-                managed.push(path.clone());
-            }
-        }
-        managed.sort();
-        let list: String = managed.iter().map(|p| format!("{p}\n")).collect();
-        write_file(&view.join("managed-files"), list.as_bytes(), 0o644)?;
-        if let Some(profile) = &generation.profile {
-            std::os::unix::fs::symlink(profile, view.join("profile"))
-                .map_err(|e| format!("link profile of generation {}: {e}", generation.id))?;
-            let backing = store
-                .backing_path(profile)
-                .map_err(|e| format!("profile {profile}: {e}"))?;
-            for dir in ["bin", "lib", "libexec"] {
-                if backing.join(dir).is_dir() {
-                    profile_dirs.insert(dir);
-                }
-            }
-        }
-        for account in generation.manifest.accounts.values() {
-            homes
-                .entry(account.home.clone())
-                .or_insert((account.uid, account.gid));
+    let store_view = ruix_store::Store::open_read_only(root.join("ruix"))
+        .map_err(|e| format!("open the image's store: {e}"))?;
+    for generation in selected {
+        let (dirs, generation_homes) =
+            write_view(&store_view, generation, &root.join("ruix/generations"))?;
+        profile_dirs.extend(dirs);
+        for (home, ids) in generation_homes {
+            homes.entry(home).or_insert(ids);
         }
     }
     // The first generation is the default; install its view as the
@@ -668,7 +743,7 @@ pub fn assemble_image(
     }
 
     if let Some(shim) = request.ssh_shim {
-        let (data, origin) = read_ssh_shim(store, shim)?;
+        let (data, origin) = read_ssh_shim(source, shim)?;
         write_file(&root.join("ruix/local/lib/setgroups-shim.so"), &data, 0o755)?;
         let manifest = serde_json::json!({
             "setgroups-shim": {
@@ -691,14 +766,11 @@ pub fn assemble_image(
     fs::copy(request.kernel, root.join("boot/vmlinuz"))
         .map_err(|e| format!("copy kernel {}: {e}", request.kernel.display()))?;
     let mut conf = format!("DEFAULT {}\nPROMPT 0\nTIMEOUT 10\n", default.id);
-    for generation in &selected {
-        conf.push_str(&format!(
-            "LABEL {id}\n  LINUX /vmlinuz\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL={ROOT_LABEL} rw ruix_generation={id}\n",
-            id = generation.id
-        ));
+    for generation in selected {
+        conf.push_str(&label_entry(&generation.id));
     }
 
-    let initrd = scratch.path().join("initrd");
+    let initrd = scratch.join("initrd");
     for dir in ["bin", "dev", "proc", "sys", "newroot"] {
         fs::create_dir_all(initrd.join(dir))
             .map_err(|e| format!("create initramfs /{dir}: {e}"))?;
@@ -724,19 +796,25 @@ pub fn assemble_image(
     write_file(&initrd.join("init"), initramfs_script().as_bytes(), 0o755)?;
     fs::copy(request.init, root.join("sbin/ruix-init"))
         .map_err(|e| format!("copy PID 1 {}: {e}", request.init.display()))?;
+    if let Some(ruix) = request.ruix {
+        fs::copy(ruix, root.join("sbin/ruix"))
+            .map_err(|e| format!("copy ruix {}: {e}", ruix.display()))?;
+        fs::set_permissions(root.join("sbin/ruix"), fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("chmod ruix: {e}"))?;
+    }
     fs::set_permissions(
         root.join("sbin/ruix-init"),
         fs::Permissions::from_mode(0o755),
     )
     .map_err(|e| format!("chmod PID 1: {e}"))?;
     normalize_dir_modes(&initrd)?;
-    let initrd_path = scratch.path().join("initramfs.cpio.gz");
+    let initrd_path = scratch.join("initramfs.cpio.gz");
     write_initramfs(&initrd, &initrd_path)?;
     fs::copy(&initrd_path, root.join("boot/initramfs.cpio.gz"))
         .map_err(|e| format!("copy initramfs into root: {e}"))?;
 
     normalize_dir_modes(&root)?;
-    let root_image = scratch.path().join("root.ext4");
+    let root_image = scratch.join("root.ext4");
     let status = Command::new(&tools.mke2fs)
         .args([
             "-q",
@@ -759,7 +837,7 @@ pub fn assemble_image(
     }
     normalize_ownership(tools, &root, &root_image, &owned_homes)?;
 
-    let boot_image = scratch.path().join("boot.fat");
+    let boot_image = scratch.join("boot.fat");
     fs::File::create(&boot_image)
         .and_then(|file| file.set_len(BOOT_MIB * 1024 * 1024))
         .map_err(|e| format!("create boot partition image: {e}"))?;
@@ -770,7 +848,7 @@ pub fn assemble_image(
             .args(["-F", "-v", "RUIXBOOT", "::"]),
         "mformat",
     )?;
-    let config = scratch.path().join("syslinux.cfg");
+    let config = scratch.join("syslinux.cfg");
     fs::write(&config, conf).map_err(|e| format!("write syslinux.cfg: {e}"))?;
     for (source, target) in [
         (request.kernel, "::/vmlinuz"),
@@ -1060,6 +1138,13 @@ pub fn select(image: &Path, label: &str, mcopy: &Path) -> Result<(), String> {
 }
 
 /// Rewrite the `DEFAULT` line of a Syslinux configuration.
+/// The Syslinux entry booting generation `id`.
+pub fn label_entry(id: &str) -> String {
+    format!(
+        "LABEL {id}\n  LINUX /vmlinuz\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL={ROOT_LABEL} rw ruix_generation={id}\n"
+    )
+}
+
 pub fn select_in_config(contents: &str, label: &str) -> Result<String, String> {
     if !contents
         .lines()
@@ -1393,6 +1478,7 @@ mod tests {
             kernel: &kernel,
             busybox: &busybox,
             init: &init,
+            ruix: Some(&init),
             ssh_shim: None,
             output: &image,
             size_mib: 64,
@@ -1428,6 +1514,16 @@ mod tests {
             assert!(link.contains(profile.as_str()), "{link}");
         }
         assert_eq!(debugfs("cat /etc/ruix/revision"), "bob\n");
+        // /ruix is a store holding both generations, and ruix is installed.
+        assert_eq!(debugfs("cat /ruix/.ruix-store-v1"), "ruix-store-v1\n");
+        assert!(debugfs("stat /ruix/metadata.sqlite").contains("Type: regular"));
+        let roots = debugfs("ls -l /ruix/gc-roots");
+        for id in [&first.id, &second.id] {
+            assert!(roots.contains(id.as_str()), "{roots}");
+        }
+        assert!(debugfs("ls /ruix").contains("generations"));
+        assert!(!debugfs("ls /ruix").contains(" lock "));
+        assert_eq!(debugfs("cat /sbin/ruix"), "init-fixture");
         assert!(debugfs("stat /home/bob").contains("User:  1001"));
         assert!(debugfs("stat /etc/passwd").contains("User:     0"));
         let fat = format!("{}@@1048576", image.display());

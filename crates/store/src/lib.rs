@@ -16,6 +16,7 @@ mod gc;
 mod inventory;
 mod source;
 mod substitute;
+mod transfer;
 pub use build::{BuildReport, OutputMetadata};
 pub use gc::{GcOptions, GcRoot};
 pub use inventory::{

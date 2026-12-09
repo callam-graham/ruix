@@ -150,7 +150,7 @@ fn write_layer(
     append_dir(&mut builder, "ruix/store")?;
     for logical in selection.closure()? {
         let backing = selection
-            .store
+            .store()
             .backing_path(&logical)
             .map_err(|e| e.to_string())?;
         append_tree(&mut builder, &backing, logical.trim_start_matches('/'))?;

@@ -108,13 +108,8 @@ impl Spec {
     }
 }
 
-/// Evaluate and build `specs` in `store`; return the packages, in order.
-pub fn build_specs(
-    specs: &[Spec],
-    store: &mut ruix_store::Store,
-    bwrap: &Path,
-    substituter: Option<&ruix_store::Substituter>,
-) -> Result<Vec<Package>, String> {
+/// Evaluate and build `specs`; return the packages, in order.
+pub fn build_specs(specs: &[Spec], backend: &mut Backend) -> Result<Vec<Package>, String> {
     let mut packages = Vec::new();
     for spec in specs {
         let path = spec.path()?;
@@ -158,18 +153,16 @@ pub fn build_specs(
             plan.restrict_to_roots(chosen)
                 .map_err(|e| format!("{}: {e}", spec.module))?;
         }
-        let report = store
-            .build_with(&plan, bwrap, substituter)
+        let (built, substituted, reused) = backend
+            .build(&plan)
             .map_err(|e| format!("build {}: {e}", spec.module))?;
         eprintln!(
-            "ruix: {}: built {}, substituted {}, reused {} derivation(s)",
+            "ruix: {}: built {built}, substituted {substituted}, reused {reused} derivation(s)",
             spec.module,
-            report.built.len(),
-            report.substituted.len(),
-            report.reused.len()
         );
         for root in &plan.roots {
-            let meta = store
+            let meta = backend
+                .store()
                 .output_metadata(&root.id, &root.output)
                 .map_err(|e| e.to_string())?
                 .ok_or("missing root output")?;
@@ -265,9 +258,10 @@ pub struct Profile {
 }
 
 impl Profile {
-    pub fn open(name: &str) -> Result<Self, String> {
+    /// Open profile `name` under `base` (see [`profiles_base`]).
+    pub fn open(base: &Path, name: &str) -> Result<Self, String> {
         check_profile_name(name)?;
-        let dir = channels::state_dir()?.join("profiles").join(name);
+        let dir = base.join(name);
         fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let lock = fs::OpenOptions::new()
             .create(true)
@@ -333,13 +327,13 @@ impl Profile {
 
     /// Record `manifest` as a new generation (its union built from
     /// `store`, its packages rooted there) and make it current.
-    pub fn add(&self, store: &mut ruix_store::Store, manifest: &Manifest) -> Result<u64, String> {
+    pub fn add(&self, backend: &mut Backend, manifest: &Manifest) -> Result<u64, String> {
         let n = self.generations()?.last().copied().unwrap_or(0) + 1;
         let stage = self.dir.join(format!(".{n}.{}", std::process::id()));
         let _ = fs::remove_dir_all(&stage);
-        union(store, &manifest.packages, &stage)?;
+        union(backend.store(), &manifest.packages, &stage)?;
         for (i, package) in manifest.packages.iter().enumerate() {
-            store
+            backend
                 .add_root(&format!("profile-{}-{n}-{i}", self.name), &package.path)
                 .map_err(|e| format!("root {}: {e}", package.path))?;
         }
@@ -363,45 +357,165 @@ impl Profile {
     }
 }
 
-/// The store a profile command uses: `--store`, else the profile's own,
-/// else `<state>/store`.
-fn store_path(
-    opts: &BTreeMap<String, String>,
-    current: Option<&Manifest>,
-) -> Result<String, String> {
-    let chosen = match (opts.get("--store"), current) {
-        (Some(s), _) => fs::create_dir_all(s)
-            .and_then(|_| fs::canonicalize(s))
-            .map_err(|e| format!("{s}: {e}"))?
-            .to_string_lossy()
-            .into_owned(),
-        (None, Some(m)) => m.store.clone(),
-        (None, None) => {
-            let dir = channels::state_dir()?.join("store");
-            dir.to_string_lossy().into_owned()
+/// Where profile commands build and keep packages.
+pub enum Backend {
+    /// A store this process opens itself: `--store`, or the user's own
+    /// `<state>/store` when no daemon runs.
+    Local {
+        store: ruix_store::Store,
+        dir: String,
+        bwrap: PathBuf,
+        substituter: Option<ruix_store::Substituter>,
+    },
+    /// The system store, through `ruix daemon`; read directly.
+    Daemon {
+        client: crate::daemon::Client,
+        store: ruix_store::Store,
+        dir: String,
+    },
+}
+
+impl Backend {
+    /// `--store` selects a local store; otherwise the daemon when one is
+    /// listening, else the user's own store.
+    pub fn open(args: &Args) -> Result<Self, String> {
+        if args.opts.get("--store").is_none()
+            && let Some(client) = crate::daemon::Client::find()
+        {
+            if ["--substitute-urls", "--trusted-keys", "--substitutes"]
+                .iter()
+                .any(|o| args.opts.contains_key(*o))
+                || args.flags.contains("--no-substitutes")
+            {
+                return Err(
+                    "the daemon builds with root's substitutes; pass --store for a store of your own"
+                        .into(),
+                );
+            }
+            let dir = client.store_dir()?;
+            let store = ruix_store::Store::open_read_only(&dir)
+                .map_err(|e| format!("open store {dir}: {e}"))?;
+            return Ok(Backend::Daemon { client, store, dir });
         }
-    };
+        let dir = match args.opts.get("--store") {
+            Some(s) => fs::create_dir_all(s)
+                .and_then(|_| fs::canonicalize(s))
+                .map_err(|e| format!("{s}: {e}"))?
+                .to_string_lossy()
+                .into_owned(),
+            None => channels::state_dir()?
+                .join("store")
+                .to_string_lossy()
+                .into_owned(),
+        };
+        let store = ruix_store::Store::open(&dir).map_err(|e| format!("open store {dir}: {e}"))?;
+        Ok(Backend::Local {
+            store,
+            dir,
+            bwrap: PathBuf::from(
+                args.opts
+                    .get("--bwrap")
+                    .map(String::as_str)
+                    .unwrap_or("/usr/bin/bwrap"),
+            ),
+            substituter: crate::substituter(&args.opts, &args.flags)?,
+        })
+    }
+
+    pub fn store(&self) -> &ruix_store::Store {
+        match self {
+            Backend::Local { store, .. } | Backend::Daemon { store, .. } => store,
+        }
+    }
+
+    /// The store's directory, as recorded in profile manifests.
+    pub fn store_dir(&self) -> String {
+        match self {
+            Backend::Local { dir, .. } | Backend::Daemon { dir, .. } => dir.clone(),
+        }
+    }
+
+    /// Build `plan`: (built, substituted, reused) derivation counts.
+    pub fn build(
+        &mut self,
+        plan: &ruix_common::BuildPlan,
+    ) -> Result<(usize, usize, usize), String> {
+        match self {
+            Backend::Local {
+                store,
+                bwrap,
+                substituter,
+                ..
+            } => {
+                let report = store
+                    .build_with(plan, bwrap, substituter.as_ref())
+                    .map_err(|e| e.to_string())?;
+                Ok((
+                    report.built.len(),
+                    report.substituted.len(),
+                    report.reused.len(),
+                ))
+            }
+            Backend::Daemon { client, .. } => {
+                let response = client.request(serde_json::json!({"op": "build", "plan": plan}))?;
+                let count = |k: &str| response[k].as_u64().unwrap_or(0) as usize;
+                Ok((count("built"), count("substituted"), count("reused")))
+            }
+        }
+    }
+
+    fn add_root(&mut self, name: &str, path: &str) -> Result<(), String> {
+        match self {
+            Backend::Local { store, .. } => store
+                .add_root(name, path)
+                .map(drop)
+                .map_err(|e| e.to_string()),
+            Backend::Daemon { client, .. } => client
+                .request(serde_json::json!({"op": "add-root", "name": name, "path": path}))
+                .map(drop),
+        }
+    }
+
+    /// Where this backend's profiles live.
+    pub fn profiles_base(&self) -> Result<PathBuf, String> {
+        match self {
+            Backend::Local { .. } => Ok(channels::state_dir()?.join("profiles")),
+            Backend::Daemon { client, .. } => daemon_profiles(client),
+        }
+    }
+}
+
+fn daemon_profiles(client: &crate::daemon::Client) -> Result<PathBuf, String> {
+    let response = client.request(serde_json::json!({"op": "profile-dir"}))?;
+    response["dir"]
+        .as_str()
+        .map(PathBuf::from)
+        .ok_or_else(|| "daemon: no profile directory".into())
+}
+
+/// Where profiles live without building anything: the daemon's per-user
+/// directory when a daemon runs (and no `--store`), else `<state>/profiles`.
+pub fn profiles_base(opts: &BTreeMap<String, String>) -> Result<PathBuf, String> {
+    if opts.get("--store").is_none()
+        && let Some(client) = crate::daemon::Client::find()
+    {
+        return daemon_profiles(&client);
+    }
+    Ok(channels::state_dir()?.join("profiles"))
+}
+
+/// Check that a profile's packages are in `backend`'s store.
+fn check_store(backend: &Backend, current: Option<&Manifest>) -> Result<(), String> {
     if let Some(m) = current
-        && m.store != chosen
+        && m.store != backend.store_dir()
     {
         return Err(format!(
-            "this profile's packages are in the store {}, not {chosen}",
-            m.store
+            "this profile's packages are in the store {}, not {}",
+            m.store,
+            backend.store_dir()
         ));
     }
-    Ok(chosen)
-}
-
-fn open_store(path: &str) -> Result<ruix_store::Store, String> {
-    ruix_store::Store::open(path).map_err(|e| format!("open store {path}: {e}"))
-}
-
-fn bwrap(opts: &BTreeMap<String, String>) -> PathBuf {
-    PathBuf::from(
-        opts.get("--bwrap")
-            .map(String::as_str)
-            .unwrap_or("/usr/bin/bwrap"),
-    )
+    Ok(())
 }
 
 /// Split repeated `--channel` and the build options out of a profile
@@ -436,12 +550,8 @@ fn print_manifest(m: &Manifest) {
     }
 }
 
-fn record(
-    profile: &Profile,
-    store: &mut ruix_store::Store,
-    manifest: Manifest,
-) -> Result<(), String> {
-    let n = profile.add(store, &manifest)?;
+fn record(profile: &Profile, backend: &mut Backend, manifest: Manifest) -> Result<(), String> {
+    let n = profile.add(backend, &manifest)?;
     println!("profile {} generation {n}", profile.name);
     print_manifest(&manifest);
     Ok(())
@@ -464,12 +574,11 @@ pub fn install(rest: &[String]) -> Result<(), String> {
         .iter()
         .map(|a| Spec::parse(a, channel))
         .collect::<Result<Vec<_>, _>>()?;
-    let profile = Profile::open(profile_name(&args.opts))?;
+    let mut backend = Backend::open(&args)?;
+    let profile = Profile::open(&backend.profiles_base()?, profile_name(&args.opts))?;
     let current = profile.current_manifest()?;
-    let store_dir = store_path(&args.opts, current.as_ref())?;
-    let mut store = open_store(&store_dir)?;
-    let substituter = crate::substituter(&args.opts, &args.flags)?;
-    let new = build_specs(&specs, &mut store, &bwrap(&args.opts), substituter.as_ref())?;
+    check_store(&backend, current.as_ref())?;
+    let new = build_specs(&specs, &mut backend)?;
     let names: BTreeSet<_> = new.iter().map(|p| p.name.clone()).collect();
     let bases: BTreeSet<_> = new.iter().map(|p| base_name(&p.name).to_owned()).collect();
     let mut packages: Vec<Package> = current
@@ -483,14 +592,14 @@ pub fn install(rest: &[String]) -> Result<(), String> {
     packages.extend(new);
     let manifest = Manifest {
         format: MANIFEST_FORMAT.into(),
-        store: store_dir,
+        store: backend.store_dir(),
         packages,
     };
     if current.as_ref() == Some(&manifest) {
         println!("nothing to install: the profile already has these packages");
         return Ok(());
     }
-    record(&profile, &mut store, manifest)
+    record(&profile, &mut backend, manifest)
 }
 
 fn matches(package: &Package, name: &str) -> bool {
@@ -502,7 +611,8 @@ pub fn remove(rest: &[String]) -> Result<(), String> {
     if args.positional.is_empty() {
         return Err(crate::usage().into());
     }
-    let profile = Profile::open(profile_name(&args.opts))?;
+    let mut backend = Backend::open(&args)?;
+    let profile = Profile::open(&backend.profiles_base()?, profile_name(&args.opts))?;
     let current = profile
         .current_manifest()?
         .ok_or_else(|| format!("profile {} has no generation yet", profile.name))?;
@@ -511,8 +621,7 @@ pub fn remove(rest: &[String]) -> Result<(), String> {
             return Err(format!("profile {} has no package {name}", profile.name));
         }
     }
-    let store_dir = store_path(&args.opts, Some(&current))?;
-    let mut store = open_store(&store_dir)?;
+    check_store(&backend, Some(&current))?;
     let manifest = Manifest {
         packages: current
             .packages
@@ -522,12 +631,13 @@ pub fn remove(rest: &[String]) -> Result<(), String> {
             .collect(),
         ..current
     };
-    record(&profile, &mut store, manifest)
+    record(&profile, &mut backend, manifest)
 }
 
 pub fn upgrade(rest: &[String]) -> Result<(), String> {
     let args = parse(rest, &["--profile"], &[])?;
-    let profile = Profile::open(profile_name(&args.opts))?;
+    let mut backend = Backend::open(&args)?;
+    let profile = Profile::open(&backend.profiles_base()?, profile_name(&args.opts))?;
     let current = profile
         .current_manifest()?
         .ok_or_else(|| format!("profile {} has no generation yet", profile.name))?;
@@ -536,9 +646,7 @@ pub fn upgrade(rest: &[String]) -> Result<(), String> {
             return Err(format!("profile {} has no package {name}", profile.name));
         }
     }
-    let store_dir = store_path(&args.opts, Some(&current))?;
-    let mut store = open_store(&store_dir)?;
-    let substituter = crate::substituter(&args.opts, &args.flags)?;
+    check_store(&backend, Some(&current))?;
     let mut packages = Vec::new();
     for package in &current.packages {
         if !args.positional.is_empty() && !args.positional.iter().any(|n| matches(package, n)) {
@@ -550,12 +658,7 @@ pub fn upgrade(rest: &[String]) -> Result<(), String> {
             root: Some(package.name.clone()),
             channel: package.channel.clone(),
         };
-        let mut built = build_specs(
-            std::slice::from_ref(&spec),
-            &mut store,
-            &bwrap(&args.opts),
-            substituter.as_ref(),
-        )?;
+        let mut built = build_specs(std::slice::from_ref(&spec), &mut backend)?;
         built.retain(|p| p.output == package.output);
         let new = built
             .pop()
@@ -576,15 +679,15 @@ pub fn upgrade(rest: &[String]) -> Result<(), String> {
         println!("nothing to upgrade");
         return Ok(());
     }
-    record(&profile, &mut store, manifest)
+    record(&profile, &mut backend, manifest)
 }
 
 pub fn list_generations(rest: &[String]) -> Result<(), String> {
-    let (pos, opts) = crate::options(rest, &["--profile"])?;
+    let (pos, opts) = crate::options(rest, &["--profile", "--store"])?;
     if !pos.is_empty() {
         return Err(crate::usage().into());
     }
-    let profile = Profile::open(profile_name(&opts))?;
+    let profile = Profile::open(&profiles_base(&opts)?, profile_name(&opts))?;
     let current = profile.current()?;
     for n in profile.generations()? {
         let marker = if Some(n) == current { " (current)" } else { "" };
@@ -595,11 +698,11 @@ pub fn list_generations(rest: &[String]) -> Result<(), String> {
 }
 
 pub fn roll_back(rest: &[String]) -> Result<(), String> {
-    let (pos, opts) = crate::options(rest, &["--profile"])?;
+    let (pos, opts) = crate::options(rest, &["--profile", "--store"])?;
     if !pos.is_empty() {
         return Err(crate::usage().into());
     }
-    let profile = Profile::open(profile_name(&opts))?;
+    let profile = Profile::open(&profiles_base(&opts)?, profile_name(&opts))?;
     let current = profile
         .current()?
         .ok_or_else(|| format!("profile {} has no generation yet", profile.name))?;
@@ -614,12 +717,12 @@ pub fn roll_back(rest: &[String]) -> Result<(), String> {
 }
 
 pub fn switch_generation(rest: &[String]) -> Result<(), String> {
-    let (pos, opts) = crate::options(rest, &["--profile"])?;
+    let (pos, opts) = crate::options(rest, &["--profile", "--store"])?;
     let [n] = pos.as_slice() else {
         return Err(crate::usage().into());
     };
     let n: u64 = n.parse().map_err(|_| format!("invalid generation {n}"))?;
-    let profile = Profile::open(profile_name(&opts))?;
+    let profile = Profile::open(&profiles_base(&opts)?, profile_name(&opts))?;
     let current = profile.current()?;
     profile.switch(n)?;
     println!("switched from generation {} to {n}", current.unwrap_or(0));

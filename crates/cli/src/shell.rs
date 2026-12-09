@@ -16,7 +16,7 @@ use std::process::Command;
 
 /// The packages of a shell or pack command: built specs, plus a profile's.
 pub struct Selection {
-    pub store: ruix_store::Store,
+    pub backend: profile::Backend,
     pub store_dir: PathBuf,
     pub packages: Vec<Package>,
     /// The profile's union, used as-is when no packages are added to it.
@@ -30,68 +30,59 @@ pub fn select(args: &profile::Args) -> Result<Selection, String> {
         .iter()
         .map(|a| Spec::parse(a, channel))
         .collect::<Result<Vec<_>, _>>()?;
+    let mut backend = profile::Backend::open(args)?;
     let mut base: Option<(Manifest, PathBuf)> = None;
     if let Some(name) = args.opts.get("--profile") {
-        let p = profile::Profile::open(name)?;
+        let p = profile::Profile::open(&backend.profiles_base()?, name)?;
         let n = p
             .current()?
             .ok_or_else(|| format!("profile {name} has no generation yet"))?;
-        base = Some((p.load(n)?, p.generation_path(n)));
+        let manifest = p.load(n)?;
+        if manifest.store != backend.store_dir() {
+            return Err(format!(
+                "the profile's packages are in the store {}, not {} (pass --store)",
+                manifest.store,
+                backend.store_dir()
+            ));
+        }
+        base = Some((manifest, p.generation_path(n)));
     }
     if specs.is_empty() && base.is_none() {
         return Err("name packages (<module.scm>[:<root>]) or --profile <name>".into());
     }
-    let store_dir = match (args.opts.get("--store"), &base) {
-        (Some(s), _) => PathBuf::from(s),
-        (None, Some((m, _))) => PathBuf::from(&m.store),
-        (None, None) => crate::channels::state_dir()?.join("store"),
-    };
-    if let (Some((m, _)), Some(s)) = (&base, args.opts.get("--store"))
-        && std::fs::canonicalize(s).ok() != std::fs::canonicalize(&m.store).ok()
-    {
-        return Err(format!(
-            "the profile's packages are in the store {}, not {s}",
-            m.store
-        ));
-    }
-    let mut store = ruix_store::Store::open(&store_dir)
-        .map_err(|e| format!("open store {}: {e}", store_dir.display()))?;
-    let substituter = crate::substituter(&args.opts, &args.flags)?;
-    let bwrap = PathBuf::from(
-        args.opts
-            .get("--bwrap")
-            .map(String::as_str)
-            .unwrap_or("/usr/bin/bwrap"),
-    );
-    let built = profile::build_specs(&specs, &mut store, &bwrap, substituter.as_ref())?;
+    let built = profile::build_specs(&specs, &mut backend)?;
     let (mut packages, profile_tree) = match base {
         Some((m, tree)) => (m.packages, built.is_empty().then_some(tree)),
         None => (Vec::new(), None),
     };
     packages.extend(built);
     Ok(Selection {
-        store_dir: std::fs::canonicalize(&store_dir).map_err(|e| e.to_string())?,
-        store,
+        store_dir: std::fs::canonicalize(backend.store_dir()).map_err(|e| e.to_string())?,
+        backend,
         packages,
         profile_tree,
     })
 }
 
 impl Selection {
+    pub fn store(&self) -> &ruix_store::Store {
+        self.backend.store()
+    }
+
     /// The union of the packages: the profile's own, or a new one in `tmp`.
     pub fn union(&self, tmp: &Path) -> Result<PathBuf, String> {
         if let Some(tree) = &self.profile_tree {
             return Ok(tree.clone());
         }
         let dest = tmp.join("profile");
-        profile::union(&self.store, &self.packages, &dest)?;
+        profile::union(self.store(), &self.packages, &dest)?;
         Ok(dest)
     }
 
     /// Every store object the packages need, by logical path.
     pub fn closure(&self) -> Result<Vec<String>, String> {
         let roots: Vec<String> = self.packages.iter().map(|p| p.path.clone()).collect();
-        self.store.closure(&roots).map_err(|e| e.to_string())
+        self.store().closure(&roots).map_err(|e| e.to_string())
     }
 }
 
@@ -141,7 +132,7 @@ pub fn shell(rest: &[String]) -> Result<(), String> {
         }
         for logical in &closure {
             let backing = selection
-                .store
+                .store()
                 .backing_path(logical)
                 .map_err(|e| e.to_string())?;
             cmd.arg("--ro-bind").arg(backing).arg(logical);

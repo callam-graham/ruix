@@ -336,6 +336,17 @@ impl StartReport {
     }
 }
 
+/// What [`Supervisor::reconfigure`] did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReconfigureReport {
+    /// Unchanged services left running.
+    pub kept: Vec<String>,
+    /// Services stopped because they were removed or changed, or require one.
+    pub stopped: Vec<String>,
+    /// Services started from the new manifest.
+    pub started: Vec<String>,
+}
+
 /// Result of one supervision pass.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TickReport {
@@ -350,6 +361,8 @@ pub struct Supervisor<S: ProcessSpawner = CommandSpawner> {
     spawner: S,
     config: SupervisorConfig,
     adopted: Vec<libc::pid_t>,
+    /// Where `reload` writes a manifest's static files (`/` in PID 1).
+    static_root: PathBuf,
 }
 
 impl Supervisor<CommandSpawner> {
@@ -400,6 +413,7 @@ impl<S: ProcessSpawner> Supervisor<S> {
             spawner,
             config,
             adopted: Vec::new(),
+            static_root: PathBuf::from("/"),
         })
     }
 
@@ -408,6 +422,12 @@ impl<S: ProcessSpawner> Supervisor<S> {
             svc.backoff = config.restart_backoff_initial;
         }
         self.config = config;
+        self
+    }
+
+    /// Write the static files of reloaded manifests under `root`.
+    pub fn with_static_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.static_root = root.into();
         self
     }
 
@@ -804,6 +824,138 @@ impl<S: ProcessSpawner> Supervisor<S> {
         first.map_or(Ok(()), Err)
     }
 
+    fn fresh(&self, spec: ServiceSpec) -> RuntimeService {
+        RuntimeService {
+            spec,
+            state: ServiceState::Stopped,
+            restart_count: 0,
+            failure: None,
+            process: None,
+            started_at: None,
+            next_restart_at: None,
+            backoff: self.config.restart_backoff_initial,
+        }
+    }
+
+    /// Switch the running services to `manifest`'s (`ruix system switch`):
+    /// services that are unchanged, and whose prerequisites are unchanged,
+    /// keep running; removed and changed services (and every running service
+    /// that requires one) are stopped; then every service of the new
+    /// manifest that is not running is started in dependency order. If one
+    /// fails to start, the services started here are stopped and the
+    /// previous services are restored and started again, and the error is
+    /// returned.
+    pub fn reconfigure(
+        &mut self,
+        manifest: &SystemManifest,
+    ) -> Result<ReconfigureReport, SupervisorError> {
+        manifest
+            .validate()
+            .map_err(|e| SupervisorError::Manifest(e.to_string()))?;
+        let new_order = topological_order(&manifest.services)?;
+        let old_specs: BTreeMap<String, ServiceSpec> = self
+            .services
+            .iter()
+            .map(|(id, s)| (id.clone(), s.spec.clone()))
+            .collect();
+        let old_order = self.order.clone();
+        // Replaced: removed or changed; affected: those and their dependents.
+        let mut affected: BTreeSet<String> = old_specs
+            .iter()
+            .filter(|(id, spec)| manifest.services.get(*id) != Some(*spec))
+            .map(|(id, _)| id.clone())
+            .collect();
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for (id, spec) in &old_specs {
+                if spec.requires.iter().any(|d| affected.contains(d)) {
+                    changed |= affected.insert(id.clone());
+                }
+            }
+        }
+        let mut report = ReconfigureReport::default();
+        for id in old_order.iter().rev() {
+            if affected.contains(id) {
+                if matches!(self.services[id].state, ServiceState::Stopped) {
+                    continue;
+                }
+                self.stop_one(id)?;
+                report.stopped.push(id.clone());
+            }
+        }
+        // Install the new services, keeping the unaffected running ones.
+        let mut previous = std::mem::take(&mut self.services);
+        for (id, spec) in &manifest.services {
+            let service = match previous.remove(id) {
+                Some(service) if !affected.contains(id) => service,
+                _ => self.fresh(spec.clone()),
+            };
+            self.services.insert(id.clone(), service);
+        }
+        self.order = new_order.clone();
+        let mut failure = None;
+        for id in &new_order {
+            if matches!(self.services[id].state, ServiceState::Running) {
+                if old_specs.contains_key(id) && !affected.contains(id) {
+                    report.kept.push(id.clone());
+                }
+                continue;
+            }
+            if let Some(dep) = self.services[id]
+                .spec
+                .requires
+                .iter()
+                .find(|dep| !matches!(self.services[*dep].state, ServiceState::Running))
+            {
+                failure = Some(SupervisorError::Startup {
+                    service: id.clone(),
+                    reason: format!("prerequisite {dep} is not running"),
+                });
+                break;
+            }
+            match self.start_one(id) {
+                Ok(()) => report.started.push(id.clone()),
+                Err(error) => {
+                    failure = Some(error);
+                    break;
+                }
+            }
+        }
+        let Some(error) = failure else {
+            return Ok(report);
+        };
+        // Roll back: stop what this call started, restore the previous
+        // services and start the ones it stopped.
+        for id in new_order.iter().rev() {
+            if report.started.contains(id)
+                && let Err(stop_error) = self.stop_one(id)
+            {
+                eprintln!("ruix-supervisor: rollback: {stop_error}");
+            }
+        }
+        let mut current = std::mem::take(&mut self.services);
+        for (id, spec) in &old_specs {
+            let service = match current.remove(id) {
+                Some(service) if !affected.contains(id) => service,
+                _ => self.fresh(spec.clone()),
+            };
+            self.services.insert(id.clone(), service);
+        }
+        // Anything else still holding a process (a new service that failed
+        // during startup has none) is stopped above or never started.
+        drop(current);
+        self.order = old_order.clone();
+        for id in &old_order {
+            if report.stopped.contains(id)
+                && let Err(start_error) = self.start_one(id)
+            {
+                eprintln!("ruix-supervisor: rollback: restart {id}: {start_error}");
+            }
+        }
+        Err(error)
+    }
+
     pub fn snapshot(&self) -> StateSnapshot {
         self.services
             .iter()
@@ -986,6 +1138,28 @@ fn handle_control<S: ProcessSpawner>(
                     .stop(name)
                     .map(|_| "ok\n".into())
                     .map_err(|e| e.to_string()),
+                // Switch to the services of another manifest (`ruix system
+                // switch`). Only root can reach the socket (mode 0600).
+                ("reload", Some(path)) => {
+                    let manifest = fs::read(path)
+                        .map_err(|e| format!("read {path}: {e}"))
+                        .and_then(|bytes| {
+                            serde_json::from_slice::<SystemManifest>(&bytes)
+                                .map_err(|e| format!("decode {path}: {e}"))
+                        })?;
+                    manifest.validate().map_err(|e| e.to_string())?;
+                    let root = sup.static_root.clone();
+                    for error in apply_static_files(&root, &manifest.static_files) {
+                        eprintln!("ruix-supervisor: reload: {error}");
+                    }
+                    let report = sup.reconfigure(&manifest).map_err(|e| e.to_string())?;
+                    Ok(format!(
+                        "ok kept={} stopped={} started={}\n",
+                        report.kept.join(","),
+                        report.stopped.join(","),
+                        report.started.join(",")
+                    ))
+                }
                 _ => Err("malformed command".into()),
             }
         });

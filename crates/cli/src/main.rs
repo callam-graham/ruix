@@ -1,8 +1,10 @@
 mod channels;
+mod daemon;
 mod image;
 mod pack;
 mod profile;
 mod shell;
+mod system;
 
 use std::{
     env, fs,
@@ -352,8 +354,17 @@ fn usage() -> &'static str {
         "       ruix system import <manifest.json> --roots <json-file> [--store <directory>]\n",
         "       ruix image <generation>... --kernel <file> --busybox <file> --init <file> --output <disk.img>\n",
         "                  [--store <directory>] [--size-mib <n>] [--ssh-shim <store-path>]\n",
-        "                  [--tools <directory>]\n",
+        "                  [--tools <directory>] [--ruix <static ruix>]\n",
         "       ruix image select <disk.img> <generation> [--tools <directory> [--store <directory>]]\n",
+        "       ruix system switch <generation> [--store <directory>] [--root <directory>]\n",
+        "                  [--socket <path>] [--no-bootloader] [--no-reload]\n",
+        "       ruix system receive [--switch] [--store <directory>] [--authorized-keys <file>]\n",
+        "                  [--substitutes <file>] (a deployment on stdin)\n",
+        "       ruix store missing [--store <directory>] [--substitutes <file>] (paths on stdin)\n",
+        "       ruix daemon [--store <directory>] [--socket <path>] [--substitutes <file>] [--bwrap <path>]\n",
+        "       ruix deploy <generation> --target <user@host> --secret-key <file> [--port <n>]\n",
+        "                  [--identity <file>] [--ssh-option <option>]... [--store <directory>]\n",
+        "                  [--remote-ruix <path>] [--no-switch]\n",
         "       ruix ctl [--socket <path>] <status|start <name>|stop <name>>"
     )
 }
@@ -490,6 +501,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                     "--kernel",
                     "--busybox",
                     "--init",
+                    "--ruix",
                     "--ssh-shim",
                     "--output",
                     "--tools",
@@ -530,12 +542,20 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                     kernel: &kernel,
                     busybox: &busybox,
                     init: &init,
+                    ruix: opts.get("--ruix").map(Path::new),
                     ssh_shim: opts.get("--ssh-shim").map(String::as_str),
                     output: &output,
                     size_mib,
                 },
             )?;
         }
+        "system" if rest.first().is_some_and(|arg| arg == "switch") => system::switch(&rest[1..])?,
+        "system" if rest.first().is_some_and(|arg| arg == "receive") => {
+            system::receive(&rest[1..])?
+        }
+        "store" if rest.first().is_some_and(|arg| arg == "missing") => system::missing(&rest[1..])?,
+        "deploy" => system::deploy(rest)?,
+        "daemon" => daemon::daemon(rest)?,
         "system" if rest.first().is_some_and(|arg| arg == "import") => {
             let (pos, opts) = options(&rest[1..], &["--store", "--roots"])?;
             if pos.len() != 1 {
@@ -634,7 +654,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             let socket = opts
                 .get("--socket")
                 .map(String::as_str)
-                .unwrap_or("/run/ruix/control.sock");
+                .unwrap_or("/run/ruix/ctl.sock");
             let response = ruix_supervisor::control(socket, &pos.join(" "))
                 .map_err(|e| format!("control socket: {e}"))?;
             if response.starts_with("error:") {

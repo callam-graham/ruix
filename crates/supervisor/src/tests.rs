@@ -607,3 +607,118 @@ fn static_files_are_written_atomically_without_following_symlinks() {
     assert_eq!(errors.len(), 1);
     assert_eq!(fs::read_to_string(root.path().join("ok")).unwrap(), "y");
 }
+
+fn pid_of(sup: &Supervisor, id: &str) -> Option<i32> {
+    sup.snapshot().get(id).and_then(|s| s.pid)
+}
+
+#[test]
+fn reconfigure_keeps_unchanged_services_and_replaces_the_rest() {
+    let root = tempfile::tempdir().unwrap();
+    let sleeper = |tag: &str, requires: &[&str]| sh(&format!(": {tag}; sleep 30"), requires, 0);
+    let mut sup = supervisor(
+        &[
+            ("a", sleeper("a", &[])),
+            ("b", sleeper("b-old", &[])),
+            ("c", sleeper("c", &[])),
+            ("x", sleeper("x", &["b"])),
+        ],
+        root.path(),
+    );
+    sup.start_all().into_result().unwrap();
+    let (a, b, x) = (pid_of(&sup, "a"), pid_of(&sup, "b"), pid_of(&sup, "x"));
+    let report = sup
+        .reconfigure(&manifest(&[
+            ("a", sleeper("a", &[])),
+            ("b", sleeper("b-new", &[])),
+            ("x", sleeper("x", &["b"])),
+            ("d", sleeper("d", &["a"])),
+        ]))
+        .unwrap();
+    assert_eq!(report.kept, vec!["a"]);
+    assert_eq!(report.stopped, vec!["x", "c", "b"]);
+    assert_eq!(report.started, vec!["b", "d", "x"]);
+    assert_eq!(pid_of(&sup, "a"), a, "unchanged service kept running");
+    assert_ne!(pid_of(&sup, "b"), b);
+    // x is unchanged but requires the changed b, so it was restarted.
+    assert_ne!(pid_of(&sup, "x"), x);
+    assert!(pid_of(&sup, "d").is_some());
+    assert!(!sup.snapshot().contains_key("c"));
+    sup.shutdown().unwrap();
+}
+
+#[test]
+fn a_failed_reconfigure_restores_the_previous_services() {
+    let root = tempfile::tempdir().unwrap();
+    let marker = root.path().join("b-runs");
+    let b_old = sh(
+        &format!("echo old >> {}; sleep 30", marker.display()),
+        &[],
+        0,
+    );
+    let mut sup = supervisor(
+        &[("a", sh("sleep 30", &[], 0)), ("b", b_old.clone())],
+        root.path(),
+    );
+    sup.start_all().into_result().unwrap();
+    let a = pid_of(&sup, "a");
+    wait_for_file(&marker);
+    let error = sup
+        .reconfigure(&manifest(&[
+            ("a", sh("sleep 30", &[], 0)),
+            ("b", sh("exit 3", &[], 0)),
+            ("e", sh("sleep 30", &[], 0)),
+        ]))
+        .unwrap_err();
+    assert!(error.to_string().contains("failed to start"), "{error}");
+    let snapshot = sup.snapshot();
+    assert_eq!(snapshot.keys().collect::<Vec<_>>(), vec!["a", "b"]);
+    assert_eq!(pid_of(&sup, "a"), a);
+    assert_eq!(snapshot["b"].state, ServiceState::Running);
+    // The old b was started again.
+    for _ in 0..400 {
+        if fs::read_to_string(&marker).unwrap() == "old\nold\n" {
+            break;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "old\nold\n");
+    sup.shutdown().unwrap();
+}
+
+#[test]
+fn the_control_socket_reloads_a_manifest() {
+    let root = tempfile::tempdir().unwrap();
+    let socket = root.path().join("control.sock");
+    let files = root.path().join("files");
+    fs::create_dir(&files).unwrap();
+    let mut sup =
+        supervisor(&[("worker", sh("sleep 30", &[], 0))], root.path()).with_static_root(&files);
+    sup.start_all().into_result().unwrap();
+    let shared = Arc::new(Mutex::new(sup));
+    let (server_path, server_sup) = (socket.clone(), shared.clone());
+    thread::spawn(move || serve_control(server_path, server_sup).unwrap());
+    for _ in 0..200 {
+        if socket.exists() {
+            break;
+        }
+        thread::sleep(Duration::from_millis(2));
+    }
+    let mut next = manifest(&[
+        ("worker", sh("sleep 30", &[], 0)),
+        ("helper", sh("sleep 31", &[], 0)),
+    ]);
+    next.static_files
+        .insert("/srv/motd".into(), "second\n".into());
+    let path = root.path().join("next.json");
+    fs::write(&path, serde_json::to_vec(&next).unwrap()).unwrap();
+    let response = control(&socket, &format!("reload {}", path.display())).unwrap();
+    assert_eq!(response, "ok kept=worker stopped= started=helper\n");
+    assert_eq!(
+        fs::read_to_string(files.join("srv/motd")).unwrap(),
+        "second\n"
+    );
+    let missing = control(&socket, "reload /nonexistent/system.json").unwrap();
+    assert!(missing.starts_with("error: read /nonexistent"), "{missing}");
+    shared.lock().unwrap().shutdown().unwrap();
+}

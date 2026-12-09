@@ -1572,6 +1572,7 @@ name = "ruix-cli"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "libc",
  "ruix-builder",
  "ruix-channel",
  "ruix-common",
