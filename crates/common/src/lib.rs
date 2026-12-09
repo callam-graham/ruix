@@ -1014,6 +1014,49 @@ impl Input {
     }
 }
 impl BuildPlan {
+    /// Keep only `roots`, the derivations they need and those
+    /// derivations' sources, so a plan can build a subset of its roots.
+    pub fn restrict_to_roots(&mut self, roots: Vec<OutputRef>) -> Result<()> {
+        let by_id: BTreeMap<String, &Derivation> = self
+            .derivations
+            .iter()
+            .map(|d| Ok((d.id()?, d)))
+            .collect::<Result<_>>()?;
+        let mut needed = BTreeSet::new();
+        let mut pending: Vec<String> = roots.iter().map(|r| r.id.clone()).collect();
+        while let Some(id) = pending.pop() {
+            if !needed.insert(id.clone()) {
+                continue;
+            }
+            if let Some(d) = by_id.get(&id) {
+                for input in d.inputs.values() {
+                    if let Input::Derivation { id, .. } = input {
+                        pending.push(id.clone());
+                    }
+                }
+            }
+        }
+        let mut kept = Vec::new();
+        for d in std::mem::take(&mut self.derivations) {
+            if needed.contains(&d.id()?) {
+                kept.push(d);
+            }
+        }
+        self.derivations = kept;
+        let seeds: BTreeSet<String> = self
+            .derivations
+            .iter()
+            .flat_map(|d| d.inputs.values())
+            .filter_map(|input| match input {
+                Input::Seed { name, .. } | Input::SeedTree { name, .. } => Some(name.clone()),
+                Input::Derivation { .. } => None,
+            })
+            .collect();
+        self.sources.retain(|name, _| seeds.contains(name));
+        self.roots = roots;
+        self.validate()
+    }
+
     pub fn validate(&self) -> Result<()> {
         if !(1..=5).contains(&self.ir_version) {
             return Err(Error("unsupported IR version".into()));

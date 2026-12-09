@@ -1,0 +1,42 @@
+# Phase 10 gate with real packages: bootstrap/test-user-profiles.sh as the
+# runner's ordinary user, with packages substituted from the signed
+# releases, and the packed OCI image run by Docker and Podman.
+name: profiles
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  profiles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Sandbox prerequisites
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap podman
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          bwrap --unshare-user --uid 0 --ro-bind / / true
+      - run: cargo build -p ruix-cli
+      - name: Profiles, container shell and OCI images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export RUIX_SUBSTITUTE_URLS=$(gh release list -R "${{ github.repository }}" --limit 100 --json tagName \
+            -q '.[].tagName | select(startswith("substitutes-"))' |
+            sed "s|^|https://github.com/${{ github.repository }}/releases/download/|" | tr '\n' ' ')
+          bootstrap/test-user-profiles.sh | tee profiles.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: record-profiles
+          path: profiles.txt

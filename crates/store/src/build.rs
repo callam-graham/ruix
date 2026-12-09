@@ -180,8 +180,25 @@ impl Store {
         // substitutes, this happens per derivation, only for those that are
         // built (build_one), so substituted outputs need no sources.
         if substituter.is_none() {
+            // Only the derivations the roots need: a plan may declare more.
+            let mut needed = BTreeSet::new();
+            let mut pending: Vec<&str> = plan.roots.iter().map(|r| r.id.as_str()).collect();
+            while let Some(id) = pending.pop() {
+                if !needed.insert(id.to_owned()) {
+                    continue;
+                }
+                if let Some(d) = all.get(id) {
+                    for input in d.inputs.values() {
+                        if let Input::Derivation { id, .. } = input {
+                            pending.push(id);
+                        }
+                    }
+                }
+            }
             for d in &plan.derivations {
-                self.prepare_seeds(d, plan)?;
+                if needed.contains(&d.id()?) {
+                    self.prepare_seeds(d, plan)?;
+                }
             }
         }
         let mut report = BuildReport::default();

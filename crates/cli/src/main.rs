@@ -1,5 +1,8 @@
 mod channels;
 mod image;
+mod pack;
+mod profile;
+mod shell;
 
 use std::{
     env, fs,
@@ -318,6 +321,17 @@ fn usage() -> &'static str {
         "       ruix pull --list-generations | --rollback | --switch-generation <n>\n",
         "       ruix describe [--format text|lock] [--generation <n>]\n",
         "       ruix time-machine [--channels <file>] [--commit <channel>=<commit>]... -- <command>...\n",
+        "       ruix install <package>... [--channel <name>] [--profile <name>] [--store <directory>]\n",
+        "       ruix upgrade [<name>...] [--profile <name>]\n",
+        "       ruix remove <name>... [--profile <name>]\n",
+        "       ruix list-generations | roll-back | switch-generation <n> [--profile <name>]\n",
+        "       ruix shell [<package>...] [--channel <name>] [--profile <name>] [--container [--network]]\n",
+        "                  [-- <command>...]\n",
+        "       ruix pack [<package>...] [--channel <name>] [--profile <name>] --output <file>\n",
+        "                  [--format tarball|oci] [--symlink <path>=<profile path>]...\n",
+        "                  [--entry-point <profile path>] [--tag <name:tag>]\n",
+        "       (a <package> is <module.scm> or <module.scm>:<root>; install, upgrade, shell\n",
+        "        and pack also take the build and substitute options)\n",
         "       (eval, build, seeds, system build, check-recipes and check-repo take\n",
         "        --channel <name> to read recipes from a pulled channel)\n",
         "       ruix publish <store-path>... --secret-key <file> --to <directory>\n",
@@ -418,17 +432,25 @@ fn scheme_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 fn run() -> Result<(), String> {
-    run_args(env::args().skip(1).collect(), None)
+    run_args(env::args().skip(1).collect())
 }
 
-/// Run one command; `channels` is the channel set of a time-machine run.
-fn run_args(args: Vec<String>, channels: Option<channels::ChannelSet>) -> Result<(), String> {
-    let args = channels::resolve_channel_args(args, channels.as_ref())?;
+/// Run one command (also the command of a time-machine run).
+fn run_args(args: Vec<String>) -> Result<(), String> {
+    let args = channels::resolve_channel_args(args)?;
     let (cmd, rest) = args.split_first().ok_or_else(|| usage().to_owned())?;
     match cmd.as_str() {
         "pull" => channels::pull(rest)?,
         "describe" => channels::describe(rest)?,
         "time-machine" => channels::time_machine(rest)?,
+        "install" => profile::install(rest)?,
+        "remove" => profile::remove(rest)?,
+        "upgrade" => profile::upgrade(rest)?,
+        "list-generations" => profile::list_generations(rest)?,
+        "roll-back" => profile::roll_back(rest)?,
+        "switch-generation" => profile::switch_generation(rest)?,
+        "shell" => shell::shell(rest)?,
+        "pack" => pack::pack(rest)?,
         "image" => {
             if rest.first().is_some_and(|arg| arg == "select") {
                 let (pos, opts) = options(&rest[1..], &["--tools", "--store"])?;
@@ -861,62 +883,7 @@ fn run_args(args: Vec<String>, channels: Option<channels::ChannelSet>) -> Result
                     .map(String::as_str)
                     .unwrap_or("/usr/bin/bwrap"),
             );
-            // Substitutes: the command-line URLs and keys, else a
-            // --substitutes file, else <config>/substitutes if it exists.
-            let explicit = opts.contains_key("--substitute-urls")
-                || opts.contains_key("--trusted-keys")
-                || opts.contains_key("--substitutes");
-            if flags.contains("--no-substitutes") && explicit {
-                return Err("--no-substitutes excludes the other substitute options".into());
-            }
-            let configured = match (opts.get("--substitute-urls"), opts.get("--trusted-keys")) {
-                (None, None) => {
-                    let file = match opts.get("--substitutes") {
-                        Some(file) => Some(PathBuf::from(file)),
-                        None if flags.contains("--no-substitutes") => None,
-                        None => channels::config_dir()
-                            .map(|d| d.join("substitutes"))
-                            .filter(|f| f.exists()),
-                    };
-                    match file {
-                        Some(file) => {
-                            let (urls, keys) = channels::read_substitutes(&file)?;
-                            eprintln!(
-                                "ruix: substitutes from {} ({} server(s))",
-                                file.display(),
-                                urls.len()
-                            );
-                            Some((urls, keys, file.display().to_string()))
-                        }
-                        None => None,
-                    }
-                }
-                (Some(urls), Some(keys)) if !opts.contains_key("--substitutes") => {
-                    let text = fs::read_to_string(keys).map_err(|e| format!("{keys}: {e}"))?;
-                    Some((
-                        urls.split_whitespace().map(str::to_string).collect(),
-                        text,
-                        keys.clone(),
-                    ))
-                }
-                _ => {
-                    return Err(
-                        "--substitute-urls and --trusted-keys go together, without --substitutes"
-                            .into(),
-                    );
-                }
-            };
-            let substituter = match configured {
-                None => None,
-                Some((urls, keys, origin)) => {
-                    let trusted = ruix_store::Substituter::parse_trusted_keys(&keys)
-                        .map_err(|e| format!("{origin}: {e}"))?;
-                    Some(
-                        ruix_store::Substituter::new(urls, trusted)
-                            .map_err(|e| format!("substitutes: {e}"))?,
-                    )
-                }
-            };
+            let substituter = substituter(&opts, &flags)?;
             let result = store
                 .build_with(&plan, bwrap, substituter.as_ref())
                 .map_err(|e| format!("build: {e}"))?;
@@ -938,6 +905,77 @@ fn run_args(args: Vec<String>, channels: Option<channels::ChannelSet>) -> Result
     }
     Ok(())
 }
+/// Substitutes for a build: the command-line URLs and keys, else a
+/// --substitutes file, else <config>/substitutes if it exists.
+fn substituter(
+    opts: &std::collections::BTreeMap<String, String>,
+    flags: &std::collections::BTreeSet<String>,
+) -> Result<Option<ruix_store::Substituter>, String> {
+    let explicit = opts.contains_key("--substitute-urls")
+        || opts.contains_key("--trusted-keys")
+        || opts.contains_key("--substitutes");
+    if flags.contains("--no-substitutes") && explicit {
+        return Err("--no-substitutes excludes the other substitute options".into());
+    }
+    let configured = match (opts.get("--substitute-urls"), opts.get("--trusted-keys")) {
+        (None, None) => {
+            let file = match opts.get("--substitutes") {
+                Some(file) => Some(PathBuf::from(file)),
+                None if flags.contains("--no-substitutes") => None,
+                None => channels::config_dir()
+                    .map(|d| d.join("substitutes"))
+                    .filter(|f| f.exists()),
+            };
+            match file {
+                Some(file) => {
+                    let (urls, keys) = channels::read_substitutes(&file)?;
+                    eprintln!(
+                        "ruix: substitutes from {} ({} server(s))",
+                        file.display(),
+                        urls.len()
+                    );
+                    Some((urls, keys, file.display().to_string()))
+                }
+                None => None,
+            }
+        }
+        (Some(urls), Some(keys)) if !opts.contains_key("--substitutes") => {
+            let text = fs::read_to_string(keys).map_err(|e| format!("{keys}: {e}"))?;
+            Some((
+                urls.split_whitespace().map(str::to_string).collect(),
+                text,
+                keys.clone(),
+            ))
+        }
+        _ => {
+            return Err(
+                "--substitute-urls and --trusted-keys go together, without --substitutes".into(),
+            );
+        }
+    };
+    let substituter = match configured {
+        None => None,
+        Some((urls, keys, origin)) => {
+            let trusted = ruix_store::Substituter::parse_trusted_keys(&keys)
+                .map_err(|e| format!("{origin}: {e}"))?;
+            Some(
+                ruix_store::Substituter::new(urls, trusted)
+                    .map_err(|e| format!("substitutes: {e}"))?,
+            )
+        }
+    };
+    Ok(substituter)
+}
+
+/// Options every building command accepts, with [`substituter`].
+const BUILD_OPTIONS: [&str; 5] = [
+    "--store",
+    "--bwrap",
+    "--substitute-urls",
+    "--trusted-keys",
+    "--substitutes",
+];
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,

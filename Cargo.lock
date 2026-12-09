@@ -1580,6 +1580,7 @@ dependencies = [
  "ruix-substitute",
  "ruix-supervisor",
  "rusqlite",
+ "serde",
  "serde_json",
  "sha2",
  "tar",

@@ -269,20 +269,53 @@ pub fn time_machine(rest: &[String]) -> Result<(), String> {
         ));
     }
     drop(state);
-    crate::run_args(command.to_vec(), Some(set))
+    TIME_MACHINE
+        .set(set)
+        .map_err(|_| "time-machine cannot be nested".to_string())?;
+    crate::run_args(command.to_vec())
+}
+
+/// The channel set of a time-machine run, if this is one.
+static TIME_MACHINE: std::sync::OnceLock<ChannelSet> = std::sync::OnceLock::new();
+
+/// The channel set: a time-machine run's, else the current pull
+/// generation's.
+fn channel_set() -> Result<ChannelSet, String> {
+    match TIME_MACHINE.get() {
+        Some(set) => Ok(set.clone()),
+        None => current_set(),
+    }
+}
+
+/// The recipes of channel `name` in the channel set.
+pub fn channel_tree(name: &str) -> Result<PathBuf, String> {
+    channel_set()?
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, t)| t)
+        .ok_or_else(|| format!("--channel: no channel named {name}"))
 }
 
 /// Resolve `--channel <name>` in a recipe command's arguments: relative
 /// module paths (and `--scheme`) are taken inside that channel's recipes.
 /// In a time-machine run with a single channel, `--channel` is implied.
-pub fn resolve_channel_args(
-    args: Vec<String>,
-    set: Option<&ChannelSet>,
-) -> Result<Vec<String>, String> {
-    if args.first().is_some_and(|a| a == "time-machine") {
-        // Its own command (after --) is resolved when it runs.
+pub fn resolve_channel_args(args: Vec<String>) -> Result<Vec<String>, String> {
+    if args.first().is_some_and(|a| {
+        [
+            "time-machine",
+            "install",
+            "upgrade",
+            "remove",
+            "shell",
+            "pack",
+        ]
+        .contains(&a.as_str())
+    }) {
+        // time-machine resolves its command when it runs; the profile,
+        // shell and pack commands record or resolve channels themselves.
         return Ok(args);
     }
+    let set = TIME_MACHINE.get();
     let mut name = None;
     let mut rest = Vec::new();
     let mut it = args.into_iter();
@@ -302,20 +335,7 @@ pub fn resolve_channel_args(
         (None, Some(_)) => {
             return Err("time-machine with several channels: choose one with --channel".into());
         }
-        (Some(name), set) => {
-            let owned;
-            let set = match set {
-                Some(s) => s,
-                None => {
-                    owned = current_set()?;
-                    &owned
-                }
-            };
-            set.iter()
-                .find(|(n, _)| *n == name)
-                .map(|(_, t)| t.clone())
-                .ok_or_else(|| format!("--channel: no channel named {name}"))?
-        }
+        (Some(name), _) => channel_tree(&name)?,
     };
     let Some((cmd, tail)) = rest.split_first() else {
         return Err(crate::usage().into());
