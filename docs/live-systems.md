@@ -14,8 +14,18 @@ With `--ruix <static ruix>`, it also installs the CLI as `/sbin/ruix`. On
 the machine, `/ruix/store/...` paths are real, so `ruix --store /ruix` (the
 default for the system commands) works directly.
 
+**Store maintenance (Phase 14).**
+- `ruix store verify [--repair]` checks every output against its content hash and every seed against its pinned SHA-256.
+- With `--repair`, a corrupt or missing output is replaced by a trusted substitute with the same content hash, and a seed is fetched again from its recorded origins or the source mirrors.
+- On a daemon's store, repair goes through the daemon.
+- `ruix log <path|derivation>` prints a build's kept log.
+- A substitutes file may name **source mirrors** (`source-mirror = <template>` with `{sha256}` and `{prefix}`). ruix's own:
+  ```
+  source-mirror = https://github.com/callam-graham/ruix/releases/download/sources-{prefix}/{sha256}
+  ```
+
 A static `ruix` needs `x86_64-linux-musl-gcc` for its C dependencies
-(SQLite, zstd, xz):
+(SQLite, zstd, xz, and aws-lc for TLS):
 
 ```sh
 RUSTFLAGS='-C target-feature=+crt-static' \
