@@ -81,6 +81,11 @@ impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         fs::create_dir_all(path.as_ref())?;
         let root = fs::canonicalize(path)?;
+        check_writer(
+            unsafe { libc::geteuid() },
+            std::os::unix::fs::MetadataExt::uid(&fs::metadata(&root)?),
+            &root,
+        )?;
         let lock = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -562,6 +567,19 @@ pub struct Generation {
     pub path: String,
 }
 
+/// Root may not write a store another account owns: the files it created
+/// would be root's, and the owner (the daemon's account) could no longer
+/// collect them. Such a store is changed through its daemon instead.
+fn check_writer(euid: u32, owner: u32, root: &Path) -> Result<()> {
+    if euid == 0 && owner != 0 {
+        return Err(Error::Build(format!(
+            "{} is owned by uid {owner}: as root, change it through its daemon (`ruix daemon`), not directly",
+            root.display()
+        )));
+    }
+    Ok(())
+}
+
 fn create_symlink(target: &Path, link: &Path) -> Result<()> {
     std::os::unix::fs::symlink(target, link)?;
     Ok(())
@@ -621,6 +639,19 @@ fn hash_file(path: &Path) -> Result<String> {
         h.update(&b[..n]);
     }
     Ok(format!("{:x}", h.finalize()))
+}
+
+#[cfg(test)]
+mod writer_tests {
+    #[test]
+    fn root_may_not_write_another_accounts_store() {
+        let p = std::path::Path::new("/ruix");
+        assert!(super::check_writer(0, 980, p).is_err());
+        assert!(super::check_writer(0, 0, p).is_ok());
+        assert!(super::check_writer(1000, 1000, p).is_ok());
+        // Other mismatches fail later on permissions, as before.
+        assert!(super::check_writer(1000, 980, p).is_ok());
+    }
 }
 
 #[cfg(test)]

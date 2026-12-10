@@ -127,54 +127,66 @@ asks for both.
 
 ## The shared store: `ruix daemon`
 
-`ruix daemon [--store /ruix] [--socket /ruix/var/daemon.sock]
-[--substitutes /etc/ruix/substitutes]` runs as root, usually as a
-service. It owns the store, and users reach it through the socket
-(mode 0666; it identifies them by `SO_PEERCRED`). It accepts four
-requests:
+```
+ruix daemon [--store /ruix] [--socket /ruix/var/daemon.sock]
+            [--substitutes /etc/ruix/substitutes] [--user ruix-daemon]
+            [--max-silent-time 3600] [--timeout 0] [--bwrap /usr/bin/bwrap]
+```
 
-- **`build`:** the client evaluates its recipes and sends the plan. The
-  daemon builds it in the sandbox, substituting only from root's servers
-  and with root's trusted keys. Clients cannot name servers or keys. So
-  every store object comes from one of two places: a build of a plan, or
-  a download the daemon verified itself (sources by SHA-256, substitutes
-  by trusted signature and content hash). One user cannot place an output
-  that another user will run.
-- **`add-root` / `remove-root`:** GC roots named `user-<uid>-<name>`. A user
-  can only name their own.
-- **`profile-dir`:** creates `/ruix/var/profiles/per-user/<user>`, owned by
-  the user.
-- **`info`:** reports the store's directory.
+The daemon usually runs as a service.
 
-The daemon opens the store per request, so root's `ruix gc --store /ruix`
-can run between requests.
+**Accounts (Phase 14).** Started as root, the daemon:
+- hands the store to an unprivileged account (`--user`, default `ruix-daemon`; `--user root` keeps the old behaviour);
+- binds its socket (mode 0666);
+- forks.
 
-When the socket answers and no `--store` is given, `ruix install`,
-`upgrade`, `remove`, `shell` and `pack` use the daemon. They read the
-store directly (read-only), and profiles live in the per-user directory.
-On a ruix machine the store is real, so a profile's
-`current/bin/<program>` runs directly. Without a daemon, or with
-`--store`, they use a store of their own, as in Phase 10.
+The child drops to that account for good and serves every request, so builds, downloads and unpacking never run as root. The parent stays root for one job only: creating a user's per-user profile directory, owned by that user, when the child asks.
 
-`ruix delete-generations [<n>...] [--profile NAME]` deletes the named
-profile generations, or every one but the current, and removes their GC
-roots (through the daemon for a shared store), so `ruix gc` can collect
-what only they kept.
+Root itself may not write a store another account owns (`Store::open` refuses). So, as root on a ruix machine, these go through the daemon:
+- `ruix gc --store /ruix`;
+- `ruix root add|remove`;
+- `ruix system import`;
+- `ruix system build`;
+- `ruix system receive`, which hands its unpacked deployment to the daemon's account.
+
+**Connections.** A client keeps one connection open, and sends one JSON request per line. The daemon identifies the user by `SO_PEERCRED`. Requests:
+
+- **`build`:** the client evaluates its recipes and sends the plan. The daemon builds it in the sandbox, substituting only from its own configured servers and keys. Clients cannot name servers or keys.
+  - So every store object comes from one of two places: a build of a plan, or a download the daemon verified itself (sources by SHA-256, substitutes by trusted signature and content hash). One user cannot place an output that another user will run.
+  - The plan's root outputs become the connection's **temporary roots**. GC keeps them while the connection is open, so `ruix install` builds and then adds its root with no window for GC.
+  - A client may ask for tighter time limits (`max_silent_time`, `timeout`) than the daemon's, and for `keep_going`.
+  - A client that disconnects cancels its build.
+- **`add-root` / `remove-root`:** GC roots named `user-<uid>-<name>`. A user can only name their own.
+- **`profile-dir`:** creates `/ruix/var/profiles/per-user/<user>`, owned by the user.
+- **`processes`:** the open connections, with their users and what they are doing (`ruix processes`).
+- **`info`:** the store's directory and owner.
+- **Root or the store's owner only:**
+  - `gc` (which keeps every open connection's temporary roots);
+  - `system-root`;
+  - `create-generation`;
+  - `import`, which adds a deployment's signed paths from a directory and creates its generation.
+
+Store operations run one at a time.
+
+**Builds and logs.** Builds are killed after `--max-silent-time` seconds without output (default 3600) or `--timeout` seconds in total (default none). Every build's output is kept in `<store>/logs/<derivation>.log` (`ruix log <path|derivation>`), and GC deletes the logs of collected derivations.
+
+**Clients.** When the socket answers and no `--store` is given, `ruix install`, `upgrade`, `remove`, `shell` and `pack` use the daemon.
+- They read the store directly (read-only), and profiles live in the per-user directory.
+- On a ruix machine the store is real, so a profile's `current/bin/<program>` runs directly.
+- Without a daemon, or with `--store`, they use a store of their own, as in Phase 10.
+
+`ruix delete-generations [<n>...] [--profile NAME]` deletes the named profile generations, or every one but the current, and removes their GC roots (through the daemon for a shared store), so `ruix gc` can collect what only they kept.
 
 **Not yet:**
-- **Separate build accounts** (Guix's `guixbuild` users). The daemon
-  runs builds in the same sandbox `ruix build` uses, as root inside its
-  user namespace. Testing build accounts on a ruix machine needs
-  Bubblewrap in the system and a kernel with unprivileged user
-  namespaces; neither is in the image yet.
-- **`ruix gc` through the daemon** on a user's behalf.
+- Sandboxed builds on a ruix machine need Bubblewrap in the system and a kernel with unprivileged user namespaces. Neither is in the image yet (Phase 14), so the QEMU gate builds only through built-in steps, which run in the daemon itself.
+- Concurrent builds: store operations are serialized.
 
 ## Gates
 
 | Script | Checks |
 |---|---|
 | `bootstrap/test-qemu-live.sh` | A deploy over SSH that sends a store object the machine lacks. A live service change with unchanged services kept, on the same boot. A failed activation that leaves the running generation in place. After a reboot, the deployed generation boots with its own kernel file, which the switch installed |
-| `bootstrap/test-qemu-daemon.sh` | Two users install through the daemon. The output is stored once, and their per-user profiles run natively. Planted unsigned and untrusted-signed substitutes are refused. Users cannot write or open the store, or choose substitutes. GC keeps both users' generations |
+| `bootstrap/test-qemu-daemon.sh` | The daemon serves as `ruix-daemon`, which owns the store, with only its helper running as root. Root cannot write the store directly. Two users install through the daemon. The output is stored once, and their per-user profiles run natively. Planted unsigned and untrusted-signed substitutes are refused. Users cannot write or open the store, or choose substitutes. GC keeps both users' generations |
 | `bootstrap/test-qemu-installer.sh` | `ruix system install` refuses without confirmation, then writes the target generation (boot files from its provenance) to a second disk, which boots on its own |
 
 `cargo test -p ruix-supervisor` covers reconfiguration and rollback, and

@@ -45,6 +45,12 @@ fn open_store(opts: &BTreeMap<String, String>) -> Result<ruix_store::Store, Stri
     ruix_store::Store::open(path).map_err(|e| format!("open store {path}: {e}"))
 }
 
+fn store_path(opts: &BTreeMap<String, String>) -> &str {
+    opts.get("--store")
+        .map(String::as_str)
+        .unwrap_or(DEFAULT_STORE)
+}
+
 /// Install the root view of generation `id` (already written under
 /// `<root>/ruix/generations/<id>`) as the current one, as the initramfs
 /// does at boot: remove the `/etc` files the previous generation managed,
@@ -265,7 +271,10 @@ pub fn switch(rest: &[String]) -> Result<(), String> {
     let [id] = pos.as_slice() else {
         return Err(crate::usage().into());
     };
-    let store = open_store(&opts)?;
+    // Switching only reads the store.
+    let path = store_path(&opts);
+    let store =
+        ruix_store::Store::open_read_only(path).map_err(|e| format!("open store {path}: {e}"))?;
     let root = PathBuf::from(opts.get("--root").map(String::as_str).unwrap_or("/"));
     let socket = (!flags.contains("--no-reload")).then(|| {
         opts.get("--socket")
@@ -370,7 +379,7 @@ pub fn receive(rest: &[String]) -> Result<(), String> {
     if !pos.is_empty() {
         return Err(crate::usage().into());
     }
-    let mut store = open_store(&opts)?;
+    let daemon = crate::store_daemon(store_path(&opts));
     let dir = tempfile::Builder::new()
         .prefix("receive-")
         .tempdir()
@@ -392,20 +401,44 @@ pub fn receive(rest: &[String]) -> Result<(), String> {
         serde_json::from_value(read_json("roots.json")?).map_err(|e| e.to_string())?;
     let closure: Vec<String> =
         serde_json::from_value(read_json("closure.json")?).map_err(|e| e.to_string())?;
-    let sent = format!("file://{}", unpacked.join("substitutes").display());
-    let substituter =
-        system_substituter(&opts, &[sent])?.ok_or("no substitutes to receive from")?;
-    let added = store
-        .add_paths(&closure, &substituter)
-        .map_err(|e| format!("add the deployment's store paths: {e}"))?;
-    let generation = store
-        .create_generation_with_roots(&manifest, &roots)
-        .map_err(|e| format!("create the generation: {e}"))?;
-    eprintln!(
-        "ruix: received {} store path(s); generation {}",
-        added.len(),
-        generation.id
-    );
+    let (added, generation_id) = match &daemon {
+        // The daemon's account owns the store: it adds the paths itself,
+        // reading the deployment from a directory handed to it.
+        Some(client) => {
+            let owner = client.request(serde_json::json!({"op": "info"}))?["owner"]
+                .as_u64()
+                .ok_or("daemon: no store owner")? as u32;
+            let substitutes = unpacked.join("substitutes");
+            hand_over(dir.path(), owner)?;
+            let keys = system_trusted_keys(&opts)?;
+            let response = client.request(serde_json::json!({
+                "op": "import",
+                "dir": substitutes,
+                "keys": keys,
+                "closure": closure,
+                "manifest": manifest,
+                "roots": roots,
+            }))?;
+            (
+                response["added"].as_u64().unwrap_or(0) as usize,
+                response["id"].as_str().unwrap_or_default().to_owned(),
+            )
+        }
+        None => {
+            let mut store = open_store(&opts)?;
+            let sent = format!("file://{}", unpacked.join("substitutes").display());
+            let substituter =
+                system_substituter(&opts, &[sent])?.ok_or("no substitutes to receive from")?;
+            let added = store
+                .add_paths(&closure, &substituter)
+                .map_err(|e| format!("add the deployment's store paths: {e}"))?;
+            let generation = store
+                .create_generation_with_roots(&manifest, &roots)
+                .map_err(|e| format!("create the generation: {e}"))?;
+            (added.len(), generation.id)
+        }
+    };
+    eprintln!("ruix: received {added} store path(s); generation {generation_id}");
     if flags.contains("--switch") {
         let root = PathBuf::from(opts.get("--root").map(String::as_str).unwrap_or("/"));
         let socket = (!flags.contains("--no-reload")).then(|| {
@@ -413,18 +446,56 @@ pub fn receive(rest: &[String]) -> Result<(), String> {
                 .cloned()
                 .unwrap_or(DEFAULT_SOCKET.into())
         });
+        let path = store_path(&opts);
+        let store = ruix_store::Store::open_read_only(path)
+            .map_err(|e| format!("open store {path}: {e}"))?;
         let message = switch_to(
             &store,
-            &generation.id,
+            &generation_id,
             &root,
             socket.as_deref(),
             !flags.contains("--no-bootloader"),
         )?;
         println!("{message}");
     } else {
-        println!("{}", generation.id);
+        println!("{generation_id}");
     }
     Ok(())
+}
+
+/// The keys a received deployment may be signed with: the system's
+/// substitute keys and the authorized deployment keys.
+fn system_trusted_keys(opts: &BTreeMap<String, String>) -> Result<String, String> {
+    let mut keys = String::new();
+    let config = opts.get("--substitutes").cloned().or_else(|| {
+        Path::new(SYSTEM_SUBSTITUTES)
+            .exists()
+            .then(|| SYSTEM_SUBSTITUTES.into())
+    });
+    if let Some(file) = config {
+        keys.push_str(&crate::channels::read_substitutes(Path::new(&file))?.1);
+        keys.push('\n');
+    }
+    let file = opts
+        .get("--authorized-keys")
+        .map(String::as_str)
+        .unwrap_or(AUTHORIZED_KEYS);
+    keys.push_str(&fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?);
+    Ok(keys)
+}
+
+/// Give the tree at `dir` to `uid`, so the daemon's account can read it.
+fn hand_over(dir: &Path, uid: u32) -> Result<(), String> {
+    fn walk(path: &Path, uid: u32) -> std::io::Result<()> {
+        std::os::unix::fs::lchown(path, Some(uid), None)?;
+        if fs::symlink_metadata(path)?.is_dir() {
+            for entry in fs::read_dir(path)? {
+                walk(&entry?.path(), uid)?;
+            }
+        }
+        Ok(())
+    }
+    walk(dir, uid).map_err(|e| format!("hand {} to the daemon: {e}", dir.display()))
 }
 
 /// `ruix deploy <generation> --target <user@host> --secret-key <file>

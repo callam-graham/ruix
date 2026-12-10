@@ -176,3 +176,172 @@ fn unsafe_uid() -> u32 {
         .parse()
         .unwrap()
 }
+
+/// Send `request` on an open connection and read the response.
+fn send(
+    stream: &mut std::os::unix::net::UnixStream,
+    reader: &mut std::io::BufReader<std::os::unix::net::UnixStream>,
+    request: serde_json::Value,
+) -> serde_json::Value {
+    use std::io::{BufRead, Write};
+    let mut line = serde_json::to_vec(&request).unwrap();
+    line.push(b'\n');
+    stream.write_all(&line).unwrap();
+    let mut response = String::new();
+    reader.read_line(&mut response).unwrap();
+    serde_json::from_str(&response).unwrap()
+}
+
+fn connect(
+    d: &Daemon,
+) -> (
+    std::os::unix::net::UnixStream,
+    std::io::BufReader<std::os::unix::net::UnixStream>,
+) {
+    let stream = std::os::unix::net::UnixStream::connect(d.dir.join("daemon.sock")).unwrap();
+    let reader = std::io::BufReader::new(stream.try_clone().unwrap());
+    (stream, reader)
+}
+
+#[test]
+fn gc_keeps_what_an_open_connection_built() {
+    let temp = tempfile::tempdir().unwrap();
+    let d = daemon(temp.path());
+    let greeter = module(temp.path(), "greeter", "probe", "kept\n");
+    let plan: serde_json::Value =
+        serde_json::from_str(&ok(client(&d, "alice", &["eval", greeter.to_str().unwrap()])).0)
+            .unwrap();
+
+    // A client builds without adding a root, and keeps its connection.
+    let (mut a, mut a_reader) = connect(&d);
+    let built = send(
+        &mut a,
+        &mut a_reader,
+        serde_json::json!({"op": "build", "plan": plan}),
+    );
+    assert_eq!(built["built"], 1, "{built}");
+
+    // `processes` shows the connection and its temporary root.
+    let (mut b, mut b_reader) = connect(&d);
+    let listed = send(
+        &mut b,
+        &mut b_reader,
+        serde_json::json!({"op": "processes"}),
+    );
+    let sessions = listed["sessions"].as_array().unwrap();
+    assert!(sessions.iter().any(|s| s["temp_roots"] == 1), "{listed}");
+
+    // The store's owner collects through the daemon: the fresh build is
+    // kept while the connection that built it is open...
+    let gc = |b: &mut std::os::unix::net::UnixStream,
+              r: &mut std::io::BufReader<std::os::unix::net::UnixStream>| {
+        send(
+            b,
+            r,
+            serde_json::json!({"op": "gc", "allow_no_roots": true}),
+        )["collected"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p.as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let kept = gc(&mut b, &mut b_reader);
+    assert!(
+        !kept.iter().any(|p| p.ends_with("-greeter-out")),
+        "{kept:?}"
+    );
+    // ...and collected once it closes.
+    drop(a_reader);
+    drop(a);
+    let mut collected = Vec::new();
+    for _ in 0..50 {
+        collected = gc(&mut b, &mut b_reader);
+        if !collected.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(
+        collected.iter().any(|p| p.ends_with("-greeter-out")),
+        "{collected:?}"
+    );
+}
+
+#[test]
+fn the_daemon_kills_a_silent_build_at_the_clients_limit() {
+    use ruix_common::{BuildPlan, BuilderRef, Derivation, Input, Output, OutputRef, SourceSpec};
+    let temp = tempfile::tempdir().unwrap();
+    let d = daemon(temp.path());
+    // A static program that says nothing for a minute.
+    let src = temp.path().join("silent.rs");
+    fs::write(
+        &src,
+        "fn main() { std::thread::sleep(std::time::Duration::from_secs(60)); }",
+    )
+    .unwrap();
+    let bin = temp.path().join("silent");
+    assert!(
+        Command::new("rustc")
+            .args(["--edition=2024", "-C", "target-feature=+crt-static"])
+            .arg(&src)
+            .arg("-o")
+            .arg(&bin)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let body = fs::read(&bin).unwrap();
+    let sha256 = ruix_common::sha256(&body);
+    let url = support::serve(body);
+    let derivation = Derivation {
+        network: false,
+        name: "silent".into(),
+        system: "x86_64-unknown-linux-gnu".into(),
+        builder: BuilderRef {
+            input: "tool".into(),
+            path: "self".into(),
+        },
+        args: vec![],
+        env: Default::default(),
+        inputs: [(
+            "tool".to_string(),
+            Input::Seed {
+                sha256: sha256.clone(),
+                name: "silent".into(),
+            },
+        )]
+        .into(),
+        outputs: [("out".to_string(), Output::Ordinary)].into(),
+        mounts: Default::default(),
+        phases: vec![],
+    };
+    let plan = BuildPlan {
+        ir_version: 5,
+        roots: vec![OutputRef {
+            id: derivation.id().unwrap(),
+            output: "out".into(),
+        }],
+        derivations: vec![derivation],
+        sources: [(
+            "silent".to_string(),
+            SourceSpec {
+                sha256,
+                urls: vec![url],
+                content: "binary".into(),
+            },
+        )]
+        .into(),
+    };
+    let (mut a, mut a_reader) = connect(&d);
+    let start = std::time::Instant::now();
+    let response = send(
+        &mut a,
+        &mut a_reader,
+        serde_json::json!({"op": "build", "plan": plan, "max_silent_time": 2}),
+    );
+    let error = response["error"].as_str().unwrap_or_default();
+    assert!(error.contains("no output for 2s"), "{response}");
+    assert!(start.elapsed() < std::time::Duration::from_secs(30));
+    assert!(error.contains("log: "), "{error}");
+}

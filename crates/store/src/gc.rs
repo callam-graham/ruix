@@ -147,7 +147,23 @@ impl Store {
     }
 
     pub fn gc_with(&mut self, options: GcOptions) -> Result<Vec<String>> {
-        let live = self.live_set()?;
+        self.gc_keeping(options, &[])
+    }
+
+    /// As [`Store::gc_with`], also keeping the closures of `keep`: paths a
+    /// daemon client is using or has just built (temporary roots). Paths
+    /// in `keep` that are not registered are ignored.
+    pub fn gc_keeping(&mut self, options: GcOptions, keep: &[String]) -> Result<Vec<String>> {
+        let mut live = self.live_set()?;
+        let mut extra = Vec::new();
+        for path in keep {
+            if self.is_registered(path)? && !live.reachable.contains(path) {
+                extra.push(path.clone());
+            }
+        }
+        if !extra.is_empty() {
+            live.reachable.extend(self.closure(&extra)?);
+        }
         let collect = self.collectable(&live)?;
         if options.dry_run {
             return Ok(collect);

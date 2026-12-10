@@ -324,6 +324,7 @@ fn usage() -> &'static str {
         "                   | --substitutes <file> | --no-substitutes]\n",
         "                  [--max-silent-time <seconds>] [--timeout <seconds>] [--keep-failed] [--keep-going]\n",
         "       ruix log <store-path | derivation-id> [--store <directory>]\n",
+        "       ruix processes\n",
         "       ruix pull [--channels <file>] [--commit <channel>=<commit>]... [--allow-downgrades]\n",
         "       ruix pull --list-generations | --rollback | --switch-generation <n>\n",
         "       ruix describe [--format text|lock] [--generation <n>]\n",
@@ -598,6 +599,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
         "store" if rest.first().is_some_and(|arg| arg == "missing") => system::missing(&rest[1..])?,
         "deploy" => system::deploy(rest)?,
         "daemon" => daemon::daemon(rest)?,
+        "processes" => daemon::processes(rest)?,
         "import" => import::import(rest)?,
         "lint" => lint::lint(rest)?,
         "refresh" => refresh::refresh(rest)?,
@@ -620,13 +622,13 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                 &fs::read(roots_path).map_err(|e| format!("read package roots: {e}"))?,
             )
             .map_err(|e| format!("decode package roots JSON: {e}"))?;
-            let mut store =
-                ruix_store::Store::open(opts.get("--store").map(String::as_str).unwrap_or(".ruix"))
-                    .map_err(|e| format!("open store: {e}"))?;
-            let generation = store
-                .create_generation_with_roots(&manifest, &roots)
-                .map_err(|e| format!("import generation: {e}"))?;
-            println!("{}", generation.id);
+            let (id, _) = create_generation(
+                opts.get("--store").map(String::as_str).unwrap_or(".ruix"),
+                &manifest,
+                Some(&roots),
+            )
+            .map_err(|e| format!("import generation: {e}"))?;
+            println!("{id}");
         }
         "gc" => {
             let (rest, flags) = take_flags(rest, &["--dry-run", "--allow-no-roots"])?;
@@ -636,7 +638,15 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             }
             let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
             let dry_run = flags.contains("--dry-run");
-            let collected = if dry_run {
+            let collected = if let Some(client) = store_daemon(path) {
+                let response = client.request(serde_json::json!({
+                    "op": "gc",
+                    "dry_run": dry_run,
+                    "allow_no_roots": flags.contains("--allow-no-roots"),
+                }))?;
+                serde_json::from_value(response["collected"].clone())
+                    .map_err(|e| format!("daemon gc: {e}"))?
+            } else if dry_run {
                 let store = ruix_store::Store::open_read_only(path)
                     .map_err(|e| format!("open store {path}: {e}"))?;
                 store.gc_plan().map_err(|e| format!("gc: {e}"))?
@@ -668,16 +678,33 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                 .as_slice()
             {
                 ["add", name, object] => {
-                    let mut store = open_store(&opts)?;
-                    let root = store
-                        .add_root(name, object)
-                        .map_err(|e| format!("root add: {e}"))?;
-                    println!("{}\t{}", root.name, root.path);
+                    if let Some(client) = store_daemon(path) {
+                        let r = client.request(serde_json::json!({
+                            "op": "system-root", "action": "add", "name": name, "path": object,
+                        }))?;
+                        println!(
+                            "{}\t{}",
+                            r["name"].as_str().unwrap_or(""),
+                            r["path"].as_str().unwrap_or("")
+                        );
+                    } else {
+                        let mut store = open_store(&opts)?;
+                        let root = store
+                            .add_root(name, object)
+                            .map_err(|e| format!("root add: {e}"))?;
+                        println!("{}\t{}", root.name, root.path);
+                    }
                 }
                 ["remove", name] => {
-                    open_store(&opts)?
-                        .remove_root(name)
-                        .map_err(|e| format!("root remove: {e}"))?;
+                    if let Some(client) = store_daemon(path) {
+                        client.request(serde_json::json!({
+                            "op": "system-root", "action": "remove", "name": name,
+                        }))?;
+                    } else {
+                        open_store(&opts)?
+                            .remove_root(name)
+                            .map_err(|e| format!("root remove: {e}"))?;
+                    }
                 }
                 ["list"] => {
                     let store = ruix_store::Store::open_read_only(path)
@@ -723,20 +750,24 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             let refs = sources.iter().map(String::as_str).collect::<Vec<_>>();
             let manifest = ruix_evaluator::compose_systems(&refs)
                 .map_err(|e| format!("compose system: {e}"))?;
-            let mut store =
-                ruix_store::Store::open(opts.get("--store").map(String::as_str).unwrap_or(".ruix"))
-                    .map_err(|e| format!("open store: {e}"))?;
-            let generation = if let Some(path) = opts.get("--roots") {
-                let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-                let roots: std::collections::BTreeMap<String, String> =
-                    serde_json::from_slice(&bytes)
-                        .map_err(|e| format!("invalid package roots JSON: {e}"))?;
-                store.create_generation_with_roots(&manifest, &roots)
-            } else {
-                store.create_generation(&manifest)
-            }
-            .map_err(|e| format!("create generation: {e}"))?;
-            println!("{}", generation.path);
+            let roots = match opts.get("--roots") {
+                Some(path) => {
+                    let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+                    Some(
+                        serde_json::from_slice::<std::collections::BTreeMap<String, String>>(
+                            &bytes,
+                        )
+                        .map_err(|e| format!("invalid package roots JSON: {e}"))?,
+                    )
+                }
+                None => None,
+            };
+            let (_, path) = create_generation(
+                opts.get("--store").map(String::as_str).unwrap_or(".ruix"),
+                &manifest,
+                roots.as_ref(),
+            )?;
+            println!("{path}");
         }
         "check-repo" => {
             let (pos, opts) = options(rest, &["--scheme"])?;
@@ -995,6 +1026,45 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
     }
     Ok(())
 }
+/// The daemon serving the store at `path`, when this process must change
+/// that store through it: the daemon's account owns it and we do not.
+pub(crate) fn store_daemon(path: &str) -> Option<daemon::Client> {
+    use std::os::unix::fs::MetadataExt;
+    let owner = fs::metadata(path).ok()?.uid();
+    if owner == unsafe { libc::geteuid() } {
+        return None;
+    }
+    let client = daemon::Client::find()?;
+    client.serves(path).then_some(client)
+}
+
+/// Create a generation in the store at `path`, directly or through its
+/// daemon. Returns the generation's ID and path.
+pub(crate) fn create_generation(
+    path: &str,
+    manifest: &ruix_common::SystemManifest,
+    roots: Option<&std::collections::BTreeMap<String, String>>,
+) -> Result<(String, String), String> {
+    if let Some(client) = store_daemon(path) {
+        let response = client.request(serde_json::json!({
+            "op": "create-generation",
+            "manifest": manifest,
+            "roots": roots,
+        }))?;
+        return Ok((
+            response["id"].as_str().unwrap_or_default().to_owned(),
+            response["path"].as_str().unwrap_or_default().to_owned(),
+        ));
+    }
+    let mut store = ruix_store::Store::open(path).map_err(|e| format!("open store: {e}"))?;
+    let generation = match roots {
+        Some(roots) => store.create_generation_with_roots(manifest, roots),
+        None => store.create_generation(manifest),
+    }
+    .map_err(|e| format!("create generation: {e}"))?;
+    Ok((generation.id, generation.path))
+}
+
 /// Build settings from `--max-silent-time`, `--timeout` (seconds; 0 for
 /// no limit), `--keep-failed` and `--keep-going`.
 pub(crate) fn build_settings(

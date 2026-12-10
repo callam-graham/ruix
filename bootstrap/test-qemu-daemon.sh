@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# Phase 11 gate, the shared store: a QEMU machine runs `ruix daemon` as
-# root, and two unprivileged users (alice, bob) install the same package
-# through it. Checks: the output is built once and stored once; profiles
+# Phase 11 gate, the shared store, with Phase 14's unprivileged daemon: a
+# QEMU machine starts `ruix daemon` as root, which hands the store to the
+# `ruix-daemon` account and serves as that account (keeping only a root
+# helper for per-user directories), and two unprivileged users (alice,
+# bob) install the same package through it. Checks: the output is built once and stored once; profiles
 # live in the users' own per-user directories and run natively from the
 # store; users cannot write the store or open it directly; substitutes
 # planted by a user in a server root trusts (unsigned, or signed by a key
@@ -114,6 +116,7 @@ manifest = {
     "ir_version": 1, "name": "daemon-gate", "packages": [profile],
     "accounts": {"root": {"uid": 0, "gid": 0, "home": "/root", "shell": "/bin/sh"},
                  "sshd": {"uid": 74, "gid": 74, "home": "/var/empty", "shell": "/bin/sh"},
+                 "ruix-daemon": {"uid": 980, "gid": 980, "home": "/var/empty", "shell": "/bin/sh"},
                  "alice": user(1000), "bob": user(1001)},
     "static_files": {
         # Root trusts one key, for two servers any user can write to.
@@ -159,6 +162,15 @@ vm true || { echo "no SSH" >&2; tail -n 30 "$work/serial.log" >&2; exit 1; }
 for _ in $(seq 1 60); do vm '/bin/busybox test -S /ruix/var/daemon.sock' && break; sleep 1; done
 echo "machine up; daemon listening"
 
+# The daemon serves as ruix-daemon; only its helper stays root.
+uids=$(vm 'for d in /proc/[0-9]*; do
+  if /bin/busybox tr "\0" " " < $d/cmdline 2>/dev/null | /bin/busybox grep -q "^/sbin/ruix daemon"; then
+    /bin/busybox awk "/^Uid:/ {print \$2}" $d/status; fi; done | /bin/busybox sort -n | /bin/busybox tr "\n" " "')
+[[ $uids == "0 980 " ]] || { echo "daemon processes run as uids: $uids" >&2; exit 1; }
+store_owner=$(vm "set -- \$(/bin/busybox ls -ld /ruix/store); echo \$3")
+[[ $store_owner == ruix-daemon ]] || { echo "/ruix/store owned by $store_owner" >&2; exit 1; }
+echo "daemon serves as ruix-daemon (uid 980), which owns /ruix/store; its helper is the only root process"
+
 # Mallory (alice here) plants substitutes in root's world-writable servers.
 for kind in unsigned signed; do
   for f in "$work/planted/$kind"/*; do
@@ -180,6 +192,10 @@ grep -q 'built 0, substituted 0, reused 1' "$work/bob.err" || { cat "$work/bob.e
 echo "bob: built 0, substituted 0, reused 1"
 copies=$(vm '/bin/busybox ls -d /ruix/store/*-greeter-out | /bin/busybox wc -l')
 [[ $copies == 1 ]] || { echo "greeter stored $copies times" >&2; exit 1; }
+built_owner=$(vm "set -- \$(/bin/busybox ls -ld /ruix/store/*-greeter-out); echo \$3")
+[[ $built_owner == ruix-daemon ]] || { echo "greeter output owned by $built_owner" >&2; exit 1; }
+echo "the download, unpacking and registration ran as ruix-daemon (the output is its own)"
+vm '/sbin/ruix processes' | sed 's/^/processes: /'
 for user in alice bob; do
   owner=$(vm "set -- \$(/bin/busybox ls -ld /ruix/var/profiles/per-user/$user); echo \$3")
   [[ $owner == "$user" ]] || { echo "per-user directory of $user owned by $owner" >&2; exit 1; }
@@ -201,7 +217,16 @@ fi
 grep -q "root's substitutes" "$work/subst.err"
 echo "alice cannot write /ruix/store, open the store directly, or choose the daemon's substitutes"
 
-# GC keeps both users' generations.
+# Root cannot write the daemon's store directly; its changes go through
+# the daemon (GC below).
+vm '/bin/busybox cat > /root/greeter.scm' < "$work/greeter.scm"
+if vm '/sbin/ruix build /root/greeter.scm --store /ruix --no-substitutes' 2> "$work/rootwrite.err"; then
+  echo "root built into the daemon's store directly" >&2; exit 1
+fi
+grep -q "through its daemon" "$work/rootwrite.err" || { cat "$work/rootwrite.err" >&2; exit 1; }
+echo "root cannot write the daemon's store directly"
+
+# GC (through the daemon) keeps both users' generations.
 vm '/sbin/ruix gc --store /ruix' > "$work/gc.out"
 for user in alice bob; do
   greeting=$(as "$user" "/ruix/var/profiles/per-user/$user/default/current/bin/probe greet")

@@ -470,6 +470,11 @@ impl Backend {
             }
             Backend::Daemon { client, .. } => {
                 let response = client.request(serde_json::json!({"op": "build", "plan": plan}))?;
+                if let Some(failed) = response["failed"].as_array().filter(|f| !f.is_empty()) {
+                    let errors: Vec<&str> =
+                        failed.iter().filter_map(|f| f["error"].as_str()).collect();
+                    return Err(format!("build: {}", errors.join("; ")));
+                }
                 let count = |k: &str| response[k].as_u64().unwrap_or(0) as usize;
                 Ok((count("built"), count("substituted"), count("reused")))
             }
