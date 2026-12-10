@@ -176,7 +176,33 @@ impl Store {
             }
         }
         File::open(self.root.join("store"))?.sync_all()?;
+        self.collect_logs()?;
         Ok(collect)
+    }
+
+    /// Delete the build logs of derivations that no longer have a
+    /// registered output.
+    fn collect_logs(&self) -> Result<()> {
+        let dir = self.root.join("logs");
+        let Ok(entries) = fs::read_dir(&dir) else {
+            return Ok(());
+        };
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(id) = name.strip_suffix(".log") else {
+                continue;
+            };
+            let registered: i64 = self.db.query_row(
+                "SELECT COUNT(*) FROM outputs WHERE derivation=?1",
+                params![id],
+                |r| r.get(0),
+            )?;
+            if registered == 0 {
+                fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(())
     }
 
     fn collectable(&self, live: &LiveSet) -> Result<Vec<String>> {

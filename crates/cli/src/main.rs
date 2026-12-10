@@ -322,6 +322,8 @@ fn usage() -> &'static str {
         "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n",
         "                  [--substitute-urls \"<url> ...\" --trusted-keys <file>\n",
         "                   | --substitutes <file> | --no-substitutes]\n",
+        "                  [--max-silent-time <seconds>] [--timeout <seconds>] [--keep-failed] [--keep-going]\n",
+        "       ruix log <store-path | derivation-id> [--store <directory>]\n",
         "       ruix pull [--channels <file>] [--commit <channel>=<commit>]... [--allow-downgrades]\n",
         "       ruix pull --list-generations | --rollback | --switch-generation <n>\n",
         "       ruix describe [--format text|lock] [--generation <n>]\n",
@@ -920,8 +922,24 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             }
             println!("{}", key.public().to_text());
         }
+        "log" => {
+            let (pos, opts) = options(rest, &["--store"])?;
+            if pos.len() != 1 {
+                return Err(usage().into());
+            }
+            let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+            let store =
+                ruix_store::Store::open_read_only(path).map_err(|e| format!("open store: {e}"))?;
+            let log = store
+                .build_log(&pos[0])
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| format!("no build log kept for {}", pos[0]))?;
+            let mut file = fs::File::open(&log).map_err(|e| format!("{}: {e}", log.display()))?;
+            std::io::copy(&mut file, &mut std::io::stdout()).map_err(|e| e.to_string())?;
+        }
         "build" => {
-            let (rest, flags) = take_flags(rest, &["--no-substitutes"])?;
+            let (rest, flags) =
+                take_flags(rest, &["--no-substitutes", "--keep-failed", "--keep-going"])?;
             let (pos, opts) = options(
                 &rest,
                 &[
@@ -930,6 +948,8 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                     "--substitute-urls",
                     "--trusted-keys",
                     "--substitutes",
+                    "--max-silent-time",
+                    "--timeout",
                 ],
             )?;
             if pos.len() != 1 {
@@ -947,6 +967,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                     .unwrap_or("/usr/bin/bwrap"),
             );
             let substituter = substituter(&opts, &flags)?;
+            store.set_build_settings(build_settings(&opts, &flags)?);
             let result = store
                 .build_with(&plan, bwrap, substituter.as_ref())
                 .map_err(|e| format!("build: {e}"))?;
@@ -956,6 +977,12 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                 result.substituted.len(),
                 result.reused.len()
             );
+            if !result.failed.is_empty() {
+                for (id, error) in &result.failed {
+                    eprintln!("ruix: failed {id}: {error}");
+                }
+                return Err(format!("{} derivation(s) failed", result.failed.len()));
+            }
             for root in plan.roots {
                 let meta = store
                     .output_metadata(&root.id, &root.output)
@@ -968,6 +995,32 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
     }
     Ok(())
 }
+/// Build settings from `--max-silent-time`, `--timeout` (seconds; 0 for
+/// no limit), `--keep-failed` and `--keep-going`.
+pub(crate) fn build_settings(
+    opts: &std::collections::BTreeMap<String, String>,
+    flags: &std::collections::BTreeSet<String>,
+) -> Result<ruix_store::BuildSettings, String> {
+    let seconds = |name: &str| -> Result<Option<std::time::Duration>, String> {
+        match opts.get(name) {
+            None => Ok(None),
+            Some(v) => {
+                let n: u64 = v
+                    .parse()
+                    .map_err(|_| format!("{name}: expected seconds, got {v:?}"))?;
+                Ok((n > 0).then(|| std::time::Duration::from_secs(n)))
+            }
+        }
+    };
+    Ok(ruix_store::BuildSettings {
+        max_silent: seconds("--max-silent-time")?,
+        timeout: seconds("--timeout")?,
+        cancel: None,
+        keep_failed: flags.contains("--keep-failed"),
+        keep_going: flags.contains("--keep-going"),
+    })
+}
+
 /// Substitutes for a build: the command-line URLs and keys, else a
 /// --substitutes file, else <config>/substitutes if it exists.
 fn substituter(

@@ -704,3 +704,144 @@ fn build_cores_takes_a_positive_host_setting_or_the_available_parallelism() {
         assert_eq!(build_cores(bad), available, "{bad:?}");
     }
 }
+
+/// Run a one-phase derivation whose builder is the static C program
+/// `body` (the inside of `main`), under `control`.
+fn run_program(body: &str, control: &Control) -> Option<(Result<(), Error>, tempfile::TempDir)> {
+    if !bwrap_available() {
+        return None;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("prog.c");
+    fs::write(
+        &src,
+        format!(
+            "#include <stdio.h>\n#include <unistd.h>\nint main(void) {{ setvbuf(stdout, 0, _IONBF, 0); {body} }}\n"
+        ),
+    )
+    .unwrap();
+    let prog = tmp.path().join("prog");
+    if !compile(
+        &[
+            "-static",
+            "-o",
+            prog.to_str().unwrap(),
+            src.to_str().unwrap(),
+        ],
+        tmp.path(),
+    ) {
+        return None;
+    }
+    let mut d = derivation(
+        Input::Seed {
+            sha256: "c".repeat(64),
+            name: "prog".into(),
+        },
+        "self",
+    );
+    d.phases = vec![BuildPhase {
+        name: "run".into(),
+        argv: vec!["@input:tool/self".into()],
+        env: BTreeMap::new(),
+        inputs: vec!["tool".into()],
+        outputs: vec!["out".into()],
+        input_paths: vec![],
+        installs: vec![],
+        configure_options: Default::default(),
+        working_directory: None,
+        generated_files: vec![],
+        derived_env: vec![],
+        operations: vec![],
+    }];
+    let inputs = BTreeMap::from([("/ruix/store/tool".to_string(), prog)]);
+    let labels = BTreeMap::from([("tool".to_string(), "/ruix/store/tool".to_string())]);
+    let scratch = tmp.path().join("scratch");
+    fs::create_dir(&scratch).unwrap();
+    let result = run_controlled(&d, &inputs, &labels, &scratch, Path::new(BWRAP), control);
+    Some((result, tmp))
+}
+
+#[test]
+fn a_silent_build_is_killed_and_its_log_kept() {
+    let log = tempfile::tempdir().unwrap();
+    let control = Control {
+        max_silent: Some(std::time::Duration::from_secs(1)),
+        log: Some(log.path().join("build.log")),
+        ..Control::default()
+    };
+    let start = std::time::Instant::now();
+    let Some((result, _tmp)) = run_program("puts(\"started\"); sleep(60); return 0;", &control)
+    else {
+        return;
+    };
+    let err = result.unwrap_err().to_string();
+    assert!(err.contains("no output for 1s"), "{err}");
+    assert!(start.elapsed() < std::time::Duration::from_secs(30));
+    let text = fs::read_to_string(log.path().join("build.log")).unwrap();
+    assert!(text.contains("started"), "{text}");
+    assert!(
+        text.contains("build stopped: build no output for 1s"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_build_past_its_timeout_is_killed_even_while_talking() {
+    let control = Control {
+        timeout: Some(std::time::Duration::from_secs(1)),
+        max_silent: Some(std::time::Duration::from_secs(30)),
+        ..Control::default()
+    };
+    let Some((result, _tmp)) =
+        run_program("for (;;) { puts(\"tick\"); usleep(100000); }", &control)
+    else {
+        return;
+    };
+    let err = result.unwrap_err().to_string();
+    assert!(err.contains("timed out after 1s"), "{err}");
+}
+
+#[test]
+fn a_cancelled_build_stops() {
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let control = Control {
+        cancel: Some(cancel.clone()),
+        ..Control::default()
+    };
+    let flag = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        flag.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+    let Some((result, _tmp)) = run_program("sleep(60); return 0;", &control) else {
+        return;
+    };
+    let err = result.unwrap_err().to_string();
+    assert!(err.contains("build cancelled"), "{err}");
+}
+
+#[test]
+fn keep_failed_keeps_only_a_failed_build_tree() {
+    let control = Control {
+        keep_failed: true,
+        ..Control::default()
+    };
+    let Some((result, _tmp)) = run_program("puts(\"oops\"); return 3;", &control) else {
+        return;
+    };
+    let err = result.unwrap_err().to_string();
+    let kept = err
+        .split("build tree kept: ")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("kept tree path");
+    assert!(err.contains("phase run failed"), "{err}");
+    let stdout = fs::read_to_string(Path::new(kept).join("run.stdout")).unwrap();
+    assert_eq!(stdout, "oops\n");
+    fs::remove_dir_all(kept).unwrap();
+    // A successful build leaves nothing behind.
+    let Some((result, _tmp)) = run_program("return 0;", &control) else {
+        return;
+    };
+    result.unwrap();
+}

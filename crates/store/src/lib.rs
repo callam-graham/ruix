@@ -17,7 +17,7 @@ mod inventory;
 mod source;
 mod substitute;
 mod transfer;
-pub use build::{BuildReport, OutputMetadata};
+pub use build::{BuildReport, BuildSettings, OutputMetadata};
 pub use gc::{GcOptions, GcRoot};
 pub use inventory::{
     OriginKind, Provenance, SeedContent, SeedOrigin, SeedRecord, classify_origin,
@@ -48,6 +48,8 @@ pub enum Error {
     InvalidSeed(String),
     #[error("store was opened read-only")]
     ReadOnly,
+    #[error("build cancelled")]
+    Cancelled,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 impl Error {
@@ -62,6 +64,7 @@ pub struct Store {
     /// Exclusive process lock; absent for read-only inspection handles.
     _lock: Option<File>,
     read_only: bool,
+    settings: build::BuildSettings,
 }
 
 const SCHEMA: &str = "
@@ -110,6 +113,7 @@ impl Store {
             db,
             _lock: Some(lock),
             read_only: false,
+            settings: Default::default(),
         };
         // Additive migrations for stores created by earlier versions.
         if !store.has_column("seed_origins", "content")? {
@@ -161,6 +165,7 @@ impl Store {
             db,
             _lock: None,
             read_only: true,
+            settings: Default::default(),
         })
     }
 

@@ -9,6 +9,22 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// How builds run: time limits, cancellation, and what is kept after a
+/// failure. The default has no limits.
+#[derive(Debug, Clone, Default)]
+pub struct BuildSettings {
+    /// Kill a build after this long without output.
+    pub max_silent: Option<std::time::Duration>,
+    /// Kill a build after this long in total.
+    pub timeout: Option<std::time::Duration>,
+    /// Stop building when this becomes true.
+    pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// Keep a failed build's tree for inspection.
+    pub keep_failed: bool,
+    /// After a failure, keep building what does not depend on it.
+    pub keep_going: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct OutputMetadata {
     pub path: String,
@@ -21,9 +37,48 @@ pub struct BuildReport {
     pub reused: Vec<String>,
     /// Derivations whose outputs were downloaded as signed substitutes.
     pub substituted: Vec<String>,
+    /// With `keep_going`, the derivations that failed, with the error.
+    pub failed: Vec<(String, String)>,
 }
 
 impl Store {
+    /// Set how this handle's builds run.
+    pub fn set_build_settings(&mut self, settings: BuildSettings) {
+        self.settings = settings;
+    }
+
+    /// Where the build log of derivation `id` is kept.
+    pub fn log_path(&self, id: &str) -> PathBuf {
+        self.root.join("logs").join(format!("{id}.log"))
+    }
+
+    /// The kept build log for a derivation ID or one of its output paths.
+    pub fn build_log(&self, item: &str) -> Result<Option<PathBuf>> {
+        let id = if item.starts_with("/ruix/store/") {
+            match self
+                .db
+                .query_row(
+                    "SELECT derivation FROM outputs WHERE path=?1",
+                    params![item],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?
+            {
+                Some(id) => id,
+                None => return Ok(None),
+            }
+        } else {
+            item.to_owned()
+        };
+        if !id.bytes().all(|b| b.is_ascii_hexdigit()) || id.len() != 64 {
+            return Err(Error::Build(format!(
+                "not a derivation ID or store path: {item}"
+            )));
+        }
+        let path = self.log_path(&id);
+        Ok(path.exists().then_some(path))
+    }
+
     /// Recover after interruption while holding the exclusive store lock. Only
     /// registered objects survive; no other process may use the backing store.
     pub(super) fn recover(&self) -> Result<()> {
@@ -226,7 +281,7 @@ impl Store {
         let mut report = BuildReport::default();
         let mut done = BTreeSet::new();
         for root in &plan.roots {
-            self.build_one(
+            let result = self.build_one(
                 &root.id,
                 plan,
                 &all,
@@ -234,7 +289,12 @@ impl Store {
                 &mut report,
                 bwrap,
                 substituter,
-            )?;
+            );
+            if let Err(e) = result {
+                if !self.settings.keep_going || matches!(e, Error::Cancelled) {
+                    return Err(e);
+                }
+            }
         }
         Ok(report)
     }
@@ -317,6 +377,17 @@ impl Store {
         if done.contains(id) {
             return Ok(());
         }
+        if let Some((_, error)) = report.failed.iter().find(|(f, _)| f == id) {
+            return Err(Error::Build(format!("{id} failed earlier: {error}")));
+        }
+        if self
+            .settings
+            .cancel
+            .as_ref()
+            .is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+        {
+            return Err(Error::Cancelled);
+        }
         let d = all[id];
         // A substituted output needs only its runtime references, not its
         // build inputs, so with substitutes, a derivation whose outputs are
@@ -335,12 +406,20 @@ impl Store {
                 return Ok(());
             }
         }
+        let mut dependency_failed = None;
         for input in d.inputs.values() {
             if let Input::Derivation { id, .. } = input
                 && all.contains_key(id)
+                && let Err(e) = self.build_one(id, plan, all, done, report, bwrap, substituter)
             {
-                self.build_one(id, plan, all, done, report, bwrap, substituter)?;
+                if !self.settings.keep_going || matches!(e, Error::Cancelled) {
+                    return Err(e);
+                }
+                dependency_failed.get_or_insert(e);
             }
+        }
+        if let Some(e) = dependency_failed {
+            return Err(e);
         }
         for input in d.inputs.values() {
             if let Input::Derivation {
@@ -367,6 +446,27 @@ impl Store {
         if substituter.is_some() {
             self.prepare_seeds(d, plan)?;
         }
+        let result = self.build_new(id, d, all, report, bwrap);
+        if let Err(e) = &result
+            && !matches!(e, Error::Cancelled)
+        {
+            report.failed.push((id.to_owned(), e.to_string()));
+        }
+        result?;
+        done.insert(id.into());
+        Ok(())
+    }
+
+    /// Build derivation `id`, whose inputs are all present, and register
+    /// its outputs.
+    fn build_new(
+        &mut self,
+        id: &str,
+        d: &Derivation,
+        all: &BTreeMap<String, &Derivation>,
+        report: &mut BuildReport,
+        bwrap: &Path,
+    ) -> Result<()> {
         let temp = if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
             tempfile::Builder::new()
                 .prefix("build-")
@@ -436,8 +536,21 @@ impl Store {
                 )?;
             }
         } else {
-            ruix_builder::run(d, &mounts, &labels, &scratch, bwrap)
-                .map_err(|e| Error::Build(format!("{} ({id}): {e}", d.name)))?;
+            let log = self.log_path(id);
+            let _ = fs::remove_file(&log);
+            let control = ruix_builder::Control {
+                max_silent: self.settings.max_silent,
+                timeout: self.settings.timeout,
+                cancel: self.settings.cancel.clone(),
+                log: Some(log.clone()),
+                keep_failed: self.settings.keep_failed,
+            };
+            ruix_builder::run_controlled(d, &mounts, &labels, &scratch, bwrap, &control).map_err(
+                |e| match e {
+                    ruix_builder::Error::Cancelled => Error::Cancelled,
+                    e => Error::Build(format!("{} ({id}): {e}; log: {}", d.name, log.display())),
+                },
+            )?;
         }
         // Audit executable ELF files in each produced output against the same
         // declared input/runtime-mount view used by the builder. This is only
@@ -514,7 +627,6 @@ impl Store {
         }
         self.register_outputs(id, &results)?;
         report.built.push(id.into());
-        done.insert(id.into());
         Ok(())
     }
 }

@@ -1,6 +1,9 @@
 //! Execute a derivation with only its declared inputs in Linux namespaces.
 mod audit;
 mod safefs;
+mod supervise;
+
+pub use supervise::{Control, MAX_LOG_BYTES};
 
 pub use audit::{
     ElfRequirements, audit_elf, audit_executable, elf_requirements, script_interpreter,
@@ -22,6 +25,10 @@ pub enum Error {
     Failed(std::process::ExitStatus),
     #[error("invalid sandbox input: {0}")]
     Invalid(String),
+    #[error("build {0}")]
+    TimedOut(String),
+    #[error("build cancelled")]
+    Cancelled,
 }
 
 /// Encode arbitrary valid IR labels injectively as environment variable suffixes.
@@ -494,7 +501,8 @@ pub fn execute_operations(
 }
 
 fn keep_or_temp() -> Result<tempfile::TempDir, Error> {
-    // RUIX_KEEP_BUILD_TREE=1 leaks the build tree for post-mortem debugging.
+    // RUIX_KEEP_BUILD_TREE=1 leaks every build tree for post-mortem
+    // debugging; `Control::keep_failed` keeps only failed ones.
     Ok(if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
         tempfile::Builder::new().disable_cleanup(true).tempdir()?
     } else {
@@ -511,11 +519,40 @@ pub fn run(
     scratch_store: &Path,
     bwrap: &Path,
 ) -> Result<(), Error> {
+    run_controlled(
+        derivation,
+        inputs,
+        labels,
+        scratch_store,
+        bwrap,
+        &Control::default(),
+    )
+}
+
+/// As [`run`], supervised by `control`: output goes to its log, and the
+/// build is killed on a time limit or cancellation.
+pub fn run_controlled(
+    derivation: &Derivation,
+    inputs: &BTreeMap<String, PathBuf>,
+    labels: &BTreeMap<String, String>,
+    scratch_store: &Path,
+    bwrap: &Path,
+    control: &Control,
+) -> Result<(), Error> {
     if !bwrap.is_absolute() {
         return Err(Error::Invalid("bubblewrap path must be absolute".into()));
     }
+    let log = supervise::Log::open(control)?;
     if !derivation.phases.is_empty() {
-        return run_phases(derivation, inputs, labels, scratch_store, bwrap);
+        return run_phases(
+            derivation,
+            inputs,
+            labels,
+            scratch_store,
+            bwrap,
+            control,
+            &log,
+        );
     }
     if derivation.network
         && (derivation.outputs.len() != 1
@@ -604,7 +641,14 @@ pub fn run(
     for (key, value) in &derivation.env {
         cmd.arg("--setenv").arg(key).arg(value);
     }
-    let status = cmd.arg("--").arg(builder).args(&derivation.args).status()?;
+    cmd.arg("--").arg(builder).args(&derivation.args);
+    let status = supervise::run(
+        &mut cmd,
+        control,
+        &log,
+        supervise::Sink::Stderr,
+        supervise::Sink::Stderr,
+    )?;
     if !status.success() {
         return Err(Error::Failed(status));
     }
@@ -685,6 +729,8 @@ fn run_phases(
     labels: &BTreeMap<String, String>,
     scratch: &Path,
     bwrap: &Path,
+    control: &Control,
+    log: &supervise::Log,
 ) -> Result<(), Error> {
     let mounts = validated_mounts(d, inputs, labels)?;
     let view = runtime_view(inputs, &mounts)?;
@@ -776,9 +822,7 @@ fn run_phases(
         let stderr = safefs::create_file(tree.path(), &format!("{}.stderr", phase.name), 0o644)
             .map_err(fail)?;
         let mut cmd = sandbox_command(bwrap);
-        cmd.stdout(Stdio::from(stdout))
-            .stderr(Stdio::from(stderr))
-            .args(["--unshare-net", "--dir", "/ruix/store", "--bind"])
+        cmd.args(["--unshare-net", "--dir", "/ruix/store", "--bind"])
             .arg(tree.path())
             .arg("/tmp");
         // Only the phase's declared inputs are visible. Runtime mounts bind
@@ -828,18 +872,34 @@ fn run_phases(
                 .arg(label_env("OUTPUT", name))
                 .arg(logical);
         }
-        let status = cmd
-            .arg("--")
-            .args(phase.argv.iter().map(|s| subst.apply(s)))
-            .status()
-            .map_err(|e| fail(e.into()))?;
-        if !status.success() {
+        cmd.arg("--")
+            .args(phase.argv.iter().map(|s| subst.apply(s)));
+        log.note(&format!("phase {}", phase.name));
+        let status = supervise::run(
+            &mut cmd,
+            control,
+            log,
+            supervise::Sink::File(stdout),
+            supervise::Sink::File(stderr),
+        );
+        let failure = match status {
+            Ok(status) if status.success() => None,
+            Ok(status) => Some(format!("phase {} failed with {status}", phase.name)),
+            Err(e @ (Error::TimedOut(_) | Error::Cancelled)) => {
+                Some(format!("phase {}: {e}", phase.name))
+            }
+            Err(e) => return Err(fail(e)),
+        };
+        if let Some(failure) = failure {
             let context = phase_failure_context(tree.path(), phase);
-            return Err(Error::Invalid(format!(
-                "phase {} failed with {status}; logs: {}{context}",
-                phase.name,
-                tree.path().display(),
-            )));
+            let kept = if control.keep_failed {
+                let path = tree.path().to_path_buf();
+                let _ = tree.keep();
+                format!("; build tree kept: {}", path.display())
+            } else {
+                String::new()
+            };
+            return Err(Error::Invalid(format!("{failure}{kept}{context}")));
         }
         for install in &phase.installs {
             if !phase_outputs.contains(install.output.as_str()) {
