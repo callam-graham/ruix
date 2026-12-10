@@ -385,6 +385,28 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 14 — 2026-12-10 (in progress; gate pending the new kernel):**
+  - **Rename and daemon:**
+    - `ruix-init` is now `steelman`.
+    - `ruix daemon` hands the store to `ruix-daemon` and serves as that account; a root helper only makes per-user directories.
+    - Root changes the daemon's store only through it.
+    - Long-lived connections keep temporary roots, and GC runs inside the daemon.
+    - A disconnecting client cancels its build.
+    - Watchdog: `--max-silent-time` (default 3600 s) and `--timeout`.
+    - Per-derivation logs (`ruix log`), `--keep-failed`, `--keep-going` and `ruix processes`.
+    - The QEMU daemon gate passed with the account checks (`docs/phase14-records/daemon-gate.log`).
+  - **Kernel:** `CONFIG_USER_NS` added, so sandboxed builds can run on ruix machines.
+  - **Downloads:**
+    - Source mirrors (`source-mirror` templates; `chain.yml` mirrors seeds to `sources-<prefix>` releases).
+    - Archives are unpacked inside the sandbox.
+    - Git sources are tree seeds (`git-source`).
+    - TLS uses aws-lc-rs and prefers X25519MLKEM768.
+  - **Post-quantum signatures:**
+    - New `ruix-crypto` crate: ML-DSA (libcrux) with Ed25519, the composite construction.
+    - Substitutes are signed by `ruix-github-2` (ML-DSA-65 + Ed25519; every release re-signed by `resign-substitutes.yml`, then verified by an R2.12 build from substitutes).
+    - The `ruix` and homelab channels rotated to the hybrid key `ruix-dev-2` (`ssh-mldsa44-ed25519`), and the ruix channel's introduction moved to `a112bb19`. Classical signatures after it are refused (`bootstrap/test-channel.sh` passed).
+  - **Store:** `ruix store verify [--repair]`.
+  - **R5:** builds `eaed9f5`.
 - **Phase 13 review — 2026-12-10 (gate passed):** the maintainer reviewed
   the comparison. Decisions:
   - security comes first, with post-quantum asymmetric cryptography throughout;
@@ -396,7 +418,7 @@ promise or expand an earlier phase.
   Phases 14–17 were approved (`docs/roadmap-after-phase7.md`): store,
   daemon and trust hardening; `operating-system` and services; core
   system services; security maintenance. Deliberate differences from
-  Guix and NixOS are recorded in `docs/design-decisions.md`. Next: Phase 14.
+  Guix and NixOS are recorded in `docs/design-decisions.md`.
 - **Phase 13 report — 2026-12-10 (awaiting maintainer review):**
   `docs/guix-comparison.md` compares ruix with Guix master at
   `173a766c` (archive SHA-256 `73d918eb…`; latest release 1.5.0, whose
