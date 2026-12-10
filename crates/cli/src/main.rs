@@ -372,6 +372,7 @@ fn usage() -> &'static str {
         "       ruix system receive [--switch] [--store <directory>] [--authorized-keys <file>]\n",
         "                  [--substitutes <file>] (a deployment on stdin)\n",
         "       ruix store missing [--store <directory>] [--substitutes <file>] (paths on stdin)\n",
+        "       ruix store verify [--repair] [--store <directory>] [--substitute-urls \"<url> ...\" --trusted-keys <file> | --substitutes <file>]\n",
         "       ruix lint <module.scm>... [--cargo-lock <file>] [--network] [--cve]\n",
         "       ruix refresh <module.scm>...\n",
         "       ruix import crates <Cargo.lock> --name <list> [--origin <text>]\n",
@@ -599,6 +600,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             system::receive(&rest[1..])?
         }
         "store" if rest.first().is_some_and(|arg| arg == "missing") => system::missing(&rest[1..])?,
+        "store" if rest.first().is_some_and(|arg| arg == "verify") => store_verify(&rest[1..])?,
         "deploy" => system::deploy(rest)?,
         "daemon" => daemon::daemon(rest)?,
         "processes" => daemon::processes(rest)?,
@@ -1097,6 +1099,77 @@ pub(crate) fn create_generation(
     }
     .map_err(|e| format!("create generation: {e}"))?;
     Ok((generation.id, generation.path))
+}
+
+/// Print a verification report; fail if anything is still corrupt.
+fn print_verify(
+    checked: u64,
+    corrupt: &[(String, String)],
+    repaired: &[String],
+) -> Result<(), String> {
+    for (path, problem) in corrupt {
+        let state = if repaired.contains(path) {
+            "repaired"
+        } else {
+            "corrupt"
+        };
+        println!("{state}\t{path}\t{problem}");
+    }
+    let left = corrupt.len() - repaired.len();
+    eprintln!(
+        "checked {checked} store item(s): {} corrupt, {} repaired",
+        corrupt.len(),
+        repaired.len()
+    );
+    if left > 0 {
+        return Err(format!("{left} store item(s) are corrupt"));
+    }
+    Ok(())
+}
+
+/// `ruix store verify [--repair]`: check every output and seed against
+/// its hash; with `--repair`, replace corrupt ones from trusted
+/// substitutes and source origins or mirrors.
+fn store_verify(rest: &[String]) -> Result<(), String> {
+    let (rest, flags) = take_flags(rest, &["--repair", "--no-substitutes"])?;
+    let (pos, opts) = options(
+        &rest,
+        &[
+            "--store",
+            "--substitute-urls",
+            "--trusted-keys",
+            "--substitutes",
+            "--source-mirrors",
+        ],
+    )?;
+    if !pos.is_empty() {
+        return Err(usage().into());
+    }
+    let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+    let repair = flags.contains("--repair");
+    if repair && let Some(client) = store_daemon(path) {
+        let r = client.request(serde_json::json!({"op": "verify", "repair": true}))?;
+        let corrupt: Vec<(String, String)> =
+            serde_json::from_value(r["corrupt"].clone()).map_err(|e| e.to_string())?;
+        let repaired: Vec<String> =
+            serde_json::from_value(r["repaired"].clone()).map_err(|e| e.to_string())?;
+        return print_verify(r["checked"].as_u64().unwrap_or(0), &corrupt, &repaired);
+    }
+    let report = if repair {
+        let mut store = open_store(&opts)?;
+        let substituter = substituter(&opts, &flags)?;
+        let mirrors = build_settings(&opts, &flags)?.source_mirrors;
+        store.verify_store(Some(ruix_store::Repair {
+            substituter: substituter.as_ref(),
+            source_mirrors: &mirrors,
+        }))
+    } else {
+        ruix_store::Store::open_read_only(path)
+            .map_err(|e| format!("open store {path}: {e}"))?
+            .verify_store(None)
+    }
+    .map_err(|e| format!("verify: {e}"))?;
+    print_verify(report.checked as u64, &report.corrupt, &report.repaired)
 }
 
 /// Build settings from `--max-silent-time`, `--timeout` (seconds; 0 for

@@ -34,7 +34,7 @@
 //!   the user, where their profiles live.
 //! - `processes`: the open connections, their users and what they do.
 //! - `info`: the store directory and its owner.
-//! - Root or the store's owner only: `gc`, `system-root` (add or remove a
+//! - Root or the store's owner only: `gc`, `verify` (with `repair`), `system-root` (add or remove a
 //!   named root), `create-generation` and `import` (add a deployment's
 //!   signed paths from a directory and create its generation).
 //!
@@ -449,6 +449,26 @@ fn handle(
                 )
                 .map_err(|e| format!("gc: {e}"))?;
             Ok(serde_json::json!({"collected": collected}))
+        }
+        "verify" => {
+            shared.privileged(uid)?;
+            let repair = request
+                .get("repair")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let _store = shared.store.lock().unwrap_or_else(|e| e.into_inner());
+            let mut store = shared.open_store()?;
+            let report = store
+                .verify_store(repair.then(|| ruix_store::Repair {
+                    substituter: shared.substituter.as_ref(),
+                    source_mirrors: &shared.source_mirrors,
+                }))
+                .map_err(|e| format!("verify: {e}"))?;
+            Ok(serde_json::json!({
+                "checked": report.checked,
+                "corrupt": report.corrupt,
+                "repaired": report.repaired,
+            }))
         }
         "system-root" => {
             shared.privileged(uid)?;

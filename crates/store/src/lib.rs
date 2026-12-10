@@ -17,6 +17,7 @@ mod inventory;
 mod source;
 mod substitute;
 mod transfer;
+mod verify;
 pub use build::{BuildReport, BuildSettings, OutputMetadata, mirror_url};
 pub use gc::{GcOptions, GcRoot};
 pub use inventory::{
@@ -25,6 +26,7 @@ pub use inventory::{
 };
 pub use ruix_source::{ArchiveFormat, unpack_archive};
 pub use substitute::Substituter;
+pub use verify::{Repair, VerifyReport};
 
 #[derive(Debug, Error)]
 pub enum Error {

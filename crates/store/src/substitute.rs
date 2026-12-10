@@ -247,33 +247,8 @@ impl Store {
         let mut results = Vec::new();
         for (base, info) in &wanted {
             let basename = info.path.rsplit('/').next().unwrap_or_default();
-            let mut parts = Vec::new();
-            for part in &info.parts {
-                let reader = substituter.open(base, &part.sha256)?.ok_or_else(|| {
-                    Error::Build(format!("{base}: missing archive part {}", part.sha256))
-                })?;
-                parts.push(reader);
-            }
             let dest: PathBuf = temp.path().join(basename);
-            eprintln!("ruix: substituting {} from {base}", info.path);
-            pack::restore(info, &substituter.trusted, parts, &dest)
-                .map_err(|e| Error::Build(format!("{}: {e}", info.path)))?;
-            // As for a build: read-only, epoch times, then the same hash.
-            let candidates: BTreeSet<String> = info
-                .references
-                .iter()
-                .cloned()
-                .chain(own.iter().cloned())
-                .collect();
-            let mut scanned = BTreeSet::new();
-            normalize_and_sync(&dest, &Candidates::new(&candidates), &mut scanned)?;
-            let hash = content_hash(&dest)?;
-            if hash != info.content_hash {
-                return Err(Error::HashMismatch {
-                    expected: info.content_hash.clone(),
-                    actual: hash,
-                });
-            }
+            let hash = self.restore_substitute(base, info, substituter, &own, &dest)?;
             results.push((
                 info.path.clone(),
                 info.output.clone(),
@@ -283,6 +258,47 @@ impl Store {
             ));
         }
         self.register_outputs(id, &results)
+    }
+
+    /// Download and unpack the substitute `info` from `base` to `dest`
+    /// (in staging), normalized as a build output, and check its content
+    /// hash. `own` lists the paths substituted together with it. Returns
+    /// the content hash.
+    pub(crate) fn restore_substitute(
+        &self,
+        base: &str,
+        info: &Info,
+        substituter: &Substituter,
+        own: &BTreeSet<String>,
+        dest: &Path,
+    ) -> Result<String> {
+        let mut parts = Vec::new();
+        for part in &info.parts {
+            let reader = substituter.open(base, &part.sha256)?.ok_or_else(|| {
+                Error::Build(format!("{base}: missing archive part {}", part.sha256))
+            })?;
+            parts.push(reader);
+        }
+        eprintln!("ruix: substituting {} from {base}", info.path);
+        pack::restore(info, &substituter.trusted, parts, dest)
+            .map_err(|e| Error::Build(format!("{}: {e}", info.path)))?;
+        // As for a build: read-only, epoch times, then the same hash.
+        let candidates: BTreeSet<String> = info
+            .references
+            .iter()
+            .cloned()
+            .chain(own.iter().cloned())
+            .collect();
+        let mut scanned = BTreeSet::new();
+        normalize_and_sync(dest, &Candidates::new(&candidates), &mut scanned)?;
+        let hash = content_hash(dest)?;
+        if hash != info.content_hash {
+            return Err(Error::HashMismatch {
+                expected: info.content_hash.clone(),
+                actual: hash,
+            });
+        }
+        Ok(hash)
     }
 
     /// Publish the outputs in the runtime closure of `roots` into `dir`:
@@ -331,7 +347,9 @@ impl Store {
             let packed = pack::pack(&self.backing_path(&path)?, dir, part_size)
                 .map_err(|e| Error::Build(format!("pack {path}: {e}")))?;
             if packed.content_hash != hash {
-                return Err(Error::Build(format!("registered output {path} is corrupt")));
+                return Err(Error::Build(format!(
+                    "registered output {path} is corrupt (ruix store verify --repair)"
+                )));
             }
             let mut references: Vec<String> = serde_json::from_str(&refs)
                 .map_err(|e| Error::Build(format!("invalid reference metadata: {e}")))?;

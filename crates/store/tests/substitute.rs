@@ -301,3 +301,49 @@ fn add_paths_counts_paths_that_arrive_as_references() {
     assert!(store.missing(&wanted).unwrap().is_empty());
     assert!(store.add_paths(&wanted, &substituter).unwrap().is_empty());
 }
+
+#[test]
+fn verify_finds_corrupt_and_missing_outputs_and_repair_restores_them() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = publish();
+    let (a, r, plan) = chain(&p.seed);
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("b");
+    let mut store = Store::open(&root).unwrap();
+    let substituter = Substituter::new(url(&p.dir), vec![p.key.public()]).unwrap();
+    store
+        .build_with(&plan, Path::new("/usr/bin/bwrap"), Some(&substituter))
+        .unwrap();
+    let clean = store.verify_store(None).unwrap();
+    assert!(clean.corrupt.is_empty(), "{clean:?}");
+    let path = |id: String| store.output_metadata(&id, "out").unwrap().unwrap().path;
+    let (rp, ap) = (path(r.id().unwrap()), path(a.id().unwrap()));
+    let backing = |p: &str| {
+        root.join("store")
+            .join(p.trim_start_matches("/ruix/store/"))
+    };
+    // Corrupt one output and delete the other.
+    let file = backing(&rp);
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::write(&file, b"tampered").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o444)).unwrap();
+    fs::remove_file(backing(&ap)).unwrap();
+    let found = store.verify_store(None).unwrap();
+    let mut corrupt: Vec<&str> = found.corrupt.iter().map(|(p, _)| p.as_str()).collect();
+    corrupt.sort();
+    let mut expected = vec![rp.as_str(), ap.as_str()];
+    expected.sort();
+    assert_eq!(corrupt, expected, "{found:?}");
+    assert!(found.repaired.is_empty());
+    // Repair from the trusted substitutes.
+    let repaired = store
+        .verify_store(Some(ruix_store::Repair {
+            substituter: Some(&substituter),
+            source_mirrors: &[],
+        }))
+        .unwrap();
+    assert_eq!(repaired.repaired.len(), 2, "{repaired:?}");
+    let again = store.verify_store(None).unwrap();
+    assert!(again.corrupt.is_empty(), "{again:?}");
+    assert_eq!(fs::read(backing(&ap)).unwrap(), b"hello");
+}

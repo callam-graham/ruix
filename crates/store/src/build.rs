@@ -221,7 +221,7 @@ impl Store {
             verify_read_only(&path)?;
             if content_hash(&path)? != expected {
                 return Err(Error::Build(format!(
-                    "registered output {logical} is corrupt"
+                    "registered output {logical} is corrupt (ruix store verify --repair)"
                 )));
             }
             let refs: Vec<String> = serde_json::from_str(&refs)
@@ -525,7 +525,7 @@ impl Store {
                         verify_read_only(&host)?;
                         if content_hash(&host)? != meta.hash {
                             return Err(Error::Build(format!(
-                                "registered input {} is corrupt",
+                                "registered input {} is corrupt (ruix store verify --repair)",
                                 meta.path
                             )));
                         }
@@ -668,7 +668,7 @@ impl Store {
                 let hash = content_hash(&path)?;
                 if hash != meta.hash {
                     return Err(Error::Build(format!(
-                        "registered output {} is corrupt",
+                        "registered output {} is corrupt (ruix store verify --repair)",
                         meta.path
                     )));
                 }
@@ -1028,7 +1028,7 @@ fn scan(bytes: &[u8], candidates: &Candidates, refs: &mut BTreeSet<String>) -> R
 /// Check a registered output's file types and that no file or directory in
 /// it is writable. Content integrity is checked separately against the
 /// recorded output hash at every call site.
-fn verify_read_only(path: &Path) -> Result<()> {
+pub(crate) fn verify_read_only(path: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(path)?;
     let kind = metadata.file_type();
     if kind.is_symlink() {

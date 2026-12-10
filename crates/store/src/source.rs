@@ -58,12 +58,18 @@ impl Store {
             }
             return Ok(logical);
         }
+        let temp = self.download(parsed)?;
+        self.import_seed_from(temp.path(), expected, name, std::slice::from_ref(&origin))
+    }
+
+    /// Download `url` into a file in staging, within the download limit.
+    pub(crate) fn download(&self, url: reqwest::Url) -> Result<tempfile::NamedTempFile> {
         let client = reqwest::blocking::Client::builder()
             .timeout(Duration::from_secs(300))
             .build()
             .map_err(|e| Error::Source(format!("HTTP client: {e}")))?;
         let response = client
-            .get(parsed)
+            .get(url)
             .send()
             .and_then(|r| r.error_for_status())
             .map_err(|e| {
@@ -84,7 +90,7 @@ impl Store {
             return Err(Error::Source("source exceeds download limit".into()));
         }
         temp.as_file().sync_all()?;
-        self.import_seed_from(temp.path(), expected, name, std::slice::from_ref(&origin))
+        Ok(temp)
     }
 }
 
