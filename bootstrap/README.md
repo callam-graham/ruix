@@ -99,14 +99,13 @@ RUIX_PROFILE=<full-core-profile-out or core-profile-out store path> \
 RUIX_KERNEL=$store/store/<linux-6.12.121-out basename>/bzImage \
 RUIX_BUSYBOX=$store/store/<busybox-1.38.0-out basename>/bin/busybox \
 RUIX_SETGROUPS_SHIM=$store/store/<setgroups-shim-out basename>/setgroups-shim.so \
-RUIX_QEMU_INIT=$store/store/<ruix-out basename>/bin/ruix-init \
+RUIX_QEMU_INIT=$store/store/<ruix-out basename>/bin/steelman \
 RUIX_IMAGE_TOOLS=<image-tools-profile-out store path> \
 RUIX_QEMU_IMAGE=/var/tmp/ruix-phase5/rollback.img \
   bootstrap/test-qemu-boot.sh
 ```
 
-R5's pinned ruix commit predates the `steelman` rename, so its PID 1 is
-still `bin/ruix-init` until the pin moves. The script requires these
+The script requires these
 variables (`RUIX_QEMU_INIT` defaults to a `steelman` built here by cargo; without `RUIX_IMAGE_TOOLS` it uses the
 host's mtools, Syslinux and e2fsprogs) and exits with status 77 when a host
 tool is missing. It refuses to overwrite an existing image, builds the

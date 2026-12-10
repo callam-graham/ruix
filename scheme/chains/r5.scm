@@ -1,4 +1,4 @@
-;; Phase 7 R5 entry point: the `ruix` command and `ruix-init`, built from a
+;; Phase 7 R5 entry point: the `ruix` command and `steelman`, built from a
 ;; pinned ruix commit by the source-built rustc 1.98.1, Bubblewrap, and the
 ;; full core profile (core-profile plus uutils), from the stage0 seed.
 ;;   ruix build scheme/chains/r5.scm --store DIR

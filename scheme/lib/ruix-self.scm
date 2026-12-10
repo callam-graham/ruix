@@ -1,5 +1,5 @@
 ;; Phase 7 R5: ruix built by the source-built Rust. The `ruix` command and
-;; `ruix-init` are built from a pinned ruix commit (its GitHub archive) with
+;; `steelman` (the PID 1 supervisor) are built from a pinned ruix commit (its GitHub archive) with
 ;; rustc and cargo 1.98.1 (R4); every crate is a pinned crates.io archive
 ;; (ruix-crates.scm, generated from that commit's Cargo.lock). Like Guix's
 ;; own package, the pinned commit trails the recipes: update it, its hash
@@ -15,7 +15,7 @@
 (include-text libcap-2.78-sh "bash/libcap-2.78.sh")
 (include-text bubblewrap-0.13.1-sh "bash/bubblewrap-0.13.1.sh")
 
-(define ruix-self-commit "8bc1fb94210cd49f01ed7b6eb7ae3dc782aaa085")
+(define ruix-self-commit "eaed9f5af093b4ebafd231950ab6bc73d90a7df7")
 (define ruix-self-archive (string-append "ruix-" ruix-self-commit ".tar.gz"))
 (define (crate-file crate) (string-append (car crate) "-" (cadr crate) ".crate"))
 (define (crate-source crate)
@@ -26,7 +26,7 @@
 
 (define ruix-self
   (declarations
-   (source ruix-self-archive "963d294eaa5706f786a695680c8d7b5c1d9153ce0b2331f025f59a3488a97cda"
+   (source ruix-self-archive "5f96a4c5ffdfb797959d16c5cdae99fa0c9b211788b1272b0c5d5e1cf3a1cb93"
            (list (string-append "https://github.com/callam-graham/ruix/archive/" ruix-self-commit ".tar.gz"))
            "source")
    (apply declarations (map crate-source ruix-crates))

@@ -122,9 +122,9 @@ post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
 deliberately differs from Guix and NixOS; add an entry with each such
 decision. The PID 1 supervisor is `steelman` (`crates/supervisor/src/bin/steelman.rs`;
-renamed from `ruix-init` 2026-12-10). R5's pinned ruix commit predates the
-rename and still builds `bin/ruix-init`; when moving that pin, change
-`scheme/lib/bash/ruix-self.sh` to build `--bin steelman`. The
+renamed from `ruix-init` 2026-12-10; R5 builds `bin/steelman` from its
+pinned commit `eaed9f5`, which also brings post-quantum signatures and TLS
+(aws-lc builds with R5's GCC, using its pregenerated bindings and assembly). The
 builder sets `RUIX_BUILD_CORES` (host value or available parallelism, not
 hashed) in every sandbox; heavy R4 steps use it for `make -j`. Heavy
 builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted build scripts live in
