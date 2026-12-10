@@ -385,6 +385,25 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 13 report — 2026-12-10 (awaiting maintainer review):**
+  `docs/guix-comparison.md` compares ruix with Guix master at
+  `173a766c` (archive SHA-256 `73d918eb…`; latest release 1.5.0, whose
+  manual stays pinned) across the fifteen roadmap areas. Each area has a
+  status with Guix and ruix references, and the detail files are in
+  `docs/guix-comparison/`. The 27 ranked shortfalls start with security
+  and correctness:
+  - static-file secrets are world-readable and stored in the store;
+  - every service runs as root;
+  - daemon builds run as host root;
+  - the daemon races GC;
+  - grafts do not spread;
+  - there is no CVE matching for system packages.
+
+  The follow-up groups proposed are security hardening, security
+  maintenance, real-machine readiness, users and breadth, and later.
+  `ruix system receive` now counts paths that arrive as references
+  (3c57092). Next: review the shortfalls with the maintainer before
+  scheduling any.
 - **Security update — 2026-12-09, verified 2026-12-10:** the audit's fixes
   (`docs/security-updates.md`): OpenSSH 10.6p2, OpenSSL 3.5.10 LTS, Linux
   6.12.121, musl 1.2.6 with ten upstream fixes (every musl build), BusyBox
@@ -396,7 +415,7 @@ promise or expand an earlier phase.
   by a second from-hex0 `reproduce.yml` run (107 outputs). The five QEMU
   gates (boot, live, daemon, installer, homelab) passed on the updated
   system with R5's source-built ruix (`docs/security-update-records/`).
-  Next: Phase 13.
+  Phase 13 followed.
 - **Between Phases 12 and 13 — 2026-12-09:** can-you-hear-me went
   public, so its package moved into this channel as `cyhm-1.0.0`
   (`scheme/lib/cyhm.scm`, from the GitHub archive of `fe5dd18`; 213 pinned

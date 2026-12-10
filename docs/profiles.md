@@ -118,6 +118,8 @@ same packages pack to the same bytes.
 
 - **`ruix home`** (declarative per-user configuration) is still to come.
 - **Relocatable packs**, which Guix makes with its `-R` wrappers.
-- **Deleting old generations** of a profile.
-- **A shared store for several users** (Guix's daemon). Each user has
-  their own store.
+
+Deleting old generations (`ruix delete-generations`, Phase 12) and a
+shared store for several users (`ruix daemon`, Phase 11, in
+[live systems](live-systems.md)) have since been added. See
+[the Guix comparison](guix-comparison.md) for what profiles still lack.

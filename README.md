@@ -24,16 +24,19 @@ system definitions are evaluated by Steel into a frozen IR; Rust owns the
 store, sandboxed builder, generations, activation and a PID 1 supervisor. A
 QEMU image boots two system generations and rolls back between them.
 
-The current work is Phase 7, a Guix-style source bootstrap
-([plan](docs/phase7-bootstrap.md)): following
-[live-bootstrap](https://github.com/fosslinux/live-bootstrap), ruix builds
-from a few hundred bytes of hex0 to GCC 13, the build tools, the kernel and
-the system packages, with only pinned source archives as inputs, and the
-build is bit-for-bit reproducible across stores. The bootable system has
-been built this way; Perl, Python and CMake follow, and Rust (through
-mrustc) is in progress. The `chain` workflow repeats the from-hex0 build on
-GitHub's runners and checks it against the hashes recorded in
-`docs/phase7-records/`.
+ruix builds from source starting at a few hundred bytes of hex0
+([bootstrap plan](docs/phase7-bootstrap.md)), following
+[live-bootstrap](https://github.com/fosslinux/live-bootstrap) through GCC,
+the system packages, the kernel, Rust (through mrustc) and ruix itself,
+with only pinned source archives as inputs. The build is bit-for-bit
+reproducible, and the `chain` workflow publishes signed substitutes from
+GitHub's runners. On top of that, ruix has authenticated channels, per-user
+profiles, `ruix shell` and `ruix pack`, live system switches and `ruix
+deploy`, a shared-store daemon, grafts, and CVE checks for Rust crates
+(the roadmap's Phases 8–12, `docs/roadmap-after-phase7.md`).
+
+[The comparison with Guix](docs/guix-comparison.md) (Phase 13) lists what
+ruix still lacks, ranked; security and real-machine gaps come first.
 
 ## License
 

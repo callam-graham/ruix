@@ -65,7 +65,7 @@ under `/ruix/var/profiles/per-user`). A static musl `ruix` needs
 `~/.local/musl-tools/bin` on PATH). QEMU gate scripts hard-link the source
 store: only make copied directories writable when cleaning up. Phase 12
 (`docs/security-updates.md`) passed its gate (2026-12-09,
-`bootstrap/test-qemu-homelab.sh`; next is Phase 13, the Guix comparison):
+`bootstrap/test-qemu-homelab.sh`):
 the `graft` builtin and `ruix system describe`; `ruix lint [--cve]
 [--cargo-lock F]`, `ruix refresh`, `ruix import crates` (use it instead of
 `gen-crate-sources.py`); `channel:<name>/<path>` imports
@@ -109,7 +109,10 @@ Linux 6.12.121 kernel (entries `tools-x86_64`, `system-x86_64`,
 (`scheme/lib/bash/musl-1.2.6-security.patch` for every musl build,
 `busybox-1.38.0-security.patch`), Guix-style, and listed in
 `docs/security-updates.md` (the 2026-12-09 security update passed the
-chain, a from-hex0 R2.12 re-record and the QEMU gates; next is Phase 13). The
+chain, a from-hex0 R2.12 re-record and the QEMU gates). Phase 13's report,
+`docs/guix-comparison.md` (Guix master `173a766c`, detail in
+`docs/guix-comparison/`), ranks ruix's shortfalls; they await the
+maintainer's review before any is scheduled. The
 builder sets `RUIX_BUILD_CORES` (host value or available parallelism, not
 hashed) in every sandbox; heavy R4 steps use it for `make -j`. Heavy
 builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted build scripts live in
