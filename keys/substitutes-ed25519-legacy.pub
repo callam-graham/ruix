@@ -1,0 +1,6 @@
+# The classical Ed25519 key that signed ruix's substitutes until the
+# Phase 14 migration (2026-12-10). ruix no longer trusts it; it is used
+# only by .github/workflows/resign-substitutes.yml (ruix substitute-key
+# resign) to check a document's old signature before re-signing it with
+# the post-quantum key in keys/substitutes.pub.
+ruix-github-1:ATtIkDpmvM8e7RS8nvhB0e5s67D0WxKmG9ykR5jZINg=

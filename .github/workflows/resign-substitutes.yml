@@ -4,7 +4,8 @@
 # post-quantum key in the RUIX_SUBSTITUTE_KEY secret. Each document's
 # legacy signature must verify before it is replaced; the parts (the
 # content-addressed archives) do not change. Safe to run again: documents
-# already re-signed fail the legacy check and are left alone.
+# already re-signed fail the legacy check and are left alone. Run it after
+# any chain run that published with the legacy key.
 name: resign-substitutes
 
 on:
@@ -13,8 +14,11 @@ on:
 permissions:
   contents: write
 
+# Its own group: in the chain's, it would cancel a pending chain run. It
+# only replaces documents whose legacy signature verifies, so running it
+# again after the chain publishes is safe.
 concurrency:
-  group: chain
+  group: resign-substitutes
   cancel-in-progress: false
 
 jobs:
