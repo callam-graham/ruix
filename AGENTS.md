@@ -112,7 +112,10 @@ Linux 6.12.121 kernel (entries `tools-x86_64`, `system-x86_64`,
 chain, a from-hex0 R2.12 re-record and the QEMU gates). Phase 13's report,
 `docs/guix-comparison.md` (Guix master `173a766c`, detail in
 `docs/guix-comparison/`), ranks ruix's shortfalls; they await the
-maintainer's review before any is scheduled. The
+maintainer's review before any is scheduled. [Design decisions](docs/design-decisions.md) records where ruix
+deliberately differs from Guix and NixOS; add an entry with each such
+decision. The PID 1 supervisor `ruix-init` is to be renamed `steelman`
+(decided 2026-12-10). The
 builder sets `RUIX_BUILD_CORES` (host value or available parallelism, not
 hashed) in every sandbox; heavy R4 steps use it for `make -j`. Heavy
 builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted build scripts live in

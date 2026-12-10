@@ -1,0 +1,95 @@
+# Design decisions: where ruix differs from Guix and NixOS
+
+Guix is ruix's architectural reference, and NixOS shares its model. This
+document records where ruix deliberately does something else, and why.
+Keep it short and current. Add an entry whenever a decision is made, and
+mark entries that a later decision replaces instead of deleting them.
+Evidence for Guix's behaviour is in [the Guix comparison](guix-comparison.md).
+
+Each entry gives the decision, what Guix and NixOS do, the reason, and the
+cost.
+
+## Language and evaluation
+
+**Steel evaluates to a static, versioned IR.**
+- *Guix:* Guile code builds derivations and also runs inside builds (G-expressions).
+- *NixOS:* the Nix language evaluates to `.drv` files.
+- *Why:* definitions stay data. The Rust side never runs Scheme, channel files cannot run code, and a whole plan can be inspected (`ruix eval`) or checked (`ruix check-recipes`) without building.
+- *Cost:* build logic lives in shell templates (`scheme/lib/bash`), not in Scheme build phases. Every new kind of plan feature needs an IR change.
+
+**Rust owns the store, builder, daemon and supervisor.**
+- *Guix:* Guile tools with a C++ daemon inherited from Nix; Shepherd (Guile) is PID 1.
+- *NixOS:* the C++ Nix daemon; systemd.
+- *Why:* one memory-safe language for everything that runs privileged or as PID 1. The supervisor never runs Steel.
+
+## Store and builds
+
+**Sources are fetched by ruix itself, not by builds** (IR v5).
+- *Guix:* `builtin:download` runs outside the build chroot as a build user, and fixed-output derivations such as `git-fetch` run package code with network, inside the sandbox.
+- *NixOS:* fixed-output derivations run fetcher code with network.
+- *Why:* no recipe code ever runs with network access, and a source's identity is its SHA-256.
+- *Cost:* each fetch method (HTTP today; Git and directory hashes later) is Rust code in ruix.
+
+**Reused outputs are re-hashed against their recorded content hash.**
+- *Guix and NixOS:* a root-owned, read-only store is trusted once registered; `--verify` checks on request.
+- *Why:* a ruix store may belong to an ordinary user, who could change its files.
+- *Cost:* disk reads on every reuse and every GC.
+- *Expected to change:* once the daemon owns the system store, the fast path can trust it and leave full checks to a verify command.
+
+**Two store modes.**
+- With the daemon (`ruix daemon`), all users share `/ruix/store`, as in Guix and multi-user Nix.
+- Without it, each user has an unprivileged store of their own, similar to Nix's single-user install but per user. Guix has no equivalent.
+- *Why:* ruix stays usable on any Linux host without root.
+
+**Signed substitutes are tied to the derivation and published statically.**
+- *Guix:* a `guix publish` server, and narinfo signatures that do not require the deriver.
+- *NixOS:* a binary cache (often S3) with signed narinfo.
+- *Why:* a document signed for one derivation cannot be replayed for another, and GitHub releases need no server.
+
+**The builder audits ELF binaries before running anything.** Each binary's interpreter and libraries must come from declared inputs. Any unknown store hash found in an output fails the build, and there is no unsandboxed fallback.
+- *Guix:* the `validate-runpath` build phase and the daemon's reference scan.
+- *Why:* undeclared dependencies are found early, and the boundaries hold.
+
+## Bootstrap and platform
+
+**Per-step source bootstrap following live-bootstrap, on musl.**
+- *Guix:* its own Mes-based bootstrap, using glibc and a Guile binary seed.
+- *NixOS:* bootstrap tarballs.
+- *Why:* the smallest trust root ruix can reach, checked against live-bootstrap's published checksums and reported by `ruix seeds`.
+- *Cost:* the bootstrap runs i386 code, so build hosts need IA32 emulation.
+
+**Static linking against musl.**
+- *Guix and NixOS:* dynamic glibc.
+- *Why:* small closures that don't depend on loader configuration.
+- *Cost:* a library fix needs every dependant rebuilt, and grafts cannot patch code compiled into another binary.
+
+**x86_64 only** (decided 2026-12-10). ARM may come later, at low priority.
+
+## Channels
+
+**Channels are signed with SSH keys.**
+- *Guix:* OpenPGP keys, kept in a keyring branch.
+- *NixOS:* no channel authentication; it relies on the Git host.
+- *Why:* simpler, using the keys developers already have.
+- *Cost:* commits made through GitHub's web interface are refused.
+
+## System
+
+**`steelman` is the PID 1 supervisor** (renamed from `ruix-init`, decided 2026-12-10).
+- *Guix:* Shepherd.
+- *NixOS:* systemd.
+- *Why:* a small Rust supervisor reading a static manifest. Live switches restart only changed services, as NixOS does, and roll back automatically if a service fails, which neither Guix nor NixOS does.
+
+**Boot uses Syslinux with BIOS and an MBR.**
+- *Guix:* GRUB and others, with UEFI.
+- *NixOS:* systemd-boot or GRUB.
+- *Why:* the simplest image that QEMU's gates can test.
+- *Expected to change* when real hardware needs UEFI.
+
+**Secrets stay out of the store** (decided 2026-12-10, not yet implemented).
+- *Guix and NixOS:* a file path outside the store by convention. NixOS users commonly add agenix or sops-nix.
+- *Plan:* declared secret files with an owner and mode, delivered by `ruix deploy` into a RAM-only `/run/secrets`, with encrypted secrets in the channel later.
+
+**Builds and services run unprivileged by default** (decided 2026-12-10, not yet implemented).
+- *Builds:* the daemon runs as its own account, which is Guix's preferred mode.
+- *Services:* run as their declared accounts with sandboxing. A service has to opt in to running as root.
