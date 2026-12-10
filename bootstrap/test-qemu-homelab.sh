@@ -98,7 +98,8 @@ manifest = {
     "static_files": {
         "/etc/ruix/revision": name + "\n",
         "/etc/ruix/authorized-keys": deploy_pub + "\n",
-        # The API token is a secret: a static file, not part of the store.
+        # The API token: a static file. Not yet secret (it is copied into
+        # the store and written world-readable; Phase 15 fixes that).
         "/etc/cyhm/server.token": token + "\n",
         "/etc/ruix/ssh/authorized_keys": pub,
         "/etc/ruix/ssh/sshd_config": "Port 22\nListenAddress 0.0.0.0\nHostKey /etc/ruix/ssh/ssh_host_ed25519_key\nPidFile /run/sshd.pid\nAuthorizedKeysFile /etc/ruix/ssh/authorized_keys\nPermitRootLogin yes\nPasswordAuthentication no\nPubkeyAuthentication yes\nUsePAM no\nSshdSessionPath /libexec/sshd-session\nSshdAuthPath /libexec/sshd-auth\n",
