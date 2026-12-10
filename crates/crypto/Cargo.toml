@@ -1,0 +1,12 @@
+[package]
+name = "ruix-crypto"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Pinned exactly: pre-1.0, and every signature ruix makes depends on it.
+libcrux-ml-dsa = { version = "=0.0.13", default-features = false, features = ["std", "mldsa44", "mldsa65"] }
+ed25519-dalek = "3"
+sha2 = "0.10"
+thiserror = "2"

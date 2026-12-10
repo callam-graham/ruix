@@ -4,9 +4,13 @@
 //! by a key listed in the `.ruix-authorizations` file of every one of its
 //! parents, so only already-authorised people can change who is authorised.
 //!
-//! `.ruix-authorizations` lists one OpenSSH Ed25519 public key per line
-//! (`ssh-ed25519 <base64> [comment]`); `#` starts a comment line. Commits
-//! are signed with Git's SSH signing (`gpg.format=ssh`).
+//! `.ruix-authorizations` lists one OpenSSH public key per line
+//! (`ssh-mldsa44-ed25519 <base64> [comment]`, OpenSSH 10.6's hybrid
+//! post-quantum keys, or `ssh-ed25519`); `#` starts a comment line.
+//! Commits are signed with Git's SSH signing (`gpg.format=ssh`). A channel
+//! whose introduction is signed by a hybrid key accepts only hybrid
+//! signatures after it, so classical keys cannot sign its history even
+//! if they are still listed.
 
 use crate::git::Repo;
 use crate::sshsig::{self, SshKey};
@@ -98,15 +102,14 @@ impl Checker<'_> {
         Ok(&self.authorizations[commit])
     }
 
-    /// The fingerprint of the key that validly signed `commit`.
-    fn signer(&self, commit: &str) -> Result<String> {
+    /// The key that validly signed `commit`.
+    fn signer(&self, commit: &str) -> Result<SshKey> {
         let raw = self.repo.raw_commit(commit)?;
         let (payload, signature) = split_signature(&raw);
         let signature =
             signature.ok_or_else(|| Error::Auth(format!("commit {commit} is not signed")))?;
-        let key = sshsig::verify(&signature, "git", &payload)
-            .map_err(|e| Error::Auth(format!("commit {commit}: {e}")))?;
-        Ok(key.fingerprint())
+        sshsig::verify(&signature, "git", &payload)
+            .map_err(|e| Error::Auth(format!("commit {commit}: {e}")))
     }
 }
 
@@ -131,8 +134,11 @@ pub fn authenticate(
     };
     let mut trusted: BTreeSet<String> = known.clone();
     let mut newly = Vec::new();
+    // A channel introduced by a post-quantum key accepts only
+    // post-quantum signatures after it.
+    let post_quantum = checker.signer(&intro.commit)?.is_post_quantum();
     if !trusted.contains(&intro.commit) {
-        let signer = checker.signer(&intro.commit)?;
+        let signer = checker.signer(&intro.commit)?.fingerprint();
         if signer != intro.signer {
             return Err(Error::Auth(format!(
                 "introductory commit {} is signed by {signer}, not {}",
@@ -156,7 +162,13 @@ pub fn authenticate(
                 "commit {commit} is a root commit outside the channel's introduced history"
             )));
         }
-        let signer = checker.signer(&commit)?;
+        let key = checker.signer(&commit)?;
+        if post_quantum && !key.is_post_quantum() {
+            return Err(Error::Auth(format!(
+                "commit {commit} has a classical signature, but the channel was introduced with a post-quantum key"
+            )));
+        }
+        let signer = key.fingerprint();
         for parent in &parents {
             if !trusted.contains(parent) {
                 return Err(Error::Auth(format!(
@@ -196,8 +208,98 @@ mod tests {
     }
 
     #[test]
-    fn authorizations_accept_only_ed25519_keys() {
+    fn authorizations_accept_only_hybrid_and_ed25519_keys() {
         assert!(parse_authorizations("# none\n\n").unwrap().is_empty());
         assert!(parse_authorizations("ssh-rsa AAAA x\n").is_err());
+        let hybrid = include_str!("../tests/data/mldsa44-ed25519.pub");
+        let keys = parse_authorizations(hybrid).unwrap();
+        assert!(keys.values().all(|k| k.is_post_quantum()));
+    }
+
+    /// Write a commit signed by `key` into the bare repository at `dir`.
+    fn commit(
+        dir: &std::path::Path,
+        parent: Option<&str>,
+        authorizations: &str,
+        key: &crate::sshsig::tests::TestKey,
+        message: &str,
+    ) -> String {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+        let git = |args: &[&str], input: &[u8]| -> String {
+            let mut child = Command::new("git")
+                .arg("--git-dir")
+                .arg(dir)
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            child.stdin.take().unwrap().write_all(input).unwrap();
+            let out = child.wait_with_output().unwrap();
+            assert!(out.status.success());
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        let blob = git(&["hash-object", "-w", "--stdin"], authorizations.as_bytes());
+        let tree = git(
+            &["mktree"],
+            format!("100644 blob {blob}\t{AUTHORIZATIONS}\n").as_bytes(),
+        );
+        let mut payload = format!("tree {tree}\n");
+        if let Some(p) = parent {
+            payload.push_str(&format!("parent {p}\n"));
+        }
+        payload.push_str("author T <t@example.org> 1 +0000\ncommitter T <t@example.org> 1 +0000\n");
+        let body = format!("\n{message}\n");
+        let signature =
+            crate::sshsig::tests::sign_with(key, "git", format!("{payload}{body}").as_bytes());
+        let mut lines = signature.trim_end().lines();
+        let mut header = format!("gpgsig {}\n", lines.next().unwrap());
+        for line in lines {
+            header.push_str(&format!(" {line}\n"));
+        }
+        git(
+            &["hash-object", "-t", "commit", "-w", "--stdin"],
+            format!("{payload}{header}{body}").as_bytes(),
+        )
+    }
+
+    #[test]
+    fn a_post_quantum_channel_refuses_classical_signatures() {
+        use crate::sshsig::tests::TestKey;
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("repo.git");
+        let repo = Repo::open_or_init(&dir).unwrap();
+        let hybrid = TestKey::Hybrid(
+            ruix_crypto::SecretKey::generate(ruix_crypto::Variant::MlDsa44Ed25519).unwrap(),
+        );
+        let classical = TestKey::Ed25519(ed25519_dalek::SigningKey::from_bytes(&[9; 32]));
+        // Both keys are authorised, but the channel is introduced by the
+        // hybrid one.
+        let both = format!(
+            "{} pq\n{} classical\n",
+            hybrid.public().to_openssh(),
+            classical.public().to_openssh()
+        );
+        let intro = commit(&dir, None, &both, &hybrid, "introduction");
+        let introduction = Introduction {
+            commit: intro.clone(),
+            signer: hybrid.public().fingerprint(),
+        };
+        let good = commit(&dir, Some(&intro), &both, &hybrid, "hybrid");
+        let newly = authenticate(&repo, &introduction, &good, &BTreeSet::new()).unwrap();
+        assert_eq!(newly, vec![intro.clone(), good.clone()]);
+        let bad = commit(&dir, Some(&good), &both, &classical, "classical");
+        let err = authenticate(&repo, &introduction, &bad, &BTreeSet::new()).unwrap_err();
+        assert!(err.to_string().contains("classical signature"), "{err}");
+
+        // A channel introduced by the classical key still accepts it.
+        let old_intro = commit(&dir, None, &both, &classical, "old introduction");
+        let old = Introduction {
+            commit: old_intro.clone(),
+            signer: classical.public().fingerprint(),
+        };
+        let next = commit(&dir, Some(&old_intro), &both, &classical, "classical");
+        authenticate(&repo, &old, &next, &BTreeSet::new()).unwrap();
     }
 }
