@@ -28,7 +28,10 @@ cost.
 - *Guix:* `builtin:download` runs outside the build chroot as a build user, and fixed-output derivations such as `git-fetch` run package code with network, inside the sandbox.
 - *NixOS:* fixed-output derivations run fetcher code with network.
 - *Why:* no recipe code ever runs with network access, and a source's identity is its SHA-256.
-- *Cost:* each fetch method (HTTP today; Git and directory hashes later) is Rust code in ruix.
+- *Cost:* each fetch method is Rust code in ruix: HTTP(S), and since Phase 14 Git commits (fetched with the host's `git`, pinned by the tree's `ruix-tree-v1` hash).
+- *Since Phase 14:*
+  - Archives are unpacked inside the build sandbox, by `ruix` itself, with only the archive and the output visible.
+  - Sources come from content-addressed mirrors (GitHub releases, by SHA-256) when upstream fails, as Guix falls back to its own servers and Software Heritage.
 
 **Reused outputs are re-hashed against their recorded content hash.**
 - *Guix and NixOS:* a root-owned, read-only store is trusted once registered; `--verify` checks on request.
@@ -67,13 +70,14 @@ cost.
 
 ## Cryptography
 
-**Post-quantum asymmetric cryptography everywhere** (decided 2026-12-10; migration in Phase 14).
+**Post-quantum asymmetric cryptography everywhere** (decided 2026-12-10; Phase 14 migrated signatures and TLS).
 - *Guix:* OpenPGP channel keys, and Ed25519 or ECDSA substitute keys.
 - *NixOS:* Ed25519 binary-cache keys.
 - *Plan:* every signature and key exchange ruix controls uses a post-quantum algorithm, as a hybrid with a classical one while the post-quantum standards are young:
-  - substitutes: Ed25519 plus ML-DSA;
+  - substitutes: ML-DSA-65 plus Ed25519 (the IETF composite construction; `ruix-crypto`, with ML-DSA from libcrux, pinned exactly);
   - channel commits and SSH host and user keys: OpenSSH's `mldsa44-ed25519`;
   - SSH key exchange: `mlkem768x25519-sha256`;
+  - TLS for downloads: rustls with aws-lc-rs, preferring X25519MLKEM768 (falling back to X25519 where a server, such as github.com today, does not offer it);
   - secrets: ML-KEM-768 plus X25519.
 - *Why:* data and signatures made today must stay safe against future quantum computers, and a hybrid stays secure if either algorithm holds.
 - *Cost:* larger keys and signatures. GitHub does not yet verify `mldsa44-ed25519` commit signatures, which doesn't matter because `ruix pull` does the verifying.
@@ -103,6 +107,6 @@ cost.
 - *Guix and NixOS:* a file path outside the store by convention. NixOS users commonly add agenix or sops-nix.
 - *Plan:* declared secret files with an owner and mode, delivered by `ruix deploy` into a RAM-only `/run/secrets`, with encrypted secrets in the channel later.
 
-**Builds and services run unprivileged by default** (decided 2026-12-10, not yet implemented).
-- *Builds:* the daemon runs as its own account, which is Guix's preferred mode.
+**Builds and services run unprivileged by default** (decided 2026-12-10; builds done in Phase 14, services in Phase 15).
+- *Builds:* the daemon runs as its own account (`ruix-daemon`), which is Guix's preferred mode. A root helper keeps only the job of creating per-user profile directories. Root itself changes the daemon's store only through the daemon.
 - *Services:* run as their declared accounts with sandboxing. A service has to opt in to running as root.
