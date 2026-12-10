@@ -61,8 +61,8 @@ Status is one of `present`, `partial`, `different by design` or `missing`. It de
 
 | Area | Status | ruix is ahead on | Main gaps | Detail |
 |---|---|---|---|---|
-| Store and daemon | partial | Clients cannot inject unverified objects or choose substitute servers; outputs re-verified on every use | Daemon builds as host root; whole-store lock and single-request daemon; no temp roots; no repair; no offload | [A §1](guix-comparison/store-derivations-gc.md#1-the-store-and-the-daemon) |
-| Derivations and build isolation | partial (sandbox present) | Sources fetched outside the sandbox by SHA-256; ELF audit before execution; strict reference scan; no unsandboxed fallback | No timeouts; network fixed-output builds share the host network; no stored logs; no `--check`/`--rounds`; no directory or Git fixed outputs | [A §2](guix-comparison/store-derivations-gc.md#2-derivations-and-build-isolation) |
+| Store and daemon | partial | Clients cannot inject unverified objects or choose substitute servers; a reused output is re-hashed against its recorded content hash (not rebuilt) | Daemon builds as host root; whole-store lock and single-request daemon; no temp roots; no repair; no offload | [A §1](guix-comparison/store-derivations-gc.md#1-the-store-and-the-daemon) |
+| Derivations and build isolation | partial (sandbox present) | No recipe code runs with network: sources are fetched by the ruix process itself, by SHA-256 (Guix's `builtin:download` also runs outside the chroot, `GUIX/nix/libstore/build.cc:2562`–`2567`, but recipe-defined fixed-output derivations such as `git-fetch` run package code with network); ELF audit before execution; strict reference scan; no unsandboxed fallback | No timeouts; network fixed-output builds share the host network; no stored logs; no `--check`/`--rounds`; no directory or Git fixed outputs | [A §2](guix-comparison/store-derivations-gc.md#2-derivations-and-build-isolation) |
 | Bootstrap and trust root | present (x86 only) | No interpreter binary seed (Guix still trusts Guile 2.0.9 and static bash, tar, xz); `ruix seeds`; checks against live-bootstrap's checksums | `challenge`/`--check`; non-x86 bootstrap; R4 reproduction compared by hand | [B §1](guix-comparison/bootstrap-packages-import-arch.md#1-bootstrap-and-trust-root) |
 | Packages, build systems, coverage | partial / missing at scale | Package definitions are pure data (static IR) | No check phase (no test suites run); no metadata, search or show; no propagated inputs or search paths; no transformations; about 25 user-facing packages | [B §2](guix-comparison/bootstrap-packages-import-arch.md#2-package-definitions-build-systems-and-package-coverage) |
 | Grafts | partial | Grafts recorded in `system describe` | No `replacement` field; grafts do not spread to dependants; no warning when a vulnerable original remains | [C §1](guix-comparison/grafts-substitutes-channels-profiles.md#1-grafts) |
@@ -163,6 +163,18 @@ For review; nothing is scheduled. Suggested grouping:
 Smaller corrections made with this report:
 - `ruix system receive` now counts paths that arrive as another path's references (commit 3c57092), which explains the security update's "received 1 store path(s)".
 - `docs/profiles.md` no longer lists generation deletion and the shared store as missing.
+
+## Maintainer review (in progress)
+
+2026-12-10:
+- **Architectures** (shortfall 25): x86_64 only for now. ARM may come later, at low priority.
+- **User documentation** (shortfall 15): a priority, but only once the project is more established.
+- **Security comes first.** Run as many CVE checks as possible, and make grafts reach dependants.
+- **Real machines:**
+  - System generations need garbage collection.
+  - Networking is declared in the system configuration as services, with the packages they need.
+  - Shutdown, reboot and suspend belong to `ruix-init`.
+- **Services:** the aim is the services the maintainer uses, not Guix's whole library.
 
 ## Gate
 
