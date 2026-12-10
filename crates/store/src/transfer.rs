@@ -64,18 +64,19 @@ impl Store {
 
     /// Add `paths` and their runtime references from `substituter`, with
     /// the same checks as substitution (trusted signature, content hash,
-    /// references first). Returns the paths that were added.
+    /// references first). Returns the paths of `paths` that were missing
+    /// and are now added, including those that arrived as another path's
+    /// references.
     pub fn add_paths(
         &mut self,
         paths: &[String],
         substituter: &Substituter,
     ) -> Result<Vec<String>> {
         self.writable()?;
-        let mut added = Vec::new();
-        for path in paths {
+        let added = self.missing(paths)?;
+        for path in &added {
             if !self.is_registered(path)? {
                 self.substitute_path(path, substituter, 0)?;
-                added.push(path.clone());
             }
         }
         Ok(added)

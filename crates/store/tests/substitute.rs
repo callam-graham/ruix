@@ -284,3 +284,20 @@ fn a_root_substituted_as_a_reference_is_reused_without_building_its_inputs() {
             .is_none()
     );
 }
+
+#[test]
+fn add_paths_counts_paths_that_arrive_as_references() {
+    let p = publish();
+    let (a, r, _) = chain(&p.seed);
+    let source = Store::open(p._temp.path().join("a")).unwrap();
+    let path = |id: String| source.output_metadata(&id, "out").unwrap().unwrap().path;
+    let (root, dep) = (path(r.id().unwrap()), path(a.id().unwrap()));
+    let temp = tempfile::tempdir().unwrap();
+    let mut store = Store::open(temp.path().join("b")).unwrap();
+    let substituter = Substituter::new(url(&p.dir), vec![p.key.public()]).unwrap();
+    // The referrer first: its reference arrives while substituting it.
+    let wanted = vec![root.clone(), dep.clone()];
+    assert_eq!(store.add_paths(&wanted, &substituter).unwrap(), wanted);
+    assert!(store.missing(&wanted).unwrap().is_empty());
+    assert!(store.add_paths(&wanted, &substituter).unwrap().is_empty());
+}
