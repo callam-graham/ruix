@@ -1,0 +1,26 @@
+generations: first ab37357ac8c804e9968c56798b144025854784d5ee837b612b71d46d10f85dd2 (homelab-profile), grafted b78983fe06bcf68810fd410592d9594b280fa410a74290e0dea5eb4d97dff0d1 (homelab-profile-grafted)
+first: cyhm serve up: {"ok":true}
+first: requests without the token, or with a wrong one, get 401
+first: POST /v1/polish -> {"text":"hello from the homelab","raw":"hello from the homelab","profile":"raw","polished":false,"warnings":[],"stt_ms":0,"llm_ms":0,"speech_dbfs":null,"silent":false}
+first: configuration 1.0 has no raw-gpu profile ({"error":"unknown profile `raw-gpu`"})
+ruix: deploy b78983fe06bcf68810fd410592d9594b280fa410a74290e0dea5eb4d97dff0d1: 2 of 15 store path(s) to send
+ruix: substituting /ruix/store/nsz6sae3dla3juqz4bcmbr63btebrqeidt5vvnz5sm3fs2katgla-cyhm-config-1.1-out from file:///tmp/receive-N7TI7u/deployment/substitutes
+ruix: substituting /ruix/store/7dpwnqbjaes2rrsnzfsm3cw47ieri3hxxw45e57lmvbzrqsgjaka-homelab-profile-grafted-out from file:///tmp/receive-N7TI7u/deployment/substitutes
+ruix: received 1 store path(s); generation b78983fe06bcf68810fd410592d9594b280fa410a74290e0dea5eb4d97dff0d1
+switched from ab37357ac8c804e9968c56798b144025854784d5ee837b612b71d46d10f85dd2 to b78983fe06bcf68810fd410592d9594b280fa410a74290e0dea5eb4d97dff0d1 (ok kept=sshd stopped=cyhm started=cyhm)
+grafted: deployed live (sshd kept, cyhm replaced); configuration 1.1's raw-gpu answers: {"text":"grafted","raw":"grafted","profile":"raw-gpu","polished":false,"warnings":[],"stt_ms":0,"llm_ms":0,"speech_dbfs":null,"silent":false}
+generation b78983fe06bcf68810fd410592d9594b280fa410a74290e0dea5eb4d97dff0d1 (homelab-grafted)
+  package 7dpwnqbjaes2rrsnzfsm3cw47ieri3hxxw45e57lmvbzrqsgjaka-homelab-profile-grafted-out	/ruix/store/7dpwnqbjaes2rrsnzfsm3cw47ieri3hxxw45e57lmvbzrqsgjaka-homelab-profile-grafted-out
+  package blg6qgjlec4jxfil6sig675sbkmbv4xrtxthokdfkjlueiv3krrq-busybox-1.38.0-out	/ruix/store/blg6qgjlec4jxfil6sig675sbkmbv4xrtxthokdfkjlueiv3krrq-busybox-1.38.0-out
+  package ltblqhaijuc5ched3tsxx4adh3qbtssjhejnlekqxgwwe2mfafna-linux-6.12.121-out	/ruix/store/ltblqhaijuc5ched3tsxx4adh3qbtssjhejnlekqxgwwe2mfafna-linux-6.12.121-out
+  package soknumxf5kibsgkbarljesikitcffog6vwjmza6yukhcpocbx34a-core-profile-out	/ruix/store/soknumxf5kibsgkbarljesikitcffog6vwjmza6yukhcpocbx34a-core-profile-out
+  package tzjgdcxrtbxwnyvpqkbgauq54ubb3dj6vv6j5sdo4hchmnsvr6fq-setgroups-shim-out	/ruix/store/tzjgdcxrtbxwnyvpqkbgauq54ubb3dj6vv6j5sdo4hchmnsvr6fq-setgroups-shim-out
+  package zocnxlfmcs7fu7t3tbbxezcfh36z6xcb2rvkuww73elbimukql6a-image-tools-profile-out	/ruix/store/zocnxlfmcs7fu7t3tbbxezcfh36z6xcb2rvkuww73elbimukql6a-image-tools-profile-out
+  profile /ruix/store/soknumxf5kibsgkbarljesikitcffog6vwjmza6yukhcpocbx34a-core-profile-out
+  kernel /ruix/store/ltblqhaijuc5ched3tsxx4adh3qbtssjhejnlekqxgwwe2mfafna-linux-6.12.121-out/bzImage
+  graft /ruix/store/7dpwnqbjaes2rrsnzfsm3cw47ieri3hxxw45e57lmvbzrqsgjaka-homelab-profile-grafted-out
+    of /ruix/store/xjnmestmxxa6b5sxkozigxz376heeeofskwqmqnwjxmyljxttjsq-homelab-profile-out
+    /ruix/store/smdyh7wrmdnm3auqqnnyyscgkf7bxstlhhp4kg7b7ewejnozveea-cyhm-config-1.0-out -> /ruix/store/nsz6sae3dla3juqz4bcmbr63btebrqeidt5vvnz5sm3fs2katgla-cyhm-config-1.1-out
+  closure 15 object(s), 1 graft(s)
+Phase 12 homelab gate passed
+qemu-system-x86_64: terminating on signal 15 from pid 43546 (bash)

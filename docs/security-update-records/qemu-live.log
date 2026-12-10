@@ -1,0 +1,17 @@
+generations: first 6f6677fbd674d98fff1d1c9b29b9260a3d895501d0e5ab0f0b882e7a2e594842, second 2bf82f21aee854feff1a31e4de08525aa94e658bc9699fe2496a80c518c9b133, broken 5f9225d00d5bcc58733319dd0b9857c80fd62ace01b11adf4cec3b7235ad7245
+boot first: SSH up
+first: revision first, web v1, boot e3a7e2e2-5062-4441-9495-5be76e53d711
+ruix: deploy 2bf82f21aee854feff1a31e4de08525aa94e658bc9699fe2496a80c518c9b133: 2 of 8 store path(s) to send
+ruix: substituting /ruix/store/22vf45yhx5wu6kfsm6n6sofjclgwhc32yftnmx5y7i6fa37dxgtq-zlib-1.4-out from file:///tmp/receive-kmXfLg/deployment/substitutes
+ruix: substituting /ruix/store/ltblqhaijuc5ched3tsxx4adh3qbtssjhejnlekqxgwwe2mfafna-linux-6.12.121-out from file:///tmp/receive-kmXfLg/deployment/substitutes
+ruix: received 2 store path(s); generation 2bf82f21aee854feff1a31e4de08525aa94e658bc9699fe2496a80c518c9b133
+switched from 6f6677fbd674d98fff1d1c9b29b9260a3d895501d0e5ab0f0b882e7a2e594842 to 2bf82f21aee854feff1a31e4de08525aa94e658bc9699fe2496a80c518c9b133 (ok kept=shell,sshd stopped=web started=web)
+second: deploy sent 22vf45yhx5wu6kfsm6n6sofjclgwhc32yftnmx5y7i6fa37dxgtq-zlib-1.4-out, which the image did not hold
+second: deployed live; revision second, web v2, same boot e3a7e2e2-5062-4441-9495-5be76e53d711, sshd and shell kept
+ruix: activation of 5f9225d00d5bcc58733319dd0b9857c80fd62ace01b11adf4cec3b7235ad7245 failed: service web failed to start: exited during startup (exit status: 1); generation 2bf82f21aee854feff1a31e4de08525aa94e658bc9699fe2496a80c518c9b133 is still running
+broken: refused; second still running with web v2
+boot again: SSH up
+reboot: boots second (new boot 3cb82f1c-ab73-474c-943a-0d9492c8c174)
+reboot: booted second's own kernel file vmlinuz-2bf82f21aee8, installed by the switch
+qemu-system-x86_64: terminating on signal 15 from pid 42956 (bash)
+Phase 11 live-operations gate passed

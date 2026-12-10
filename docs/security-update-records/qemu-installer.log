@@ -1,0 +1,9 @@
+generations: installer 9c7e59efe9e70270427f125507e89e3976841577c18c96fa02feb57b58294da8, target ca565d64b87ba99eec17188400b9a550030533ac5385bf4586ca3b8ea1eec14f
+boot installer: SSH up
+installed generation ca565d64b87ba99eec17188400b9a550030533ac5385bf4586ca3b8ea1eec14f onto /dev/sdb
+INSTALLED
+installer: wrote generation ca565d64b87ba99eec17188400b9a550030533ac5385bf4586ca3b8ea1eec14f to /dev/sdb
+boot installed: SSH up
+installed disk boots generation ca565d64b87ba99eec17188400b9a550030533ac5385bf4586ca3b8ea1eec14f alone; its store has 0 collectable object(s)
+qemu-system-x86_64: terminating on signal 15 from pid 43375 (bash)
+Phase 11 installer check passed

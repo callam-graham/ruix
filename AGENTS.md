@@ -108,7 +108,8 @@ Linux 6.12.121 kernel (entries `tools-x86_64`, `system-x86_64`,
 `linux-x86_64`). Security patches are vendored next to the build scripts
 (`scheme/lib/bash/musl-1.2.6-security.patch` for every musl build,
 `busybox-1.38.0-security.patch`), Guix-style, and listed in
-`docs/security-updates.md`. The
+`docs/security-updates.md` (the 2026-12-09 security update passed the
+chain, a from-hex0 R2.12 re-record and the QEMU gates; next is Phase 13). The
 builder sets `RUIX_BUILD_CORES` (host value or available parallelism, not
 hashed) in every sandbox; heavy R4 steps use it for `make -j`. Heavy
 builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted build scripts live in

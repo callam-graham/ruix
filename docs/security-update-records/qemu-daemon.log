@@ -1,0 +1,15 @@
+ruix: fetched greeter.tar from http://127.0.0.1:45333/greeter.tar as /ruix/store/ninhbizx47mo6q5ygwbnivng5aelu2uyjugqivpofz3f7euql5qa-greeter.tar
+built 1, substituted 0, reused 0 derivation(s)
+published 1 output(s) to $HOME/ruix-tmp/gate5-work/tmp.vkmcAOekEF/planted/signed
+machine up; daemon listening
+alice: built 1, substituted 0, reused 0 (planted substitutes refused)
+daemon: ruix: substitute file:///var/substitutes/unsigned: du6p2utobdvbnf7hwt2ssjcjq5qnkkxm3iybvst6rfu2vw5decoa-greeter-out.info: no valid signature from a trusted key
+daemon: ruix: substitute file:///var/substitutes/signed: du6p2utobdvbnf7hwt2ssjcjq5qnkkxm3iybvst6rfu2vw5decoa-greeter-out.info: no valid signature from a trusted key
+bob: built 0, substituted 0, reused 1
+greeter stored once; alice and bob each run it from their own profile (/ruix/var/profiles/per-user/<user>)
+alice cannot write /ruix/store, open the store directly, or choose the daemon's substitutes
+root: user-1000-profile-default-1-0	/ruix/store/du6p2utobdvbnf7hwt2ssjcjq5qnkkxm3iybvst6rfu2vw5decoa-greeter-out
+root: user-1001-profile-default-1-0	/ruix/store/du6p2utobdvbnf7hwt2ssjcjq5qnkkxm3iybvst6rfu2vw5decoa-greeter-out
+gc collected 0 object(s); both profiles still run
+Phase 11 shared-store gate passed
+qemu-system-x86_64: terminating on signal 15 from pid 43162 (bash)

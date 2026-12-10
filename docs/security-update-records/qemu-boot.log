@@ -1,0 +1,13 @@
+   Compiling ruix-supervisor v0.1.0 ($HOME/Projects/ruix/crates/supervisor)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.15s
+    Finished `release` profile [optimized] target(s) in 0.10s
+image tools: /ruix/store/zocnxlfmcs7fu7t3tbbxezcfh36z6xcb2rvkuww73elbimukql6a-image-tools-profile-out
+QEMU acceleration: TCG (no /dev/kvm)
+QEMU second SSH and active configuration assertions passed
+mutable-data fixture creation assertion passed
+next boot generation: 9e539762154fab4d52e80e82131f14242eeee30610ccdfebb0003766403052cf
+QEMU second serial assertions passed
+QEMU first SSH and active configuration assertions passed
+QEMU first serial assertions passed
+first-generation revision and persisted mutable-data fixture assertions passed via debugfs
+counts: fetched=215 host-system=0 local-file=0 unrecorded=0 unregistered=0

@@ -31,7 +31,9 @@ one() {
   [[ $(wc -l <<<"$m") == 1 ]] || { echo "several $1 in $source_store; set the RUIX_HOMELAB_* paths" >&2; exit 2; }
   echo "$m"
 }
-core=$(one '*-core-profile-out')
+# A store hash (52 characters) then the name: not full-core-profile.
+hash=$(printf '?%.0s' $(seq 52))
+core=$(one "$hash-core-profile-out")
 kernel_obj=$(one '*-linux-6.12.121-out')
 busybox_obj=$(one '*-busybox-1.38.0-out')
 shim_obj=$(one '*-setgroups-shim-out')

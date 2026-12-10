@@ -208,6 +208,22 @@ digest before being pinned. The patches are vendored in
 `scheme/lib/bash/` and applied by the build scripts, as Guix keeps its
 patches with its recipes.
 
+**Verified (2026-12-10):**
+- `chain.yml` (run 48364328519) rebuilt every stage from R2.12 to R6 on
+  the update and published the substitutes.
+- `reproduce.yml` rebuilt R2.12 from hex0 twice in fresh stores: the
+  first recorded the 107 outputs (the 95 `chain.yml` published have the
+  same content hashes), the second found all 107 bit-identical.
+- `ruix lint --cve scheme/chains/r5.scm`: R5's ruix crates have no
+  advisories; uutils' `zip` remains (not compiled).
+- The QEMU gates passed on the updated system (TCG; records in
+  `docs/security-update-records/`), with the source-built `ruix` and
+  `ruix-init` of R5: `test-qemu-boot.sh` (Linux 6.12.121, sshd 10.6p2
+  through `sshd-auth`, two generations), `test-qemu-live.sh` (deploy,
+  live switch, refusal, the generation's own kernel after a reboot),
+  `test-qemu-daemon.sh`, `test-qemu-installer.sh` and
+  `test-qemu-homelab.sh` (cyhm rebuilt on the patched musl).
+
 Left as they are: the deliberately old bootstrap tools; GCC 13.4.0 and
 binutils 2.43.1 (low-severity, build-time CVEs, and the compiler is the
 chain's most expensive step); Rust 1.98.1 (no Rust advisories affect it;
