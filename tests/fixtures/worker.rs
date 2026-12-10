@@ -1,7 +1,7 @@
 //! A static builder for the Phase 14 QEMU gate: `chatty <seconds>` prints
 //! a line every second, then writes its output; `silent <seconds>` says
 //! nothing for that long, then writes its output. The output (`out`) is
-//! the text `done`.
+//! a directory holding the file `done`, so it can be in a profile.
 use std::{env, fs, thread, time::Duration};
 
 fn main() {
@@ -20,6 +20,7 @@ fn main() {
             std::process::exit(2);
         }
     }
-    let out = env::var_os("RUIX_OUTPUT_6F7574").expect("output path");
-    fs::write(out, b"done").expect("write output");
+    let out = std::path::PathBuf::from(env::var_os("RUIX_OUTPUT_6F7574").expect("output path"));
+    fs::create_dir(&out).expect("create output");
+    fs::write(out.join("done"), b"done").expect("write output");
 }

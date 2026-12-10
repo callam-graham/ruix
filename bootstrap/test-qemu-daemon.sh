@@ -171,7 +171,7 @@ manifest = {
                                f"exec /sbin/ruix daemon --bwrap {bwrap} --max-silent-time 10"],
                    "environment": {}, "requires": [], "user": "root", "group": "root", "restart_limit": 3},
     },
-    "provenance": {"demo": "Phase 11 shared store gate"},
+    "provenance": {"demo": "Phase 11 shared store gate", "profile": profile},
 }
 json.dump(manifest, open(out, "w"))
 json.dump({profile: p, bwrap_out.removeprefix("/ruix/store/"): bwrap_out}, open(roots, "w"))
@@ -258,7 +258,22 @@ echo "alice cannot write /ruix/store, open the store directly, or choose the dae
 vm '/bin/busybox cat /var/log/ruix/daemon.log' > "$work/daemon.log"
 grep -q "from the mirror" "$work/daemon.log" || { cat "$work/daemon.log" >&2; exit 1; }
 if grep -q "cannot make a sandbox" "$work/daemon.log"; then
-  echo "the daemon cannot make a Bubblewrap sandbox" >&2; cat "$work/daemon.log" >&2; exit 1
+  echo "the daemon cannot make a Bubblewrap sandbox:" >&2
+  grep "cannot make a sandbox" "$work/daemon.log" >&2
+  vm "/bin/busybox uname -a; /bin/busybox cat /proc/sys/user/max_user_namespaces; /bin/busybox ls -ld / /ruix /ruix/store $RUIX_BWRAP; /bin/busybox su -s /bin/sh ruix-daemon -c '/bin/busybox env -i $RUIX_BWRAP --unshare-user --unshare-net --ro-bind / / $RUIX_BWRAP --version'" >&2 || true
+  vm 'for d in /proc/[0-9]*; do
+    if /bin/busybox tr "\0" " " < $d/cmdline 2>/dev/null | /bin/busybox grep -q "^/sbin/ruix daemon"; then
+      echo "== $d"; /bin/busybox grep -E "^(Uid|Gid|Groups|Cap|NoNewPrivs|Seccomp)" $d/status; /bin/busybox ls -l $d/cwd; /bin/busybox cat $d/mountinfo | /bin/busybox head -n 5
+    fi; done' >&2 || true
+  for variant in "drop:" "root:--user root" "user:"; do
+    name=${variant%%:*} flags=${variant#*:}
+    if [[ $name == user ]]; then
+      vm "/bin/busybox mkdir -p /tmp/d-$name && /bin/busybox chown ruix-daemon /tmp/d-$name && /bin/busybox su -s /bin/sh ruix-daemon -c '/bin/busybox timeout 5 /sbin/ruix daemon --store /tmp/d-$name/s --socket /tmp/d-$name/sock --bwrap $RUIX_BWRAP' 2>&1 | /bin/busybox grep -E 'warning|serving' | /bin/busybox sed 's/^/$name: /'" >&2 || true
+    else
+      vm "/bin/busybox timeout 5 /sbin/ruix daemon --store /tmp/d-$name --socket /tmp/d-$name.sock --bwrap $RUIX_BWRAP $flags 2>&1 | /bin/busybox grep -E 'warning|serving' | /bin/busybox sed 's/^/$name: /'" >&2 || true
+    fi
+  done
+  exit 1
 fi
 echo "greeter.tar came from the source mirror (its upstream is gone); archives unpack in the sandbox"
 
@@ -266,12 +281,13 @@ echo "greeter.tar came from the source mirror (its upstream is gone); archives u
 # ruix-daemon's, none root's.
 as alice "/bin/busybox cat > /home/alice/slow.scm" < "$work/slow.scm"
 as bob "/bin/busybox cat > /home/bob/quiet.scm" < "$work/quiet.scm"
-vm "/bin/busybox su -s /bin/sh alice -c 'cd /home/alice && HOME=/home/alice /sbin/ruix install /home/alice/slow.scm > slow.out 2> slow.err &'"
+vm "/bin/busybox su -s /bin/sh alice -c 'cd /home/alice && HOME=/home/alice /bin/busybox nohup /sbin/ruix install /home/alice/slow.scm > slow.out 2> slow.err < /dev/null &'"
 seen=
 for _ in $(seq 30); do
+  # By executable, not command line (this very check mentions bwrap).
   seen=$(vm 'for d in /proc/[0-9]*; do
-    c=$(/bin/busybox tr "\0" " " < $d/cmdline 2>/dev/null)
-    case "$c" in *bwrap*|*worker*) /bin/busybox awk "/^Uid:/ {print \$2}" $d/status;; esac
+    e=$(/bin/busybox readlink $d/exe 2>/dev/null)
+    case "$e" in */bin/bwrap|*-worker) /bin/busybox awk "/^Uid:/ {print \$2}" $d/status;; esac
   done | /bin/busybox sort -u | /bin/busybox tr "\n" " "')
   [[ -n $seen ]] && break
   sleep 1
@@ -283,7 +299,9 @@ for _ in $(seq 120); do
   sleep 2
 done
 vm "/bin/busybox cat /home/alice/slow.err" | grep -q 'built 1' || { vm "/bin/busybox cat /home/alice/slow.err" >&2; exit 1; }
-built=$(vm "set -- \$(/bin/busybox ls -l /ruix/store/*-slow-out); echo \$3")
+vm "/bin/busybox grep -q 'generation 2' /home/alice/slow.out" || { vm "/bin/busybox cat /home/alice/slow.out /home/alice/slow.err" >&2; exit 1; }
+vm '/sbin/ruix root list --store /ruix' | grep -q 'user-1000-profile-default-2-' || { echo "alice's generation 2 has no root" >&2; exit 1; }
+built=$(vm "set -- \$(/bin/busybox ls -ld /ruix/store/*-slow-out); echo \$3")
 [[ $built == ruix-daemon ]] || { echo "slow output owned by $built" >&2; exit 1; }
 
 # The watchdog kills a build that is silent for longer than the

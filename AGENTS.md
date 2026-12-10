@@ -116,8 +116,15 @@ Linux 6.12.121 kernel (entries `tools-x86_64`, `system-x86_64`,
 chain, a from-hex0 R2.12 re-record and the QEMU gates). Phase 13's report,
 `docs/guix-comparison.md` (Guix master `173a766c`, detail in
 `docs/guix-comparison/`), ranks ruix's shortfalls; its review (gate
-passed 2026-12-10) approved Phases 14–17 in the roadmap (next: Phase 14,
-store, daemon and trust hardening). Asymmetric cryptography must be
+passed 2026-12-10) approved Phases 14–17 in the roadmap. Phase 14 (store,
+daemon and trust hardening) passed its gate (2026-12-10,
+`bootstrap/test-qemu-daemon.sh` with `RUIX_BWRAP`, on the user-namespace
+kernel; `docs/phase14-records/`): `ruix daemon` serves as `ruix-daemon`
+(root changes its store only through it), temporary roots, watchdog
+(`--max-silent-time`, `--timeout`), logs (`ruix log`), `ruix processes`,
+`ruix store verify [--repair]`, source mirrors, sandboxed unpacking, Git
+sources, post-quantum TLS and signatures (`ruix-crypto`; substitutes
+`ruix-github-2`, channel key `ruix-dev-2`). Next: Phase 15. Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
 deliberately differs from Guix and NixOS; add an entry with each such

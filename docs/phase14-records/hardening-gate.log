@@ -1,0 +1,26 @@
+ruix: fetched greeter.tar from http://127.0.0.1:51799/greeter.tar as /ruix/store/ninhbizx47mo6q5ygwbnivng5aelu2uyjugqivpofz3f7euql5qa-greeter.tar
+built 1, substituted 0, reused 0 derivation(s)
+published 1 output(s) to $HOME/ruix-tmp/p14/tmp.gsitCwZU82/planted/signed
+machine up; daemon listening
+daemon serves as ruix-daemon (uid 980), which owns /ruix/store; its helper is the only root process
+alice: built 1, substituted 0, reused 0 (planted substitutes refused)
+daemon: ruix: substitute file:///var/substitutes/unsigned: du6p2utobdvbnf7hwt2ssjcjq5qnkkxm3iybvst6rfu2vw5decoa-greeter-out.info: no valid signature from a trusted key
+daemon: ruix: substitute file:///var/substitutes/signed: du6p2utobdvbnf7hwt2ssjcjq5qnkkxm3iybvst6rfu2vw5decoa-greeter-out.info: no valid signature from a trusted key
+bob: built 0, substituted 0, reused 1
+the download, unpacking and registration ran as ruix-daemon (the output is its own)
+processes: SESSION	USER	PID	AGE	REQUEST	TEMP-ROOTS
+processes: 3	root	322	0s	processes (0s)	0
+greeter stored once; alice and bob each run it from their own profile (/ruix/var/profiles/per-user/<user>)
+alice cannot write /ruix/store, open the store directly, or choose the daemon's substitutes
+greeter.tar came from the source mirror (its upstream is gone); archives unpack in the sandbox
+a sandboxed build runs as uid 980 (ruix-daemon); no build process is root's
+a build silent for 10 s was killed: no output for 10s
+post-quantum SSH: kex: algorithm: mlkem768x25519-sha256, host key ssh-mldsa44-ed25519, user key ssh-mldsa44-ed25519
+root cannot write the daemon's store directly
+root: user-1000-profile-default-1-0	/ruix/store/du6p2utobdvbnf7hwt2ssjcjq5qnkkxm3iybvst6rfu2vw5decoa-greeter-out
+root: user-1000-profile-default-2-0	/ruix/store/du6p2utobdvbnf7hwt2ssjcjq5qnkkxm3iybvst6rfu2vw5decoa-greeter-out
+root: user-1000-profile-default-2-1	/ruix/store/5qic335shvlpbqpblchsoinq4abmg5sa6za5xmalrppouidej56q-slow-out
+root: user-1001-profile-default-1-0	/ruix/store/du6p2utobdvbnf7hwt2ssjcjq5qnkkxm3iybvst6rfu2vw5decoa-greeter-out
+gc collected 0 object(s); both profiles still run
+Phase 11 shared-store and Phase 14 hardening gate passed
+exit 0

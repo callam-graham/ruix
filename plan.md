@@ -385,7 +385,7 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
-- **Phase 14 — 2026-12-10 (in progress; gate pending the new kernel):**
+- **Phase 14 — 2026-12-10 (gate passed; R2.12 re-record and R5 on the chain pending):**
   - **Rename and daemon:**
     - `ruix-init` is now `steelman`.
     - `ruix daemon` hands the store to `ruix-daemon` and serves as that account; a root helper only makes per-user directories.
@@ -407,6 +407,15 @@ promise or expand an earlier phase.
     - The `ruix` and homelab channels rotated to the hybrid key `ruix-dev-2` (`ssh-mldsa44-ed25519`), and the ruix channel's introduction moved to `a112bb19`. Classical signatures after it are refused (`bootstrap/test-channel.sh` passed).
   - **Store:** `ruix store verify [--repair]`.
   - **R5:** builds `eaed9f5`.
+  - **Gate:** passed in QEMU (`docs/phase14-records/hardening-gate.log`).
+  - **Fixes the gate found:**
+    - `mdev -s` in the initramfs left `/dev/null` at mode 0660, unusable by every non-root process; fixed in the initramfs.
+    - The sandbox probe assumed `/bin/true`.
+    - Mirrors are now tried before upstream retry delays.
+  - **Next:**
+    - re-record R2.12 (kernel config changed) and verify it;
+    - R5 on the chain;
+    - then Phase 15.
 - **Phase 13 review — 2026-12-10 (gate passed):** the maintainer reviewed
   the comparison. Decisions:
   - security comes first, with post-quantum asymmetric cryptography throughout;

@@ -286,6 +286,16 @@ Priorities from the review:
 - A source whose upstream URL is gone is fetched from the mirror.
 - Substitutes and channel commits that carry only a classical signature are refused.
 
+Gate passed 2026-12-10:
+- **QEMU:** `bootstrap/test-qemu-daemon.sh` on the kernel with user namespaces (`docs/phase14-records/hardening-gate.log`). Builds run as `ruix-daemon`; a silent build is killed; archives unpack in the sandbox; the source mirror serves a package whose upstream is gone; SSH is post-quantum.
+- **Channels:** `bootstrap/test-channel.sh` refuses classical commit signatures after the hybrid introduction.
+- **Substitutes:** every release is re-signed with ML-DSA-65 + Ed25519, and R2.12 builds from them with only that key trusted. Classical substitute keys are refused at parse (unit tests).
+
+Not done:
+- Concurrent builds.
+- Offloading.
+- Mirroring Git sources.
+
 ### Phase 15: `operating-system` and services
 
 **Scope:** A full system definition in Steel, modelled on Guix's `operating-system` structure, with a service framework.
