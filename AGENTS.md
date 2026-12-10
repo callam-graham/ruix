@@ -130,7 +130,7 @@ with the daemon store is the priority over per-user stores. [Design decisions](d
 deliberately differs from Guix and NixOS; add an entry with each such
 decision. The PID 1 supervisor is `steelman` (`crates/supervisor/src/bin/steelman.rs`;
 renamed from `ruix-init` 2026-12-10; R5 builds `bin/steelman` from its
-pinned commit `eaed9f5`, which also brings post-quantum signatures and TLS
+pinned commit `e9b7efd`, which also brings post-quantum signatures and TLS
 (aws-lc builds with R5's GCC, using its pregenerated bindings and assembly). The
 builder sets `RUIX_BUILD_CORES` (host value or available parallelism, not
 hashed) in every sandbox; heavy R4 steps use it for `make -j`. Heavy

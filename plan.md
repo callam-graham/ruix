@@ -406,7 +406,7 @@ promise or expand an earlier phase.
     - Substitutes are signed by `ruix-github-2` (ML-DSA-65 + Ed25519; every release re-signed by `resign-substitutes.yml`, then verified by an R2.12 build from substitutes).
     - The `ruix` and homelab channels rotated to the hybrid key `ruix-dev-2` (`ssh-mldsa44-ed25519`), and the ruix channel's introduction moved to `a112bb19`. Classical signatures after it are refused (`bootstrap/test-channel.sh` passed).
   - **Store:** `ruix store verify [--repair]`.
-  - **R5:** builds `eaed9f5`.
+  - **R5:** builds `e9b7efd`.
   - **Gate:** passed in QEMU (`docs/phase14-records/hardening-gate.log`).
   - **Fixes the gate found:**
     - `mdev -s` in the initramfs left `/dev/null` at mode 0660, unusable by every non-root process; fixed in the initramfs.
