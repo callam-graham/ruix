@@ -21,7 +21,7 @@ fn run() -> Result<(), String> {
         return Err("source URL must be HTTP(S) without credentials".into());
     }
     let out = env::var("RUIX_OUTPUT_6F7574").map_err(|_| "missing output")?;
-    let client = reqwest::blocking::Client::builder()
+    let client = ruix_store::http_client_builder()
         .timeout(Duration::from_secs(300))
         .build()
         .map_err(|e| e.to_string())?;

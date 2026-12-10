@@ -574,6 +574,17 @@ pub struct Generation {
     pub path: String,
 }
 
+/// An HTTP client builder whose TLS uses aws-lc-rs, preferring the hybrid
+/// post-quantum key exchange X25519MLKEM768 (falling back to X25519 when
+/// the server does not offer it). Every ruix HTTP client is made here.
+pub fn http_client_builder() -> reqwest::blocking::ClientBuilder {
+    static PROVIDER: std::sync::Once = std::sync::Once::new();
+    PROVIDER.call_once(|| {
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    });
+    reqwest::blocking::Client::builder()
+}
+
 /// Root may not write a store another account owns: the files it created
 /// would be root's, and the owner (the daemon's account) could no longer
 /// collect them. Such a store is changed through its daemon instead.

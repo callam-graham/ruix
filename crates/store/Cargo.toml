@@ -16,7 +16,10 @@ fs2 = "0.4"
 libc = "0.2"
 tempfile = "3"
 thiserror = "2"
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+# TLS with aws-lc-rs: hybrid post-quantum key exchange (X25519MLKEM768)
+# where the server offers it.
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12", "prefer-post-quantum"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-webpki-roots-no-provider"] }
 
 [dev-dependencies]
 ruix-substitute = { path = "../substitute" }

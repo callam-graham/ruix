@@ -87,7 +87,7 @@ pub fn refresh(rest: &[String]) -> Result<(), String> {
             }
         }
     }
-    let client = reqwest::blocking::Client::builder()
+    let client = ruix_store::http_client_builder()
         .timeout(std::time::Duration::from_secs(30))
         .user_agent("ruix-refresh")
         .build()

@@ -31,7 +31,7 @@ fn crate_of(url: &str) -> Option<(String, String)> {
 }
 
 fn client() -> Result<reqwest::blocking::Client, String> {
-    reqwest::blocking::Client::builder()
+    ruix_store::http_client_builder()
         .timeout(std::time::Duration::from_secs(30))
         .user_agent("ruix-lint")
         .build()

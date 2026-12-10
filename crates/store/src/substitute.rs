@@ -51,7 +51,7 @@ impl Substituter {
                 "substitutes need at least one trusted key".into(),
             ));
         }
-        let client = reqwest::blocking::Client::builder()
+        let client = crate::http_client_builder()
             .connect_timeout(Duration::from_secs(30))
             .timeout(Duration::from_secs(3600))
             .build()

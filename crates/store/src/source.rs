@@ -66,7 +66,7 @@ impl Store {
 
     /// Download `url` into a file in staging, within the download limit.
     pub(crate) fn download(&self, url: reqwest::Url) -> Result<tempfile::NamedTempFile> {
-        let client = reqwest::blocking::Client::builder()
+        let client = crate::http_client_builder()
             .timeout(Duration::from_secs(300))
             .build()
             .map_err(|e| Error::Source(format!("HTTP client: {e}")))?;
