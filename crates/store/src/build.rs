@@ -357,6 +357,7 @@ impl Store {
         let mut pending: Vec<&String> = source.urls.iter().collect();
         let mut failures = Vec::new();
         let mut delays = fetch_retry_delays().into_iter();
+        let mut first_round = true;
         loop {
             let mut retry = Vec::new();
             for url in pending {
@@ -373,6 +374,13 @@ impl Store {
                     }
                 }
             }
+            // Before waiting to retry upstream, try the mirrors once.
+            if first_round && !retry.is_empty() && !self.settings.source_mirrors.is_empty() {
+                first_round = false;
+                if self.fetch_from_mirrors(name, source, content, &mut failures)? {
+                    return Ok(());
+                }
+            }
             let Some(delay) = delays.next().filter(|_| !retry.is_empty()) else {
                 break;
             };
@@ -386,20 +394,33 @@ impl Store {
         }
         // Upstream is gone or broken: the mirrors hold the same bytes,
         // named by their hash.
-        for template in &self.settings.source_mirrors.clone() {
-            let url = mirror_url(template, &source.sha256);
-            match self.fetch_source_with(&url, &source.sha256, name, content) {
-                Ok(path) => {
-                    eprintln!("ruix: fetched {name} from the mirror {url} as {path}");
-                    return Ok(());
-                }
-                Err(e) => failures.push(format!("{url}: {e}")),
-            }
+        if first_round && self.fetch_from_mirrors(name, source, content, &mut failures)? {
+            return Ok(());
         }
         Err(Error::Build(format!(
             "source {name}: no URL yielded the pinned bytes ({})",
             failures.join("; ")
         )))
+    }
+    /// Try every source mirror for `source`; true if one had the bytes.
+    fn fetch_from_mirrors(
+        &mut self,
+        name: &str,
+        source: &ruix_common::SourceSpec,
+        content: crate::SeedContent,
+        failures: &mut Vec<String>,
+    ) -> Result<bool> {
+        for template in &self.settings.source_mirrors.clone() {
+            let url = mirror_url(template, &source.sha256);
+            match self.fetch_source_with(&url, &source.sha256, name, content) {
+                Ok(path) => {
+                    eprintln!("ruix: fetched {name} from the mirror {url} as {path}");
+                    return Ok(true);
+                }
+                Err(e) => failures.push(format!("{url}: {e}")),
+            }
+        }
+        Ok(false)
     }
     #[allow(clippy::too_many_arguments)]
     fn build_one(

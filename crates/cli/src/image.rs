@@ -346,6 +346,10 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev || true
 /bin/busybox mdev -s || true
+# mdev gives the nodes it touches mode 0660, and devtmpfs is one instance
+# shared with the root system: restore the devices every account uses.
+chmod 666 /dev/null /dev/zero /dev/full /dev/random /dev/urandom /dev/tty 2>/dev/null || true
+mkdir -p /dev/shm && chmod 1777 /dev/shm || true
 /bin/busybox ip link set lo up 2>/dev/null || true
 generation=$(sed -n 's/.*ruix_generation=\([^ ]*\).*/\1/p' /proc/cmdline)
 root_device=
@@ -1422,6 +1426,8 @@ mod tests {
         assert!(script.contains("not found; using"));
         assert!(script.contains("cp -a \"$selected/etc/.\" /newroot/etc/"));
         assert!(script.contains("exec switch_root /newroot /sbin/steelman /etc/ruix/system.json"));
+        // Non-root accounts can use /dev/null after mdev.
+        assert!(script.contains("chmod 666 /dev/null"));
     }
 
     #[test]

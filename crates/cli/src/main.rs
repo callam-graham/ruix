@@ -1107,23 +1107,39 @@ pub(crate) fn create_generation(
 /// if Bubblewrap at `bwrap` can make one here; else `None` (archives are
 /// unpacked in this process), with a warning.
 pub(crate) fn unpack_tool(bwrap: &Path) -> Option<PathBuf> {
-    let usable = std::process::Command::new(bwrap)
-        .args([
-            "--unshare-user",
-            "--unshare-net",
-            "--ro-bind",
-            "/",
-            "/",
-            "true",
-        ])
+    // The probe runs Bubblewrap itself (by absolute path): a ruix machine
+    // has no /bin/true, and services may have no PATH.
+    let probe = std::process::Command::new(bwrap)
+        .args(["--unshare-user", "--unshare-net", "--ro-bind", "/", "/"])
+        .arg(bwrap)
+        .arg("--version")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    if !usable {
+        .stderr(std::process::Stdio::piped())
+        .output();
+    let problem = match probe {
+        Ok(out) if out.status.success() => None,
+        Ok(out) => Some(String::from_utf8_lossy(&out.stderr).trim().to_owned()),
+        Err(e) => Some(e.to_string()),
+    };
+    if let Some(problem) = problem {
+        // What exactly failed, for the warning.
+        use std::os::unix::ffi::OsStrExt;
+        let c = std::ffi::CString::new(bwrap.as_os_str().as_bytes()).unwrap_or_default();
+        let access = unsafe { libc::access(c.as_ptr(), libc::X_OK) } == 0;
+        let readable = fs::File::open(bwrap).is_ok();
+        let null = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/null")
+            .is_ok();
+        let plain = std::process::Command::new(bwrap)
+            .arg("--version")
+            .output()
+            .map(|o| o.status.to_string())
+            .unwrap_or_else(|e| e.to_string());
         eprintln!(
-            "ruix: warning: Bubblewrap at {} cannot make a sandbox here; archives are unpacked in this process",
+            "ruix: warning: Bubblewrap at {} cannot make a sandbox here ({problem}; executable: {access}, readable: {readable}, /dev/null: {null}, plain run: {plain}); archives are unpacked in this process",
             bwrap.display()
         );
         return None;
