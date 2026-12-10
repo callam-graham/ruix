@@ -17,9 +17,9 @@
 //! - `/etc`: a real, mutable directory. At every boot the initramfs removes the
 //!   `/etc` files the previously booted generation managed (listed in
 //!   `/etc/ruix/managed-files`), copies the selected generation's `etc/` over
-//!   `/etc`, points `/ruix/current` at it and starts `ruix-init` with
+//!   `/etc`, points `/ruix/current` at it and starts `steelman` with
 //!   `/etc/ruix/system.json`. Files no generation manages (SSH host keys,
-//!   mutable configuration) survive rollbacks. `ruix-init` then applies the
+//!   mutable configuration) survive rollbacks. `steelman` then applies the
 //!   manifest's static files outside `/etc` itself.
 //!
 //! The selected generation comes from `ruix_generation=<id>` on the kernel
@@ -337,7 +337,7 @@ pub fn resolve_in_root(root: &Path, path: &str) -> Result<PathBuf, String> {
 
 /// The initramfs `/init` script. It finds the root by its ext4 label,
 /// mounts it read-only, checks it, remounts it read-write, installs the
-/// selected generation's `/etc` and switches root to `ruix-init`.
+/// selected generation's `/etc` and switches root to `steelman`.
 pub fn initramfs_script() -> String {
     format!(
         r#"#!/bin/busybox sh
@@ -356,7 +356,7 @@ while [ -z "$root_device" ]; do
     disk_label=$(dd if="$disk" bs=1 skip=1144 count=16 2>/dev/null | tr -d '\000')
     [ "$disk_label" = "{ROOT_LABEL}" ] || continue
     mount -t ext4 -o ro "$disk" /newroot 2>/dev/null || continue
-    if [ -d /newroot/ruix/generations ] && [ -x /newroot/sbin/ruix-init ]; then
+    if [ -d /newroot/ruix/generations ] && [ -x /newroot/sbin/steelman ]; then
       root_device=$disk
       break
     fi
@@ -395,7 +395,7 @@ mount -t devtmpfs devtmpfs /newroot/dev || true
 ip link set eth0 up || true
 ip addr add 10.0.2.15/24 dev eth0 || true
 ip route add default via 10.0.2.2 || true
-exec switch_root /newroot /sbin/ruix-init /etc/ruix/system.json
+exec switch_root /newroot /sbin/steelman /etc/ruix/system.json
 "#
     )
 }
@@ -825,7 +825,7 @@ fn assemble_root(
             .map_err(|e| format!("copy initramfs loader {}: {e}", source.display()))?;
     }
     write_file(&initrd.join("init"), initramfs_script().as_bytes(), 0o755)?;
-    fs::copy(request.init, root.join("sbin/ruix-init"))
+    fs::copy(request.init, root.join("sbin/steelman"))
         .map_err(|e| format!("copy PID 1 {}: {e}", request.init.display()))?;
     if let Some(ruix) = request.ruix {
         fs::copy(ruix, root.join("sbin/ruix"))
@@ -834,7 +834,7 @@ fn assemble_root(
             .map_err(|e| format!("chmod ruix: {e}"))?;
     }
     fs::set_permissions(
-        root.join("sbin/ruix-init"),
+        root.join("sbin/steelman"),
         fs::Permissions::from_mode(0o755),
     )
     .map_err(|e| format!("chmod PID 1: {e}"))?;
@@ -1421,7 +1421,7 @@ mod tests {
         assert!(!script.contains("-o rw \"$disk\""));
         assert!(script.contains("not found; using"));
         assert!(script.contains("cp -a \"$selected/etc/.\" /newroot/etc/"));
-        assert!(script.contains("exec switch_root /newroot /sbin/ruix-init /etc/ruix/system.json"));
+        assert!(script.contains("exec switch_root /newroot /sbin/steelman /etc/ruix/system.json"));
     }
 
     #[test]
@@ -1556,7 +1556,7 @@ mod tests {
         let second = generation(&mut store, &profile_b, "bob", 1001);
         let kernel = tmp.path().join("kernel");
         fs::write(&kernel, b"kernel-fixture").unwrap();
-        let init = tmp.path().join("ruix-init");
+        let init = tmp.path().join("steelman");
         fs::write(&init, b"init-fixture").unwrap();
         // A minimal static ELF header (no PT_INTERP) stands in for BusyBox.
         let busybox = tmp.path().join("busybox");

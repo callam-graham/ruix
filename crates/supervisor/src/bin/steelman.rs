@@ -27,7 +27,7 @@ fn parse_args() -> Result<Options, String> {
     let mut args = env::args_os().skip(1);
     let manifest = args
         .next()
-        .ok_or("usage: ruix-init MANIFEST [--socket PATH] [--logs DIR]")?
+        .ok_or("usage: steelman MANIFEST [--socket PATH] [--logs DIR]")?
         .into();
     let mut options = Options {
         manifest,
@@ -104,16 +104,16 @@ fn power_off() -> ! {
         libc::reboot(libc::RB_POWER_OFF);
     }
     eprintln!(
-        "ruix-init: power off failed: {}; halting",
+        "steelman: power off failed: {}; halting",
         std::io::Error::last_os_error()
     );
     idle_forever(false)
 }
 
 fn fatal(pid1: bool, message: String) -> ExitCode {
-    eprintln!("ruix-init: {message}");
+    eprintln!("steelman: {message}");
     if pid1 {
-        eprintln!("ruix-init: cannot continue booting; idling as PID 1");
+        eprintln!("steelman: cannot continue booting; idling as PID 1");
         idle_forever(true)
     }
     ExitCode::FAILURE
@@ -121,7 +121,7 @@ fn fatal(pid1: bool, message: String) -> ExitCode {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| {
-        eprintln!("ruix-init: recovering poisoned supervisor lock");
+        eprintln!("steelman: recovering poisoned supervisor lock");
         poisoned.into_inner()
     })
 }
@@ -133,17 +133,17 @@ fn main() -> ExitCode {
         Err(error) => return fatal(pid1, error),
     };
     if let Err(error) = install_pid1_signal_handlers() {
-        eprintln!("ruix-init: install PID 1 signals: {error}");
+        eprintln!("steelman: install PID 1 signals: {error}");
     }
     let manifest = match load_manifest(&options.manifest) {
         Ok(manifest) => manifest,
         Err(error) => return fatal(pid1, error),
     };
     for error in apply_static_files(Path::new("/"), &manifest.static_files) {
-        eprintln!("ruix-init: {error}");
+        eprintln!("steelman: {error}");
     }
     eprintln!(
-        "ruix-init: PID 1 loaded manifest {}",
+        "steelman: PID 1 loaded manifest {}",
         options.manifest.display()
     );
     let supervisor = match Supervisor::from_manifest(&manifest, &options.logs) {
@@ -153,17 +153,17 @@ fn main() -> ExitCode {
     let supervisor = Arc::new(Mutex::new(supervisor));
     let report = lock(&supervisor).start_all();
     for (service, reason) in report.failed.iter().chain(&report.skipped) {
-        eprintln!("ruix-init: service {service} not started: {reason}");
+        eprintln!("steelman: service {service} not started: {reason}");
     }
     eprintln!(
-        "ruix-init: {} services started; control socket {}",
+        "steelman: {} services started; control socket {}",
         report.started.len(),
         options.socket.display()
     );
     if let Some(parent) = options.socket.parent()
         && let Err(error) = fs::create_dir_all(parent)
     {
-        eprintln!("ruix-init: create socket directory: {error}");
+        eprintln!("steelman: create socket directory: {error}");
     }
     let socket_path = options.socket.clone();
     let control_supervisor = supervisor.clone();
@@ -171,22 +171,22 @@ fn main() -> ExitCode {
         .name("ruix-control".into())
         .spawn(move || {
             if let Err(error) = serve_control(socket_path, control_supervisor) {
-                eprintln!("ruix-init: control socket unavailable: {error}");
+                eprintln!("steelman: control socket unavailable: {error}");
             }
         })
     {
-        eprintln!("ruix-init: start control socket: {error}");
+        eprintln!("steelman: start control socket: {error}");
     }
 
     while !shutdown_requested() {
         thread::sleep(Duration::from_millis(20));
         for pid in lock(&supervisor).tick().adopted {
-            eprintln!("ruix-init: reaped adopted child {pid}");
+            eprintln!("steelman: reaped adopted child {pid}");
         }
     }
-    eprintln!("ruix-init: shutting down services");
+    eprintln!("steelman: shutting down services");
     if let Err(error) = lock(&supervisor).shutdown() {
-        eprintln!("ruix-init: shutdown: {error}");
+        eprintln!("steelman: shutdown: {error}");
     }
     let _ = fs::remove_file(&options.socket);
     if pid1 {

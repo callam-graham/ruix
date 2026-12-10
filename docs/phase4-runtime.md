@@ -34,7 +34,7 @@ invalid/missing referenced object aborts the pass before any output is removed.
 - `start <name>` starts a service when its prerequisites are running.
 - `stop <name>` stops it when no running service depends on it.
 
-Malformed commands and engine errors return `error: <message>`. The socket is created with mode `0600`, owned by the server's effective user. `ruix-supervisor::control` is the synchronous client; `ruix ctl [--socket PATH] ...` exposes it in the CLI. `ruix-init` serves this socket on a dedicated thread while its main thread polls signals and reaps managed service children. After polling managed handles, it drains `waitpid(-1, WNOHANG)` and logs each adopted PID it reaps. SIGINT is ignored; SIGTERM initiates reverse-order shutdown.
+Malformed commands and engine errors return `error: <message>`. The socket is created with mode `0600`, owned by the server's effective user. `ruix-supervisor::control` is the synchronous client; `ruix ctl [--socket PATH] ...` exposes it in the CLI. `steelman` serves this socket on a dedicated thread while its main thread polls signals and reaps managed service children. After polling managed handles, it drains `waitpid(-1, WNOHANG)` and logs each adopted PID it reaps. SIGINT is ignored; SIGTERM initiates reverse-order shutdown.
 
 ## Service process ownership
 
@@ -50,7 +50,7 @@ cleanup behavior.
 ## Phase 5 image assembly (first boot attempt)
 
 The selected image boot format is Syslinux with SeaBIOS (legacy BIOS). `ruix
-image <generation-id> --kernel <bzImage> --busybox <busybox> --init <ruix-init>
+image <generation-id> --kernel <bzImage> --busybox <busybox> --init <steelman>
 --output <disk.img> --store <store-dir>` resolves the retained generation's
 `references.json`, stages its verified closure beneath `/ruix/store`, places the
 manifest at `/etc/ruix/system.json`, and assembles an MBR disk with a 64 MiB FAT
@@ -62,7 +62,7 @@ needed. The root partition defaults to 2048 MiB and can be set with
 The host needs `mke2fs`, `mformat`, `mcopy`, `mdir`, `mtype`, `syslinux`, and
 `/usr/lib/SYSLINUX/mbr.bin`.
 
-For a local image-generation invocation after building `ruix` and `ruix-init`:
+For a local image-generation invocation after building `ruix` and `steelman`:
 
 ```sh
 cargo build --workspace
@@ -70,7 +70,7 @@ cargo build --workspace
   --store .ruix \
   --kernel /home/hermes/ruix-bootstrap/linux-kernel-out/bzImage \
   --busybox <profile-busybox> \
-  --init ./target/debug/ruix-init \
+  --init ./target/debug/steelman \
   --output ./ruix-disk.img
 ```
 

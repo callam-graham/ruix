@@ -4,7 +4,7 @@
 //! # Managed files
 //!
 //! Static file paths are absolute root-filesystem paths: a manifest file
-//! `/etc/hosts` is written to `<root>/etc/hosts`, the same place `ruix-init`
+//! `/etc/hosts` is written to `<root>/etc/hosts`, the same place `steelman`
 //! writes it at boot. Activation manages exactly these entries:
 //!
 //! - `/etc/passwd`, `/etc/group` (mode 0644) and `/etc/shadow` (mode 0600),

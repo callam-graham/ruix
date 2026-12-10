@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 #
 # Inputs as for bootstrap/test-qemu-boot.sh: RUIX_SOURCE_STORE, RUIX_PROFILE,
 # RUIX_KERNEL, RUIX_BUSYBOX, RUIX_SETGROUPS_SHIM, RUIX_QEMU_IMAGE, and
-# optionally RUIX_IMAGE_TOOLS. ruix-init and a static ruix for the machine
+# optionally RUIX_IMAGE_TOOLS. steelman and a static ruix for the machine
 # are built from this checkout (the static ruix needs x86_64-linux-musl-gcc
 # on PATH) unless RUIX_QEMU_INIT / RUIX_QEMU_RUIX name them.
 need() { [[ -n ${!1:-} ]] || { echo "set $1 (see the header of $0)" >&2; exit 2; }; }
@@ -54,8 +54,8 @@ cargo build -q -p ruix-cli
 init=${RUIX_QEMU_INIT:-}
 if [[ -z $init ]]; then
   RUSTFLAGS='-C target-feature=+crt-static' cargo build -q --release \
-    --target x86_64-unknown-linux-musl -p ruix-supervisor --bin ruix-init
-  init=target/x86_64-unknown-linux-musl/release/ruix-init
+    --target x86_64-unknown-linux-musl -p ruix-supervisor --bin steelman
+  init=target/x86_64-unknown-linux-musl/release/steelman
 fi
 machine_ruix=${RUIX_QEMU_RUIX:-}
 if [[ -z $machine_ruix ]]; then

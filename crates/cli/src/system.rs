@@ -1,14 +1,14 @@
 //! Live system operations (roadmap Phase 11).
 //!
 //! On a ruix machine `/ruix` is a store (`ruix image` writes one), `/sbin/ruix`
-//! is this program and `ruix-init` serves its control socket. Then:
+//! is this program and `steelman` serves its control socket. Then:
 //!
 //! - `ruix system switch <generation>` activates a retained generation in
 //!   place: it writes the generation's root view under
 //!   `/ruix/generations/<id>`, installs its `/etc` files as the initramfs
-//!   does at boot, points `/ruix/current` at it and asks `ruix-init` to
+//!   does at boot, points `/ruix/current` at it and asks `steelman` to
 //!   `reload` the manifest, which replaces only the changed services. If a
-//!   service fails to start, `ruix-init` restores the previous services and
+//!   service fails to start, `steelman` restores the previous services and
 //!   this command restores the previous `/etc` and `/ruix/current`, so the
 //!   old generation keeps running. On success the boot loader's default
 //!   becomes the new generation (Syslinux on the boot partition). Kernel
@@ -188,7 +188,7 @@ fn set_boot_default(id: &str, kernel: Option<&Path>) -> Result<(), String> {
 
 fn reload(socket: &str) -> Result<String, String> {
     let response = ruix_supervisor::control(socket, "reload /etc/ruix/system.json")
-        .map_err(|e| format!("ask ruix-init to reload ({socket}): {e}"))?;
+        .map_err(|e| format!("ask steelman to reload ({socket}): {e}"))?;
     match response.strip_prefix("error: ") {
         Some(reason) => Err(reason.trim().to_owned()),
         None => Ok(response.trim().to_owned()),
@@ -232,7 +232,7 @@ fn switch_to(
     let services = match socket.map(reload).transpose() {
         Ok(report) => report.unwrap_or_else(|| "services not reloaded".into()),
         Err(reason) => {
-            // ruix-init has restored the previous services; restore the
+            // steelman has restored the previous services; restore the
             // previous /etc and /ruix/current, then its static files.
             install_view(root, &previous).map_err(|e| {
                 format!("activation failed ({reason}); restoring {previous} also failed: {e}")
@@ -648,7 +648,7 @@ fn prompt(question: &str) -> Result<String, String> {
 /// [--yes]`: install a generation of this machine's store onto a disk, as
 /// an installer image does. Boot files come from the generation's
 /// provenance (`kernel`, `initrd-busybox`, `image-tools`, `ssh-shim`),
-/// `/sbin/ruix-init` and `/sbin/ruix`. Without arguments on a terminal, it
+/// `/sbin/steelman` and `/sbin/ruix`. Without arguments on a terminal, it
 /// asks for the generation and the disk; it always asks before erasing
 /// unless `--yes`.
 pub fn install(rest: &[String]) -> Result<(), String> {

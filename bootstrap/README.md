@@ -27,7 +27,7 @@ and `/libexec` link through `/ruix/current/profile/`. At every boot the
 initramfs finds the root by its ext4 label, mounts it read-only, checks it,
 remounts it read-write, deletes the `/etc` files the previous generation managed,
 copies the selected view's `etc/` over `/etc`, points `/ruix/current` at it and
-starts `ruix-init /etc/ruix/system.json`. An unknown `ruix_generation` falls
+starts `steelman /etc/ruix/system.json`. An unknown `ruix_generation` falls
 back to `/ruix/current` with a console message. Rolling back therefore switches
 accounts, `/etc` configuration and the userland together, while unmanaged files
 (SSH host keys, `/var/data`) persist. The profile is the generation's only
@@ -67,7 +67,7 @@ selector updates the FAT config using mtools' `image@@1048576` partition offset
 `/etc/ruix/revision` is `first`, the service marker is
 `RUIX_GENERATION_FIRST`, the gen2 marker is absent, and the mutable fixture is
 unchanged. Serial assertions on both boots verify initramfs manifest discovery,
-Rust `ruix-init` as PID 1 loading the selected per-generation manifest, and
+Rust `steelman` as PID 1 loading the selected per-generation manifest, and
 service startup. Finally, debugfs reads `first` and the exact fixture contents
 from the ext4 root image.
 
@@ -76,7 +76,7 @@ store objects and generation manifests. Selecting an older system generation
 does not restore old mutable data. The test syncs before stopping each QEMU
 process; it does not test orderly guest shutdown. SSH host keys persist in this
 shared root and are generated only when absent. The initramfs installs the
-selected generation's `/etc` view and `ruix-init` applies its remaining static
+selected generation's `/etc` view and `steelman` applies its remaining static
 files before services start, so configuration follows the selected generation
 on each boot.
 
@@ -96,8 +96,8 @@ mkdir -p /var/tmp/ruix-phase5
 TMPDIR=/var/tmp/ruix-phase5 \
 RUIX_SOURCE_STORE=$store \
 RUIX_PROFILE=<full-core-profile-out or core-profile-out store path> \
-RUIX_KERNEL=$store/store/<linux-6.12.73-out basename>/bzImage \
-RUIX_BUSYBOX=$store/store/<busybox-1.37.0-out basename>/bin/busybox \
+RUIX_KERNEL=$store/store/<linux-6.12.121-out basename>/bzImage \
+RUIX_BUSYBOX=$store/store/<busybox-1.38.0-out basename>/bin/busybox \
 RUIX_SETGROUPS_SHIM=$store/store/<setgroups-shim-out basename>/setgroups-shim.so \
 RUIX_QEMU_INIT=$store/store/<ruix-out basename>/bin/ruix-init \
 RUIX_IMAGE_TOOLS=<image-tools-profile-out store path> \
@@ -105,8 +105,9 @@ RUIX_QEMU_IMAGE=/var/tmp/ruix-phase5/rollback.img \
   bootstrap/test-qemu-boot.sh
 ```
 
-The script requires these variables (`RUIX_QEMU_INIT` defaults to a
-`ruix-init` built here by cargo; without `RUIX_IMAGE_TOOLS` it uses the
+R5's pinned ruix commit predates the `steelman` rename, so its PID 1 is
+still `bin/ruix-init` until the pin moves. The script requires these
+variables (`RUIX_QEMU_INIT` defaults to a `steelman` built here by cargo; without `RUIX_IMAGE_TOOLS` it uses the
 host's mtools, Syslinux and e2fsprogs) and exits with status 77 when a host
 tool is missing. It refuses to overwrite an existing image, builds the
 workspace, imports the test generations into a temporary hard-linked store
@@ -128,7 +129,7 @@ the live SSH session) are in git history up to commit 74618ea.
 
 ## Phase 4 PID 1 demonstration (2026-11-21)
 
-`ruix-init` is a Rust executable in `ruix-supervisor`. It reads and validates a
+`steelman` is a Rust executable in `ruix-supervisor`. It reads and validates a
 JSON `SystemManifest`, starts the service graph, serves the existing Unix
 control protocol, ignores SIGINT, and initiates reverse-order shutdown on
 SIGTERM. It polls and reaps managed service leaders. The runtime contains no

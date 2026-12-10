@@ -35,7 +35,7 @@ root:
 1. It writes the generation's root view (`/ruix/generations/<id>`).
 2. It installs the view's `/etc` files as the initramfs does at boot, and
    points `/ruix/current` at the generation.
-3. It asks `ruix-init` to `reload /etc/ruix/system.json`.
+3. It asks `steelman` to `reload /etc/ruix/system.json`.
 
 The reload compares the new services with the running ones:
 - Unchanged services keep running, including their processes.
@@ -44,7 +44,7 @@ The reload compares the new services with the running ones:
 - Every service of the new generation that is not running is started in
   dependency order.
 
-If a service fails to start, `ruix-init` stops the services it started and
+If a service fails to start, `steelman` stops the services it started and
 restores and restarts the previous ones. `switch` then restores the
 previous `/etc` and `/ruix/current`, so the old generation keeps running
 and the command fails.
@@ -61,7 +61,7 @@ generation's entry boots it. So a kernel change takes effect at the next
 reboot without rebuilding the image. The kernel is checked before anything
 changes. Generations without a kernel boot the image's `/vmlinuz`.
 
-`ruix-init`'s control socket accepts `reload <manifest>` (root only, mode
+`steelman`'s control socket accepts `reload <manifest>` (root only, mode
 0600). It also writes the manifest's static files. Then
 `ruix ctl --socket /run/ruix/ctl.sock status` shows the result.
 
@@ -96,7 +96,7 @@ key.
 `ruix image` takes its `--kernel`, `--busybox` (for the initramfs),
 `--tools` and `--ssh-shim` from the default generation's provenance when
 they are not given (`kernel`, `initrd-busybox`, `image-tools`,
-`ssh-shim`). On a ruix machine, `--init` defaults to `/sbin/ruix-init`.
+`ssh-shim`). On a ruix machine, `--init` defaults to `/sbin/steelman`.
 
 ## Installing
 
@@ -114,7 +114,7 @@ refuses one that is too small:
 
 ```sh
 ruix image <target> --store /ruix --kernel /ruix/store/<linux>/bzImage \
-  --busybox /ruix/store/<busybox>/bin/busybox --init /sbin/ruix-init \
+  --busybox /ruix/store/<busybox>/bin/busybox --init /sbin/steelman \
   --ruix /sbin/ruix --tools /ruix/store/<image-tools-profile> --output /dev/sdb
 ```
 

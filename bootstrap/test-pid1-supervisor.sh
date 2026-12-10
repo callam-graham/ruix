@@ -5,7 +5,7 @@ if [[ $# -ne 0 ]]; then
   exit 2
 fi
 command -v unshare >/dev/null || { echo "unshare is required" >&2; exit 77; }
-[[ -x target/debug/ruix-init ]] || { echo "build target/debug/ruix-init first" >&2; exit 2; }
+[[ -x target/debug/steelman ]] || { echo "build target/debug/steelman first" >&2; exit 2; }
 tmp=$(mktemp -d)
 pid=
 cleanup() {
@@ -36,7 +36,7 @@ manifest = {
 }
 open(sys.argv[1], 'w').write(json.dumps(manifest))
 PY
-unshare -Urpf --mount-proc -- "$PWD/target/debug/ruix-init" "$tmp/manifest.json" \
+unshare -Urpf --mount-proc -- "$PWD/target/debug/steelman" "$tmp/manifest.json" \
   --socket "$tmp/ctl.sock" --logs "$tmp/logs" &
 pid=$!
 for _ in $(seq 1 100); do [[ -S "$tmp/ctl.sock" ]] && break; sleep 0.05; done
@@ -82,6 +82,6 @@ kill -TERM "$ns_init"
 status=0
 wait "$pid" || status=$?
 pid=
-[[ $status -eq 0 || $status -eq 130 ]] || { echo "ruix-init exited with status $status" >&2; exit 1; }
+[[ $status -eq 0 || $status -eq 130 ]] || { echo "steelman exited with status $status" >&2; exit 1; }
 [[ $(tail -n 2 "$tmp/order" | tr '\n' ' ') == "app-stop base-stop " ]]
 echo "PID 1 namespace supervisor demonstration passed"

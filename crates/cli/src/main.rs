@@ -539,7 +539,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             let store = open_store(&opts)?;
             // Defaults from the default generation's provenance (kernel,
             // initrd-busybox, image-tools, ssh-shim), and on a ruix machine
-            // its own /sbin/ruix-init.
+            // its own /sbin/steelman.
             let default = image::load_generation(&store, &pos[0])?;
             let provenance = |key: &str| default.manifest.provenance.get(key).cloned();
             let from_store = |option: &str, key: &str| -> Result<PathBuf, String> {
@@ -553,7 +553,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             let busybox = from_store("--busybox", "initrd-busybox")?;
             let init = match opts.get("--init") {
                 Some(init) => PathBuf::from(init),
-                None if Path::new("/sbin/ruix-init").is_file() => PathBuf::from("/sbin/ruix-init"),
+                None if Path::new("/sbin/steelman").is_file() => PathBuf::from("/sbin/steelman"),
                 None => return Err("image requires --init".into()),
             };
             let tools_dir = opts

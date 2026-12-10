@@ -56,7 +56,7 @@ writes reproducible tarballs and OCI images. Tests: `cargo test -p ruix-cli
 systems, `docs/live-systems.md`) passed its gate (2026-12-09, QEMU scripts
 `bootstrap/test-qemu-live.sh`, `test-qemu-daemon.sh`,
 `test-qemu-installer.sh`): images carry a real store at
-`/ruix` and `/sbin/ruix` (`ruix image --ruix`); `ruix-init` takes `reload
+`/ruix` and `/sbin/ruix` (`ruix image --ruix`); `steelman` takes `reload
 <manifest>` on its control socket (`/run/ruix/ctl.sock`); `ruix system
 switch`, `ruix deploy` (with `ruix store missing` and `ruix system
 receive`) and `ruix daemon` (shared store, per-user roots and profiles
@@ -117,8 +117,10 @@ store, daemon and trust hardening). Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
 deliberately differs from Guix and NixOS; add an entry with each such
-decision. The PID 1 supervisor `ruix-init` is to be renamed `steelman`
-(decided 2026-12-10). The
+decision. The PID 1 supervisor is `steelman` (`crates/supervisor/src/bin/steelman.rs`;
+renamed from `ruix-init` 2026-12-10). R5's pinned ruix commit predates the
+rename and still builds `bin/ruix-init`; when moving that pin, change
+`scheme/lib/bash/ruix-self.sh` to build `--bin steelman`. The
 builder sets `RUIX_BUILD_CORES` (host value or available parallelism, not
 hashed) in every sandbox; heavy R4 steps use it for `make -j`. Heavy
 builds should set TMPDIR to a disk directory: /tmp may be RAM-backed. Adapted build scripts live in
@@ -172,7 +174,7 @@ with `ruix image select`, and checks mutable-data survival; run it with a fresh
 `RUIX_QEMU_IMAGE` path and sufficient temporary space. QEMU uses TCG when
 `/dev/kvm` is absent. Each image generation has its own root view under
 `/ruix/generations/<id>` (accounts, `/etc` files, profile); the initramfs
-installs the selected view and `ruix-init` applies its static files at boot.
+installs the selected view and `steelman` applies its static files at boot.
 The gate script takes its store, kernel, BusyBox and shim from `RUIX_*`
 variables; it passed on 2026-12-02 with the R2.12 kernel, BusyBox,
 `core-profile` and `setgroups-shim` outputs (TCG; record in
@@ -204,7 +206,7 @@ engine for ordered startup/shutdown, child reaping, bounded restarts, log captur
 and state snapshots. Activation now stages accounts and static `/etc` configuration
 before profile selection, and the supervisor has a mode-0600 Unix control socket
 with a line client. `CommandSpawner` gives services separate process groups and
-kills those groups for bounded cleanup. `ruix-init` is a Rust PID 1 executable
+kills those groups for bounded cleanup. `steelman` is a Rust PID 1 executable
 that reads a JSON manifest, serves the control socket, handles SIGTERM shutdown,
 and drains managed and adopted children with `waitpid(-1, WNOHANG)`.
 `bootstrap/test-pid1-supervisor.sh` demonstrates grandchild cleanup in an

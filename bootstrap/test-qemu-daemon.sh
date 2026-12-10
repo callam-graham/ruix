@@ -50,8 +50,8 @@ cargo build -q -p ruix-cli
 init=${RUIX_QEMU_INIT:-}
 if [[ -z $init ]]; then
   RUSTFLAGS='-C target-feature=+crt-static' cargo build -q --release \
-    --target x86_64-unknown-linux-musl -p ruix-supervisor --bin ruix-init
-  init=target/x86_64-unknown-linux-musl/release/ruix-init
+    --target x86_64-unknown-linux-musl -p ruix-supervisor --bin steelman
+  init=target/x86_64-unknown-linux-musl/release/steelman
 fi
 machine_ruix=${RUIX_QEMU_RUIX:-}
 if [[ -z $machine_ruix ]]; then

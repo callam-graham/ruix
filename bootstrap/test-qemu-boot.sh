@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 #                        its file in RUIX_SOURCE_STORE
 #   RUIX_QEMU_IMAGE      output image path; must not exist
 # Optional:
-#   RUIX_QEMU_INIT       the ruix-init to boot (default: built here by cargo)
+#   RUIX_QEMU_INIT       the steelman to boot (default: built here by cargo)
 #   RUIX_IMAGE_TOOLS     image-tools-profile store output (Phase 7 R6): image
 #                        assembly, generation selection and the debugfs checks
 #                        use its tools instead of the host's
@@ -67,7 +67,7 @@ trap cleanup EXIT
 ssh-keygen -q -t ed25519 -N '' -f "$work/clientkey"
 cargo build --workspace
 RUSTFLAGS='-C target-feature=+crt-static' CARGO_BUILD_JOBS=1 cargo build --release \
-  --target x86_64-unknown-linux-musl -p ruix-supervisor --bin ruix-init
+  --target x86_64-unknown-linux-musl -p ruix-supervisor --bin steelman
 mkdir -p "$work/store/staging"
 cp -al "$source_store/store" "$work/store/store"
 cp "$source_store/metadata.sqlite" "$work/store/metadata.sqlite"
@@ -104,7 +104,7 @@ make_manifest first
 make_manifest second
 gen1=$(target/debug/ruix system import "$work/manifest-first.json" --roots "$work/roots-first.json" --store "$store" | tail -n1)
 gen2=$(target/debug/ruix system import "$work/manifest-second.json" --roots "$work/roots-second.json" --store "$store" | tail -n1)
-target/debug/ruix image "$gen2" "$gen1" --store "$store" --kernel "$kernel" --busybox "$busybox" --init "${RUIX_QEMU_INIT:-target/x86_64-unknown-linux-musl/release/ruix-init}" --ssh-shim "$shim_path" --output "$image" --size-mib 1024 "${tools_args[@]}"
+target/debug/ruix image "$gen2" "$gen1" --store "$store" --kernel "$kernel" --busybox "$busybox" --init "${RUIX_QEMU_INIT:-target/x86_64-unknown-linux-musl/release/steelman}" --ssh-shim "$shim_path" --output "$image" --size-mib 1024 "${tools_args[@]}"
 if [[ -e /dev/kvm ]]; then
   accel=(-enable-kvm -cpu host)
   timeout_s=180
@@ -164,8 +164,8 @@ boot_vm() {
   wait "$qemu_pid" 2>/dev/null || true
   active_qemu_pid=
   grep -Fq 'initramfs: manifest discovered' "$serial"
-  grep -Fq 'ruix-init: PID 1 loaded manifest' "$serial"
-  grep -Eq 'ruix-init: [0-9]+ services started' "$serial"
+  grep -Fq 'steelman: PID 1 loaded manifest' "$serial"
+  grep -Eq 'steelman: [0-9]+ services started' "$serial"
   grep -Fq "$marker" "$serial"
   echo "QEMU $label serial assertions passed"
 }
