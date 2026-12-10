@@ -1,4 +1,4 @@
-;; Phase 7 R2.12, step 3: Linux 6.12.121 (x86_64_defconfig, as in Phase 3-5)
+;; Phase 7 R2.12, step 3: Linux 6.12.121 (x86_64_defconfig with user namespaces)
 ;; on the R2 toolchain, with the host libraries its build tools need:
 ;; libelf (elfutils 0.191) for objtool and libcrypto (OpenSSL 3.5.10, from
 ;; scheme/lib/system-x86_64.scm) for the certificate tools, both static.

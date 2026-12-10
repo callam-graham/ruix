@@ -1,7 +1,7 @@
 # Linux 6.12.121 for x86_64, for ruix (Phase 7 R2.12), built by the native
 # GCC 13.4.0. Replaces the Phase 3 ruix-linux-config and ruix-linux-build
 # helpers. With LINUX_STAGE=config the output is share/linux/config, the
-# x86_64_defconfig configuration (as before); otherwise that configuration
+# x86_64_defconfig configuration plus CONFIG_USER_NS; otherwise that configuration
 # (LINUX_CONFIG) is brought up to date with olddefconfig and bzImage is
 # built, installed as bzImage.
 #
@@ -57,6 +57,12 @@ linux_make() {
 src_configure() {
     if [ "${LINUX_STAGE}" = config ]; then
         linux_make x86_64_defconfig
+        # ruix's additions to x86_64_defconfig. Unprivileged user
+        # namespaces: the daemon builds in Bubblewrap sandboxes as its
+        # own account (Phase 14).
+        echo 'CONFIG_USER_NS=y' >> .config
+        linux_make olddefconfig
+        grep -qx 'CONFIG_USER_NS=y' .config
     else
         cp "${LINUX_CONFIG}/share/linux/config" .config
         chmod u+w .config
