@@ -845,3 +845,38 @@ fn keep_failed_keeps_only_a_failed_build_tree() {
     };
     result.unwrap();
 }
+
+#[test]
+fn a_sandboxed_tool_sees_only_its_inputs_and_output() {
+    if !bwrap_available() || !Path::new("/usr/bin/cp").exists() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("input");
+    fs::write(&input, b"declared").unwrap();
+    let out = tmp.path().join("out");
+    fs::create_dir(&out).unwrap();
+    let run = |args: &[&str]| {
+        run_tool_sandboxed(
+            Path::new(BWRAP),
+            Path::new("/usr/bin/cp"),
+            &args
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>(),
+            &[(input.clone(), "/in".into())],
+            (&out, "/out"),
+        )
+    };
+    run(&["/in", "/out/copied"]).unwrap();
+    assert_eq!(fs::read(out.join("copied")).unwrap(), b"declared");
+    // The host's files are not there.
+    let err = run(&["/etc/passwd", "/out/passwd"])
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("sandboxed"), "{err}");
+    assert!(!out.join("passwd").exists());
+    // The dynamic executable's own libraries were found and bound.
+    let closure = host_runtime_closure(Path::new("/usr/bin/cp")).unwrap();
+    assert!(closure.len() > 1, "{closure:?}");
+}

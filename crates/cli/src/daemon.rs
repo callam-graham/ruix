@@ -234,6 +234,8 @@ struct Shared {
     timeout: Option<Duration>,
     /// From the daemon's substitutes file; clients cannot add mirrors.
     source_mirrors: Vec<String>,
+    /// `ruix` itself, to unpack archives in the sandbox, if it works here.
+    unpack_tool: Option<PathBuf>,
     /// The root helper, when the daemon dropped root.
     helper: Option<Mutex<UnixStream>>,
     /// Held while the store is open: one store operation at a time.
@@ -368,6 +370,7 @@ fn handle(
                         .and_then(|v| v.as_bool())
                         .unwrap_or(false),
                     source_mirrors: shared.source_mirrors.clone(),
+                    unpack_tool: shared.unpack_tool.clone(),
                 });
                 let report = store
                     .build_with(&plan, &shared.bwrap, shared.substituter.as_ref())
@@ -801,19 +804,22 @@ pub fn daemon(rest: &[String]) -> Result<(), String> {
         "ruix-daemon: serving {store_dir} on {} as uid {owner}",
         socket.display()
     );
+    let bwrap = PathBuf::from(
+        opts.get("--bwrap")
+            .map(String::as_str)
+            .unwrap_or("/usr/bin/bwrap"),
+    );
+    let unpack_tool = crate::unpack_tool(&bwrap);
     let shared = Arc::new(Shared {
         store_dir,
         owner,
-        bwrap: PathBuf::from(
-            opts.get("--bwrap")
-                .map(String::as_str)
-                .unwrap_or("/usr/bin/bwrap"),
-        ),
+        bwrap,
         substituter,
         per_user,
         max_silent,
         timeout,
         source_mirrors,
+        unpack_tool,
         helper,
         store: Mutex::new(()),
         sessions: Mutex::new(BTreeMap::new()),

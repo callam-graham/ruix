@@ -1,6 +1,8 @@
 //! Verified source imports.
 use super::{Error, OriginKind, Result, SeedContent, SeedOrigin, Store, validate_seed_fields};
 use ruix_common::Input;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::{
     io::{self, Read},
     time::Duration,
@@ -99,4 +101,149 @@ fn transient_status(status: reqwest::StatusCode) -> bool {
     status.is_server_error()
         || status == reqwest::StatusCode::REQUEST_TIMEOUT
         || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+}
+
+/// Make a fetched source tree read-only with epoch times, without the
+/// reference scan build outputs get (a source tree may mention store
+/// paths), and sync it.
+fn normalize_tree(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.is_dir() {
+        for entry in std::fs::read_dir(path)? {
+            normalize_tree(&entry?.path())?;
+        }
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o555))?;
+    } else if meta.is_file() {
+        let exec = meta.permissions().mode() & 0o111 != 0;
+        std::fs::set_permissions(
+            path,
+            std::fs::Permissions::from_mode(if exec { 0o555 } else { 0o444 }),
+        )?;
+        std::fs::File::open(path)?.sync_all()?;
+    }
+    super::build::set_epoch_mtime(path)?;
+    Ok(())
+}
+
+impl Store {
+    /// Fetch the Git source `name` (a tree seed): the commit's tree, as
+    /// `git archive` exports it, must have the pinned `ruix-tree-v1`
+    /// content hash. Uses the host's `git`.
+    pub fn fetch_git_source(
+        &mut self,
+        name: &str,
+        sha256: &str,
+        git: &ruix_common::GitSource,
+        bwrap: &Path,
+    ) -> Result<String> {
+        self.writable()?;
+        validate_seed_fields(sha256, name)?;
+        let seed = Input::SeedTree {
+            sha256: sha256.into(),
+            name: name.into(),
+        };
+        let logical = seed.seed_path()?;
+        if self.verify_seed(&seed).is_ok() {
+            return Ok(logical);
+        }
+        let temp = tempfile::Builder::new()
+            .prefix("git-")
+            .tempdir_in(self.root.join("staging"))?;
+        let repo = temp.path().join("repo");
+        let run = |args: &[&std::ffi::OsStr]| -> Result<Vec<u8>> {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+                .env("HOME", temp.path())
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .stdin(std::process::Stdio::null())
+                .output()
+                .map_err(|e| Error::Source(format!("run git: {e}")))?;
+            if !out.status.success() {
+                return Err(Error::SourceTransient(format!(
+                    "git {}: {}",
+                    args.first()
+                        .map(|a| a.to_string_lossy())
+                        .unwrap_or_default(),
+                    String::from_utf8_lossy(&out.stderr).trim()
+                )));
+            }
+            Ok(out.stdout)
+        };
+        run(&[
+            "init".as_ref(),
+            "-q".as_ref(),
+            "--bare".as_ref(),
+            repo.as_os_str(),
+        ])?;
+        run(&[
+            "-C".as_ref(),
+            repo.as_os_str(),
+            "fetch".as_ref(),
+            "-q".as_ref(),
+            "--depth".as_ref(),
+            "1".as_ref(),
+            git.url.as_ref(),
+            git.commit.as_ref(),
+        ])?;
+        let tar = run(&[
+            "-C".as_ref(),
+            repo.as_os_str(),
+            "archive".as_ref(),
+            "--format=tar".as_ref(),
+            git.commit.as_ref(),
+        ])?;
+        let archive = temp.path().join("tree.tar");
+        std::fs::write(&archive, tar)?;
+        let tree = temp.path().join("tree");
+        match &self.settings.unpack_tool {
+            Some(tool) => ruix_builder::run_tool_sandboxed(
+                bwrap,
+                tool,
+                &[
+                    "unpack-source".into(),
+                    "/archive".into(),
+                    "/out/tree".into(),
+                    "tar".into(),
+                ],
+                &[(archive.clone(), "/archive".into())],
+                (temp.path(), "/out"),
+            )
+            .map_err(|e| Error::Source(format!("unpack the Git tree: {e}")))?,
+            None => ruix_source::unpack_archive(&archive, &tree, ruix_source::ArchiveFormat::Tar)
+                .map_err(|e| Error::Source(format!("unpack the Git tree: {e}")))?,
+        }
+        normalize_tree(&tree)?;
+        let actual = super::build::content_hash(&tree)?;
+        if actual != sha256 {
+            return Err(Error::HashMismatch {
+                expected: sha256.into(),
+                actual,
+            });
+        }
+        let target = self.backing_path(&logical)?;
+        if std::fs::symlink_metadata(&target).is_err() {
+            std::fs::set_permissions(&tree, std::fs::Permissions::from_mode(0o755))?;
+            std::fs::rename(&tree, &target)?;
+            std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o555))?;
+            super::build::set_epoch_mtime(&target)?;
+            std::fs::File::open(self.root.join("store"))?.sync_all()?;
+        }
+        let origin = SeedOrigin {
+            kind: OriginKind::Fetched,
+            location: format!("git+{}#{}", git.url, git.commit),
+            content: SeedContent::Source,
+        };
+        let tx = self.db.transaction()?;
+        tx.execute(
+            "INSERT OR IGNORE INTO seeds(path,sha256,name) VALUES (?1,?2,?3)",
+            rusqlite::params![logical, sha256, name],
+        )?;
+        super::inventory::record_seed_origin(&tx, &logical, &origin)?;
+        tx.commit()?;
+        Ok(logical)
+    }
 }

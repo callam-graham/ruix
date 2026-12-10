@@ -526,6 +526,37 @@ fn add_source(ctx: &mut Context, v: &Value) -> Result<()> {
             sha256: hash.into(),
             urls,
             content: string(&x[4])?.into(),
+            git: None,
+        },
+        "source",
+    )
+}
+/// Record a `git-source` declaration: `(git-source name tree-hash url
+/// commit)`, a tree seed fetched from a Git commit, whose hash is the
+/// `ruix-tree-v1` content hash of the commit's tree.
+fn add_git_source(ctx: &mut Context, v: &Value) -> Result<()> {
+    let x = record(v, "git-source", 5)?;
+    let name = string(&x[1])?;
+    add_origin(
+        &mut ctx.origins,
+        &Value::List(vec![
+            Value::String("origin-tree".into()),
+            x[1].clone(),
+            x[2].clone(),
+        ]),
+        "origin-tree",
+    )?;
+    insert(
+        &mut ctx.sources,
+        name,
+        ruix_common::SourceSpec {
+            sha256: string(&x[2])?.into(),
+            urls: vec![],
+            content: "source".into(),
+            git: Some(ruix_common::GitSource {
+                url: string(&x[3])?.into(),
+                commit: string(&x[4])?.into(),
+            }),
         },
         "source",
     )
@@ -538,6 +569,7 @@ fn collect<'a>(ctx: &mut Context<'a>, declarations: &'a [Value]) -> Result<Vec<(
         match kind {
             "origin" | "origin-tree" => add_origin(&mut ctx.origins, v, kind)?,
             "source" => add_source(ctx, v)?,
+            "git-source" => add_git_source(ctx, v)?,
             "package" => {
                 let x = record(v, kind, 4)?;
                 insert(
@@ -675,6 +707,7 @@ fn evaluate_system_inner(
         match tag(p)? {
             kind @ ("origin" | "origin-tree") => add_origin(&mut ctx.origins, p, kind)?,
             "source" => add_source(&mut ctx, p)?,
+            "git-source" => add_git_source(&mut ctx, p)?,
             "package" => {
                 let fields = record(p, "package", 4)?;
                 insert(
@@ -1602,6 +1635,27 @@ mod phase_tests {
             let bad = bad.replace("{h}", &"a".repeat(64));
             assert!(evaluate(&bad).is_err(), "accepted {bad}");
         }
+    }
+
+    #[test]
+    fn git_sources_are_tree_seeds_with_an_https_url_and_a_commit() {
+        let h = "a".repeat(64);
+        let c = "b".repeat(40);
+        let module = |url: &str| {
+            format!(
+                r#"(module (declarations (git-source "src" "{h}" "{url}" "{c}")) (package "p" "x86_64-linux" (phase-derivation "tool" "self" (list (seed-input "tool" "src")) (list (ordinary-output "out")) (list (build-phase "x" (list "x") (list) (list "tool") (list "out"))))) (root "p" "out"))"#
+            )
+        };
+        let plan = evaluate(&module("https://example.org/r.git")).unwrap();
+        let source = &plan.sources["src"];
+        assert_eq!(source.git.as_ref().unwrap().commit, c);
+        assert!(source.urls.is_empty());
+        assert!(matches!(
+            plan.derivations[0].inputs["tool"],
+            ruix_common::Input::SeedTree { .. }
+        ));
+        assert!(evaluate(&module("file:///etc")).is_err());
+        assert!(evaluate(&module("http://example.org/r.git")).is_err());
     }
 
     #[test]

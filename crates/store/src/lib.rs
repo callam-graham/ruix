@@ -317,13 +317,9 @@ impl Store {
         Ok(logical)
     }
     pub fn verify_seed(&self, seed: &Input) -> Result<PathBuf> {
-        let (expected, name) = match seed {
-            Input::Seed { sha256, name } => (sha256, name),
-            Input::SeedTree { .. } => {
-                return Err(Error::InvalidSeed(
-                    "tree seed registration is not implemented".into(),
-                ));
-            }
+        let (expected, name, tree) = match seed {
+            Input::Seed { sha256, name } => (sha256, name, false),
+            Input::SeedTree { sha256, name } => (sha256, name, true),
             _ => return Err(Error::InvalidSeed("expected seed reference".into())),
         };
         let logical = seed.seed_path()?;
@@ -342,7 +338,16 @@ impl Store {
                 "registered seed is writable: {logical}"
             )));
         }
-        let actual = hash_file(&path)?;
+        let actual = if tree {
+            if !fs::symlink_metadata(&path)?.is_dir() {
+                return Err(Error::InvalidSeed(format!(
+                    "tree seed is not a directory: {logical}"
+                )));
+            }
+            build::content_hash(&path)?
+        } else {
+            hash_file(&path)?
+        };
         if &actual != expected {
             return Err(Error::HashMismatch {
                 expected: expected.clone(),

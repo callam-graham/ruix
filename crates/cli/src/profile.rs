@@ -459,6 +459,10 @@ impl Backend {
                 substituter,
                 ..
             } => {
+                store.set_build_settings(ruix_store::BuildSettings {
+                    unpack_tool: crate::unpack_tool(bwrap),
+                    ..Default::default()
+                });
                 let report = store
                     .build_with(plan, bwrap, substituter.as_ref())
                     .map_err(|e| e.to_string())?;

@@ -1034,7 +1034,9 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                     .unwrap_or("/usr/bin/bwrap"),
             );
             let substituter = substituter(&opts, &flags)?;
-            store.set_build_settings(build_settings(&opts, &flags)?);
+            let mut settings = build_settings(&opts, &flags)?;
+            settings.unpack_tool = unpack_tool(bwrap);
+            store.set_build_settings(settings);
             let result = store
                 .build_with(&plan, bwrap, substituter.as_ref())
                 .map_err(|e| format!("build: {e}"))?;
@@ -1099,6 +1101,34 @@ pub(crate) fn create_generation(
     }
     .map_err(|e| format!("create generation: {e}"))?;
     Ok((generation.id, generation.path))
+}
+
+/// This `ruix` executable, to unpack archives inside the build sandbox,
+/// if Bubblewrap at `bwrap` can make one here; else `None` (archives are
+/// unpacked in this process), with a warning.
+pub(crate) fn unpack_tool(bwrap: &Path) -> Option<PathBuf> {
+    let usable = std::process::Command::new(bwrap)
+        .args([
+            "--unshare-user",
+            "--unshare-net",
+            "--ro-bind",
+            "/",
+            "/",
+            "true",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !usable {
+        eprintln!(
+            "ruix: warning: Bubblewrap at {} cannot make a sandbox here; archives are unpacked in this process",
+            bwrap.display()
+        );
+        return None;
+    }
+    std::env::current_exe().ok()
 }
 
 /// Print a verification report; fail if anything is still corrupt.
@@ -1210,6 +1240,7 @@ pub(crate) fn build_settings(
         keep_failed: flags.contains("--keep-failed"),
         keep_going: flags.contains("--keep-going"),
         source_mirrors,
+        unpack_tool: None,
     })
 }
 

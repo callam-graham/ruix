@@ -35,6 +35,8 @@ for prefix in 0 1 2 3 4 5 6 7 8 9 a b c d e f; do
   mkdir -p "$work/up"
   : > "$work/new"
   while read -r sha base; do
+    # Tree seeds (Git sources) are directories; they are not mirrored yet.
+    [[ -f $store/store/$base ]] || continue
     if ! grep -qx "$sha" "$work/existing"; then
       # The asset is named by its hash alone; a hard link gives that name.
       ln -f "$store/store/$base" "$work/up/$sha" 2>/dev/null || cp "$store/store/$base" "$work/up/$sha"

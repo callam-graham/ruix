@@ -29,6 +29,10 @@ pub struct BuildSettings {
     /// `https://github.com/o/r/releases/download/sources-{prefix}/{sha256}`.
     /// The bytes must still match the pinned hash.
     pub source_mirrors: Vec<String>,
+    /// The `ruix` executable to unpack archives with, inside the build
+    /// sandbox (`ruix unpack-source`). Without it, archives are unpacked
+    /// in this process.
+    pub unpack_tool: Option<PathBuf>,
 }
 
 /// A mirror template filled in for `sha256`.
@@ -287,7 +291,7 @@ impl Store {
             }
             for d in &plan.derivations {
                 if needed.contains(&d.id()?) {
-                    self.prepare_seeds(d, plan)?;
+                    self.prepare_seeds(d, plan, bwrap)?;
                 }
             }
         }
@@ -313,7 +317,16 @@ impl Store {
     }
     /// Fetch the declared sources `d` uses that the store lacks, then
     /// verify all of its seeds.
-    fn prepare_seeds(&mut self, d: &Derivation, plan: &BuildPlan) -> Result<()> {
+    fn prepare_seeds(&mut self, d: &Derivation, plan: &BuildPlan, bwrap: &Path) -> Result<()> {
+        for input in d.inputs.values() {
+            if let Input::SeedTree { sha256, name } = input
+                && let Some(source) = plan.sources.get(name)
+                && source.sha256 == *sha256
+                && let Some(git) = &source.git
+            {
+                self.fetch_git_source(name, sha256, git, bwrap)?;
+            }
+        }
         for input in d.inputs.values() {
             if let Input::Seed { sha256, name } = input
                 && let Some(source) = plan.sources.get(name)
@@ -469,7 +482,7 @@ impl Store {
             return Err(Error::Build(format!("incomplete registration for {id}")));
         }
         if substituter.is_some() {
-            self.prepare_seeds(d, plan)?;
+            self.prepare_seeds(d, plan, bwrap)?;
         }
         let result = self.build_new(id, d, all, report, bwrap);
         if let Err(e) = &result
@@ -509,11 +522,7 @@ impl Store {
         for (label, input) in &d.inputs {
             let (logical, host) = match input {
                 Input::Seed { .. } => (input.seed_path()?, self.verify_seed(input)?),
-                Input::SeedTree { .. } => {
-                    return Err(Error::Build(
-                        "seed tree execution is not implemented".into(),
-                    ));
-                }
+                Input::SeedTree { .. } => (input.seed_path()?, self.verify_seed(input)?),
                 Input::Derivation { id, output } => {
                     let meta = self.output_metadata(id, output)?.ok_or_else(|| {
                         Error::Build(format!("missing built input {id}/{output}"))
@@ -537,7 +546,7 @@ impl Store {
             labels.insert(label.clone(), logical);
         }
         if d.is_builtin() {
-            run_builtin(d, &mounts, &labels, &scratch)
+            run_builtin(d, &mounts, &labels, &scratch, bwrap, &self.settings)
                 .map_err(|e| Error::Build(format!("{} ({id}): {e}", d.name)))?;
             if d.builder.path == "graft" {
                 // Recorded for `ruix system describe`.
@@ -1092,6 +1101,8 @@ fn run_builtin(
     mounts: &BTreeMap<String, PathBuf>,
     labels: &BTreeMap<String, String>,
     scratch: &Path,
+    bwrap: &Path,
+    settings: &BuildSettings,
 ) -> Result<()> {
     match d.builder.path.as_str() {
         "unpack" => {
@@ -1108,9 +1119,26 @@ fn run_builtin(
                 .get(logical)
                 .ok_or_else(|| Error::Build("unpack: source is not mounted".into()))?;
             let output = d.output_path("out")?;
-            let destination = scratch.join(output.trim_start_matches("/ruix/store/"));
-            ruix_source::unpack_archive(archive, &destination, format)
-                .map_err(|e| Error::Build(format!("unpack: {e}")))
+            let base = output.trim_start_matches("/ruix/store/");
+            match &settings.unpack_tool {
+                // In the sandbox: the archive parsers see only the archive
+                // and the output directory, and no network.
+                Some(tool) => ruix_builder::run_tool_sandboxed(
+                    bwrap,
+                    tool,
+                    &[
+                        "unpack-source".into(),
+                        "/archive".into(),
+                        format!("/out/{base}").into(),
+                        d.args[0].clone().into(),
+                    ],
+                    &[(archive.clone(), "/archive".into())],
+                    (scratch, "/out"),
+                )
+                .map_err(|e| Error::Build(format!("unpack: {e}"))),
+                None => ruix_source::unpack_archive(archive, &scratch.join(base), format)
+                    .map_err(|e| Error::Build(format!("unpack: {e}"))),
+            }
         }
         "graft" => {
             let path_of = |label: &str| -> Result<(&String, &PathBuf)> {

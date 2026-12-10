@@ -33,6 +33,18 @@ pub struct SourceSpec {
     pub urls: Vec<String>,
     /// `source` for upstream source archives, `binary` for prebuilt bytes.
     pub content: String,
+    /// A Git commit instead of URLs (Phase 14): the seed is a tree seed
+    /// whose `sha256` is the `ruix-tree-v1` content hash of the commit's
+    /// tree, as `git archive` exports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git: Option<GitSource>,
+}
+/// A Git repository and a full commit ID.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GitSource {
+    pub url: String,
+    pub commit: String,
 }
 /// The reserved builder input naming orchestrator built-ins (IR v5).
 pub const BUILTIN_BUILDER: &str = "builtin";
@@ -1089,22 +1101,43 @@ impl BuildPlan {
         if self.ir_version < 5 && !self.sources.is_empty() {
             return Err(Error("seed sources require IR version 5".into()));
         }
-        let seeds: BTreeMap<&str, &str> = self
+        let seeds: BTreeMap<&str, (&str, bool)> = self
             .derivations
             .iter()
             .flat_map(|d| d.inputs.values())
             .filter_map(|input| match input {
-                Input::Seed { sha256, name } | Input::SeedTree { sha256, name } => {
-                    Some((name.as_str(), sha256.as_str()))
-                }
+                Input::Seed { sha256, name } => Some((name.as_str(), (sha256.as_str(), false))),
+                Input::SeedTree { sha256, name } => Some((name.as_str(), (sha256.as_str(), true))),
                 Input::Derivation { .. } => None,
             })
             .collect();
         for (seed, source) in &self.sources {
-            if seeds.get(seed.as_str()) != Some(&source.sha256.as_str()) {
+            let Some((sha256, tree)) = seeds.get(seed.as_str()) else {
                 return Err(Error(format!(
                     "source {seed} does not match a seed input of the plan"
                 )));
+            };
+            if *sha256 != source.sha256 || *tree != source.git.is_some() {
+                return Err(Error(format!(
+                    "source {seed} does not match a seed input of the plan"
+                )));
+            }
+            if let Some(git) = &source.git {
+                if !source.urls.is_empty()
+                    || source.content != "source"
+                    || !git.url.starts_with("https://")
+                    || git.url.bytes().any(|b| b.is_ascii_control() || b == b' ')
+                    || !(git.commit.len() == 40 || git.commit.len() == 64)
+                    || !git
+                        .commit
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                {
+                    return Err(Error(format!(
+                        "source {seed}: a Git source needs an https URL, a full commit ID, no URLs and content source"
+                    )));
+                }
+                continue;
             }
             if source.urls.is_empty()
                 || source.urls.iter().any(|u| {

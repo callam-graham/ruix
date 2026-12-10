@@ -145,6 +145,12 @@
   (list "source" (string-field "source name" name) (string-field "source sha256" hash)
         (if (string? urls) (list urls) (list-field "source urls" urls))
         (string-field "source content" content)))
+;; A tree seed from a Git commit (Phase 14): `hash` is the ruix-tree-v1
+;; content hash of the commit's tree, as `git archive` exports it. Use the
+;; name as a seed input; the tree is a directory.
+(define (git-source name hash url commit)
+  (list "git-source" (string-field "source name" name) (string-field "tree sha256" hash)
+        (string-field "git URL" url) (string-field "git commit" commit)))
 ;; Unpack an archive inside the trusted orchestrator (no unpacker seed).
 (define (builtin-derivation builtin args inputs outputs)
   (list "builtin-derivation" (string-field "builtin" builtin) (list-field "arguments" args)

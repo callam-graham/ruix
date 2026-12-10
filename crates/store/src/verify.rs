@@ -80,7 +80,12 @@ impl Store {
         for (path, sha256) in seeds {
             report.checked += 1;
             let backing = self.backing_path(&path)?;
-            let problem = match hash_file(&backing) {
+            let hashed = if backing.is_dir() {
+                content_hash(&backing)
+            } else {
+                hash_file(&backing)
+            };
+            let problem = match hashed {
                 Ok(actual) if actual == sha256 => None,
                 Ok(actual) => Some(format!("sha256 {actual}, expected {sha256}")),
                 Err(e) => Some(e.to_string()),

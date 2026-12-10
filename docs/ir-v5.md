@@ -38,6 +38,24 @@ either.
 - `ruix build` fetches each missing seed itself (verifying the SHA-256 before
   registering anything) and records a `fetched` origin with the URL that
   served it. Build sandboxes never get network access for this.
+- When every URL fails, **source mirrors** are tried (Phase 14): URL
+  templates with `{sha256}` and `{prefix}` (its first hex digit), from
+  `ruix build --source-mirrors` or `source-mirror` lines in a substitutes
+  file. `chain.yml` mirrors every file seed to the releases
+  `sources-<prefix>` (asset `<sha256>`). The bytes must still match.
+- **Git sources** (Phase 14, an optional field, so other plans are
+  unchanged): `"git": {"url": "https://…", "commit": "<full ID>"}` with
+  no `urls` and `content` `source`. The seed must be a `SeedTree` input;
+  its SHA-256 is the `ruix-tree-v1` content hash of the commit's tree as
+  `git archive` exports it (read-only, no `.git`). The orchestrator
+  fetches it with the host's `git` and unpacks the archive in the build
+  sandbox. Recipes declare it with
+  `(git-source name tree-sha256 url commit)` and use it as a seed input,
+  a directory.
+- Archives are unpacked by `ruix unpack-source` inside a Bubblewrap
+  sandbox (no network; only the archive, the output directory and the
+  `ruix` executable's own files), when Bubblewrap works on the host;
+  otherwise in-process, with a warning.
 
 ### Orchestrator built-ins
 

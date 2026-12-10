@@ -329,6 +329,7 @@ fn the_daemon_kills_a_silent_build_at_the_clients_limit() {
                 sha256,
                 urls: vec![url],
                 content: "binary".into(),
+                git: None,
             },
         )]
         .into(),

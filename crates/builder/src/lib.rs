@@ -935,3 +935,93 @@ fn run_phases(
 
 #[cfg(test)]
 mod tests;
+
+/// Directories searched for a host executable's shared libraries, after
+/// its own search paths.
+const HOST_LIBRARY_DIRS: &[&str] = &[
+    "/lib/x86_64-linux-gnu",
+    "/usr/lib/x86_64-linux-gnu",
+    "/lib64",
+    "/usr/lib64",
+    "/lib",
+    "/usr/lib",
+];
+
+/// The host files `exe` needs to run: itself, its ELF interpreter and the
+/// shared libraries it loads, transitively. A static executable needs only
+/// itself.
+pub fn host_runtime_closure(exe: &Path) -> Result<Vec<PathBuf>, Error> {
+    let mut files = vec![std::fs::canonicalize(exe)?];
+    let mut seen = BTreeSet::new();
+    let mut pending = vec![files[0].clone()];
+    while let Some(file) = pending.pop() {
+        let Some(req) = elf_requirements(&file)? else {
+            continue;
+        };
+        if let Some(interp) = req.interpreter {
+            let path = PathBuf::from(&interp);
+            if seen.insert(path.clone()) {
+                files.push(path);
+            }
+        }
+        for lib in req.needed {
+            let found = req
+                .search_paths
+                .iter()
+                .map(String::as_str)
+                .chain(HOST_LIBRARY_DIRS.iter().copied())
+                .map(|dir| Path::new(dir).join(&lib))
+                .find(|p| p.is_file())
+                .ok_or_else(|| {
+                    Error::Invalid(format!("{}: library {lib} not found", file.display()))
+                })?;
+            if seen.insert(found.clone()) {
+                files.push(found.clone());
+                pending.push(std::fs::canonicalize(&found)?);
+            }
+        }
+    }
+    Ok(files)
+}
+
+/// Run the host executable `exe` (with `args`) in a sandbox with no
+/// network and nothing of the host but `exe`'s runtime closure, the
+/// read-only `inputs` and the writable `output` (host path, path inside).
+/// Used for work the orchestrator would otherwise do itself on untrusted
+/// bytes, such as unpacking archives.
+pub fn run_tool_sandboxed(
+    bwrap: &Path,
+    exe: &Path,
+    args: &[std::ffi::OsString],
+    inputs: &[(PathBuf, String)],
+    output: (&Path, &str),
+) -> Result<(), Error> {
+    if !bwrap.is_absolute() {
+        return Err(Error::Invalid("bubblewrap path must be absolute".into()));
+    }
+    let closure = host_runtime_closure(exe)?;
+    let mut cmd = sandbox_command(bwrap);
+    cmd.arg("--unshare-net");
+    for file in &closure {
+        cmd.arg("--ro-bind").arg(file).arg(file);
+    }
+    // The executable itself under a fixed name.
+    cmd.arg("--ro-bind").arg(&closure[0]).arg("/tool");
+    for (host, inside) in inputs {
+        cmd.arg("--ro-bind").arg(host).arg(inside);
+    }
+    cmd.arg("--bind").arg(output.0).arg(output.1);
+    cmd.args(["--chdir", "/", "--", "/tool"]).args(args);
+    cmd.stdout(Stdio::null()).stderr(Stdio::piped());
+    let out = cmd.output()?;
+    if !out.status.success() {
+        let tail = String::from_utf8_lossy(&out.stderr);
+        return Err(Error::Invalid(format!(
+            "sandboxed {} failed ({}): {}",
+            exe.display(),
+            out.status,
+            tail.trim()
+        )));
+    }
+    Ok(())
+}
