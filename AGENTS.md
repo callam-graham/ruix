@@ -42,7 +42,11 @@ commits, pull generations under the state directory); `ruix build` reads
 (needs `git` and `ssh-keygen`). This repository is the `ruix` channel
 (introduction in `keys/channel-introduction`): every commit on `main` must
 be SSH-signed by a key in `.ruix-authorizations`; this checkout signs with
-the development host's `ruix-dev-1` key (repository-local Git config), and
+the development host's hybrid post-quantum `ruix-dev-2` key
+(`ssh-mldsa44-ed25519`; repository-local Git config, with `gpg.ssh.program`
+set to `~/.config/ruix/bin/ssh-keygen-pq`, ruix's OpenSSH 10.6 `ssh-keygen`
+run from a copy of its store closure in `~/.local/share/ruix-signing`;
+the classical `ruix-dev-1` signed its last commit at the rotation), and
 GitHub web-interface merges would be refused by `ruix pull`. Phase 10 (user
 profiles, `docs/profiles.md`) passed its gate (2026-12-09,
 `bootstrap/test-user-profiles.sh` and the `profiles.yml` workflow with
