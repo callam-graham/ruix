@@ -57,7 +57,12 @@ jobs:
             done
             n=$(wc -l < "$work/todo")
             if [[ $n -gt 0 ]]; then
-              xargs -r -n 20 gh release upload "$release" --clobber < "$work/todo"
+              # GitHub's API sometimes answers 503; uploads are idempotent.
+              for attempt in 1 2 3 4 5; do
+                xargs -r -n 20 gh release upload "$release" --clobber < "$work/todo" && break
+                [[ $attempt -lt 5 ]] || exit 1
+                sleep $((attempt * 30))
+              done
             fi
             echo "$release: re-signed $n document(s)"
             total=$((total + n))
