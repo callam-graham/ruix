@@ -47,16 +47,20 @@ builds everything locally. Releases are deduplicated across the
 
 ## The ruix channel
 
-This repository is itself a channel, introduced at commit `1405cca1`
-(2026-12-09) and signed by the development host's key `ruix-dev-1`
-(`.ruix-authorizations`; the introduction is in `keys/channel-introduction`):
+This repository is itself a channel, introduced at commit `a112bb19`
+(2026-12-10) and signed by the development host's hybrid post-quantum key
+`ruix-dev-2` (`ssh-mldsa44-ed25519`; `.ruix-authorizations`; the
+introduction is in `keys/channel-introduction`). It was introduced at
+`1405cca1` (2026-12-09) with the classical key `ruix-dev-1` until the
+Phase 14 rotation: `903e9e9`, the last commit `ruix-dev-1` signed, made
+`ruix-dev-2` the only authorised key.
 
 ```text
 [channel ruix]
 url = https://github.com/callam-graham/ruix.git
 branch = main
-introduction = 1405cca16448db2563da0df3a2c9501a74e067cb
-signer = SHA256:AmcQu4kXNtUtA9+/sVvnCovAgAzorFLAhoXi3kc9IiA
+introduction = a112bb19b3e084e11e4ad364fa509376edcee76d
+signer = SHA256:9fsDN4cKlCs7dboIgHPUzIsfP0jipOmdOlKgYUG/wI4
 ```
 
 So every commit on `main` from then on must be SSH-signed by an

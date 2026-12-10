@@ -1,6 +1,9 @@
 # The ruix channel's introduction (docs/channels.md): the first commit
 # whose history ruix pull trusts, and the fingerprint of the key that
-# signed it (ruix-dev-1, listed in .ruix-authorizations). Shell syntax, so
+# signed it (ruix-dev-2, hybrid post-quantum ssh-mldsa44-ed25519, listed
+# in .ruix-authorizations). Because this key is post-quantum, ruix pull
+# accepts only post-quantum signatures after it. Moved on 2026-12-10 from
+# 1405cca1 (signed by the classical ruix-dev-1). Shell syntax, so
 # bootstrap/test-channel.sh can source it.
-introduction=1405cca16448db2563da0df3a2c9501a74e067cb
-signer=SHA256:AmcQu4kXNtUtA9+/sVvnCovAgAzorFLAhoXi3kc9IiA
+introduction=a112bb19b3e084e11e4ad364fa509376edcee76d
+signer=SHA256:9fsDN4cKlCs7dboIgHPUzIsfP0jipOmdOlKgYUG/wI4
