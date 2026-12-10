@@ -7,7 +7,9 @@
 #
 # Environment: RUIX (ruix binary, default target/debug/ruix),
 # RUIX_CHANNEL_URL (default the GitHub repository), RUIX_CHANNEL_COMMIT
-# (default the branch head). Needs git, ssh-keygen and network access.
+# (default the branch head), RUIX_SSH_KEYGEN_PQ (an OpenSSH 10.6 ssh-keygen,
+# optional: also refuse an unauthorised hybrid key). Needs git, ssh-keygen
+# and network access.
 set -eu
 ruix=$(realpath "${RUIX:-target/debug/ruix}")
 url=${RUIX_CHANNEL_URL:-https://github.com/callam-graham/ruix.git}
@@ -55,11 +57,23 @@ refused() {
     echo "refused ($2): $(echo "$out" | tail -n1)"
 }
 refused "is not signed" unsigned
+# The channel is introduced by a post-quantum key: a classical signature
+# is refused whoever made it.
 ssh-keygen -q -t ed25519 -N "" -C intruder -f "$work/intruder"
 git -C "$work/fork" -c user.name=fork -c user.email=fork@example.invalid \
     -c gpg.format=ssh -c user.signingkey="$work/intruder" \
-    commit --quiet --amend --allow-empty -S -m unauthorised
-refused "not authorised by its parent" unauthorised
+    commit --quiet --amend --allow-empty -S -m classical
+refused "classical signature" classical
+# A hybrid key the channel does not authorise (needs OpenSSH 10.6's
+# ssh-keygen: RUIX_SSH_KEYGEN_PQ).
+if [ -n "${RUIX_SSH_KEYGEN_PQ:-}" ]; then
+    (cd "$work" && "$RUIX_SSH_KEYGEN_PQ" -q -t mldsa44-ed25519 -N "" -C intruder -f "$work/intruder-pq")
+    git -C "$work/fork" -c user.name=fork -c user.email=fork@example.invalid \
+        -c gpg.format=ssh -c gpg.ssh.program="$RUIX_SSH_KEYGEN_PQ" \
+        -c user.signingkey="$work/intruder-pq" \
+        commit --quiet --amend --allow-empty -S -m unauthorised
+    refused "not authorised by its parent" unauthorised
+fi
 [ "$(commit_of)" = "$commit" ] || { echo "a refused pull changed the generation" >&2; exit 1; }
 
 echo "channel ruix $commit"
