@@ -232,6 +232,8 @@ struct Shared {
     per_user: PathBuf,
     max_silent: Option<Duration>,
     timeout: Option<Duration>,
+    /// From the daemon's substitutes file; clients cannot add mirrors.
+    source_mirrors: Vec<String>,
     /// The root helper, when the daemon dropped root.
     helper: Option<Mutex<UnixStream>>,
     /// Held while the store is open: one store operation at a time.
@@ -365,6 +367,7 @@ fn handle(
                         .get("keep_going")
                         .and_then(|v| v.as_bool())
                         .unwrap_or(false),
+                    source_mirrors: shared.source_mirrors.clone(),
                 });
                 let report = store
                     .build_with(&plan, &shared.bwrap, shared.substituter.as_ref())
@@ -755,6 +758,10 @@ pub fn daemon(rest: &[String]) -> Result<(), String> {
             .exists()
             .then(|| "/etc/ruix/substitutes".into())
     });
+    let source_mirrors = match &substitutes {
+        Some(file) => crate::channels::read_source_mirrors(Path::new(file))?,
+        None => Vec::new(),
+    };
     let substituter = match substitutes {
         Some(file) => {
             let (urls, keys) = crate::channels::read_substitutes(Path::new(&file))?;
@@ -786,6 +793,7 @@ pub fn daemon(rest: &[String]) -> Result<(), String> {
         per_user,
         max_silent,
         timeout,
+        source_mirrors,
         helper,
         store: Mutex::new(()),
         sessions: Mutex::new(BTreeMap::new()),

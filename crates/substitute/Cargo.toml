@@ -9,6 +9,7 @@ sha2 = "0.10"
 thiserror = "2"
 zstd = { version = "0.13", features = ["zstdmt"] }
 ed25519-dalek = "3"
+ruix-crypto = { path = "../crypto" }
 base64 = "0.22"
 
 [dev-dependencies]

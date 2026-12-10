@@ -1,0 +1,74 @@
+# One-off migration (Phase 14, 2026-12): re-sign every published
+# substitute info document, signed by the classical Ed25519 key
+# ruix-github-1 (keys/substitutes-ed25519-legacy.pub), with the hybrid
+# post-quantum key in the RUIX_SUBSTITUTE_KEY secret. Each document's
+# legacy signature must verify before it is replaced; the parts (the
+# content-addressed archives) do not change. Safe to run again: documents
+# already re-signed fail the legacy check and are left alone.
+name: resign-substitutes
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: chain
+  cancel-in-progress: false
+
+jobs:
+  resign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build -q --release -p ruix-cli
+      - name: Re-sign
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUIX_SUBSTITUTE_KEY: ${{ secrets.RUIX_SUBSTITUTE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          work=$(mktemp -d)
+          printf '%s\n' "$RUIX_SUBSTITUTE_KEY" > "$work/key"
+          ruix=$PWD/target/release/ruix
+          gh release list --limit 1000 --json tagName --jq '.[].tagName' \
+            | grep '^substitutes-' > "$work/releases"
+          total=0
+          while read -r release; do
+            dir="$work/$release"
+            mkdir -p "$dir"
+            gh release download "$release" -p '*.info' -D "$dir"
+            : > "$work/todo"
+            for f in "$dir"/*.info; do
+              [[ -e $f ]] || continue
+              # Already hybrid-signed documents verify with the new key; skip them.
+              if "$ruix" substitute-key resign --legacy-key keys/substitutes-ed25519-legacy.pub \
+                   --secret-key "$work/key" "$f" 2>/dev/null; then
+                echo "$f" >> "$work/todo"
+              fi
+            done
+            n=$(wc -l < "$work/todo")
+            if [[ $n -gt 0 ]]; then
+              xargs -r -n 20 gh release upload "$release" --clobber < "$work/todo"
+            fi
+            echo "$release: re-signed $n document(s)"
+            total=$((total + n))
+          done < "$work/releases"
+          echo "re-signed $total document(s)"
+      - name: Check every document verifies with the new key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          urls=$(gh release list --limit 1000 --json tagName --jq '.[].tagName' \
+            | grep '^substitutes-' \
+            | sed "s|^|https://github.com/${GITHUB_REPOSITORY}/releases/download/|" | tr '\n' ' ')
+          # The R2.12 chain from substitutes alone, verified by the new key.
+          sudo apt-get install -y -q bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          ./target/release/ruix build scheme/chains/r2-system.scm --store "$RUNNER_TEMP/store" \
+            --substitute-urls "$urls" --trusted-keys keys/substitutes.pub | tail -n 3

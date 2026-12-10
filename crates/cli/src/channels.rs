@@ -406,6 +406,19 @@ pub fn resolve_channel_args(args: Vec<String>) -> Result<Vec<String>, String> {
 /// url = https://github.com/callam-graham/ruix/releases/download/substitutes-r2
 /// trusted-key = ruix-github-1:<base64>
 /// ```
+/// The `source-mirror` templates of a substitutes file (see
+/// `ruix_store::BuildSettings::source_mirrors`).
+pub fn read_source_mirrors(path: &Path) -> Result<Vec<String>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let sections = config::parse_sections(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(sections
+        .iter()
+        .flat_map(|s| s.entries.iter())
+        .filter(|(k, _)| k == "source-mirror")
+        .map(|(_, v)| v.clone())
+        .collect())
+}
+
 pub fn read_substitutes(path: &Path) -> Result<(Vec<String>, String), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let sections = config::parse_sections(&text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -426,6 +439,7 @@ pub fn read_substitutes(path: &Path) -> Result<(Vec<String>, String), String> {
                     keys.push_str(value);
                     keys.push('\n');
                 }
+                "source-mirror" => {}
                 other => return Err(format!("{}: unknown key {other}", path.display())),
             }
         }

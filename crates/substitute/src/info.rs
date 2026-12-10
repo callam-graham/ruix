@@ -117,9 +117,25 @@ impl Info {
 
     /// Add a signature by `key`.
     pub fn sign(&mut self, key: &SecretKey) -> Result<()> {
-        let sig = key.sign(self.message()?.as_bytes());
+        let sig = key.sign(self.message()?.as_bytes())?;
         self.signatures.push(sig);
         Ok(())
+    }
+
+    /// Re-sign a document signed by the classical `legacy_key`
+    /// (`<name>:<base64>`, before 2026-12) with `key`: the legacy
+    /// signature must verify, and is replaced.
+    pub fn resign(&mut self, legacy_key: &str, key: &SecretKey) -> Result<()> {
+        let message = self.message()?;
+        let mut valid = false;
+        for s in &self.signatures {
+            valid |= keys::migrate_legacy(message.as_bytes(), s, legacy_key)?;
+        }
+        if !valid {
+            return Err(Error::Untrusted);
+        }
+        self.signatures.clear();
+        self.sign(key)
     }
 
     /// Succeeds if a trusted key signed this document.

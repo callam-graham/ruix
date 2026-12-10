@@ -17,7 +17,7 @@ mod inventory;
 mod source;
 mod substitute;
 mod transfer;
-pub use build::{BuildReport, BuildSettings, OutputMetadata};
+pub use build::{BuildReport, BuildSettings, OutputMetadata, mirror_url};
 pub use gc::{GcOptions, GcRoot};
 pub use inventory::{
     OriginKind, Provenance, SeedContent, SeedOrigin, SeedRecord, classify_origin,

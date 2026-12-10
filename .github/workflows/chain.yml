@@ -21,6 +21,7 @@ on:
       - "crates/store/**"
       - "bootstrap/test-source-chain.sh"
       - "bootstrap/publish-substitutes.sh"
+      - "bootstrap/publish-sources.sh"
       - ".github/workflows/chain.yml"
 
 permissions:
@@ -100,6 +101,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RUIX_SUBSTITUTE_KEY: ${{ secrets.RUIX_SUBSTITUTE_KEY }}
         run: bootstrap/publish-substitutes.sh "$STAGE" "$WORK/roots.txt" "$WORK/store"
+      - &mirror
+        name: Mirror sources
+        if: ${{ success() && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bootstrap/publish-sources.sh "$WORK/store"
       - &save
         name: Pack the store
         if: ${{ !cancelled() }}
@@ -144,6 +152,7 @@ jobs:
           "$RUIX" build scheme/chains/r3.scm --store "$WORK/store" > "$WORK/roots.txt"
           "$RUIX" seeds --json scheme/chains/r3.scm --store "$WORK/store" > "$WORK/seeds-r3.json"
       - *publish
+      - *mirror
       - *save
       - *upload
 
@@ -165,6 +174,7 @@ jobs:
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-llvm.scm --store "$WORK/store" > "$WORK/roots.txt"'
       - *publish
+      - *mirror
       - *save
       - *upload
 
@@ -186,6 +196,7 @@ jobs:
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4.scm --store "$WORK/store" > "$WORK/roots.txt"'
       - *publish
+      - *mirror
       - *save
       - *upload
 
@@ -207,6 +218,7 @@ jobs:
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-run.scm --store "$WORK/store" > "$WORK/roots.txt"'
       - *publish
+      - *mirror
       - *save
       - *upload
 
@@ -228,6 +240,7 @@ jobs:
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-1.91.1.scm --store "$WORK/store" > "$WORK/roots.txt"'
       - *publish
+      - *mirror
       - *save
       - *upload
 
@@ -249,6 +262,7 @@ jobs:
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-1.95.0.scm --store "$WORK/store" > "$WORK/roots.txt"'
       - *publish
+      - *mirror
       - *save
       - *upload
 
@@ -270,6 +284,7 @@ jobs:
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-llvm22.scm --store "$WORK/store" > "$WORK/roots.txt"'
       - *publish
+      - *mirror
       - *save
       - *upload
 
@@ -291,6 +306,7 @@ jobs:
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-1.98.1.scm --store "$WORK/store" > "$WORK/roots.txt"'
       - *publish
+      - *mirror
       - *save
       - *upload
 
@@ -312,6 +328,7 @@ jobs:
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r5.scm --store "$WORK/store" > "$WORK/roots.txt"'
       - *publish
+      - *mirror
       - *save
       - *upload
 
@@ -333,5 +350,6 @@ jobs:
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r6.scm --store "$WORK/store" > "$WORK/roots.txt"'
       - *publish
+      - *mirror
       - *save
       - *upload

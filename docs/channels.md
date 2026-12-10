@@ -108,8 +108,10 @@ This follows Guix's channel authentication (`guix git authenticate`):
   that signed it. It is distributed with the channel's configuration,
   just as Guix distributes `make-channel-introduction`.
 - **`.ruix-authorizations`**, at the top of the repository, lists the keys
-  allowed to sign commits. Each line is an OpenSSH Ed25519 public key:
-  `ssh-ed25519 <base64> [comment]`.
+  allowed to sign commits. Each line is an OpenSSH public key: a hybrid
+  post-quantum key, `ssh-mldsa44-ed25519 <base64> [comment]` (OpenSSH
+  10.6; ML-DSA-44 and Ed25519, both of which must verify), or a classical
+  `ssh-ed25519` key.
 - The introductory commit must be signed by the introduction's key, and
   that key must be listed in the commit's own `.ruix-authorizations`.
 - **Every later commit** must be signed by a key listed in the
@@ -119,7 +121,17 @@ This follows Guix's channel authentication (`guix git authenticate`):
 - Every commit after the introduction must descend from it. A root
   commit or a merge of unrelated history is refused.
 - **Signatures** are Git's SSH signatures (`gpg.format=ssh`, namespace
-  `git`). Only Ed25519 keys are accepted. ruix verifies them itself, over
+  `git`). Only `ssh-mldsa44-ed25519` and `ssh-ed25519` keys are
+  accepted.
+  - A channel whose **introduction is signed by a hybrid key accepts only
+    hybrid signatures** after it, even from classical keys still listed.
+  - Migrating a channel: commit (signed by the current key) an
+    `.ruix-authorizations` that lists only hybrid keys, then move the
+    introduction to a commit signed by a hybrid key. Users who already
+    pulled keep authenticating, as each commit needs only its parents'
+    keys, and new users never depend on a classical signature.
+
+  ruix verifies signatures itself, over
   the commit object without its `gpgsig` header, without calling
   `ssh-keygen` or `gpg`. OpenPGP-signed commits are refused. That includes
   commits made in GitHub's web interface, which GitHub signs with its own

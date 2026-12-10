@@ -323,6 +323,7 @@ fn usage() -> &'static str {
         "                  [--substitute-urls \"<url> ...\" --trusted-keys <file>\n",
         "                   | --substitutes <file> | --no-substitutes]\n",
         "                  [--max-silent-time <seconds>] [--timeout <seconds>] [--keep-failed] [--keep-going]\n",
+        "                  [--source-mirrors \"<template> ...\"]\n",
         "       ruix log <store-path | derivation-id> [--store <directory>]\n",
         "       ruix processes\n",
         "       ruix pull [--channels <file>] [--commit <channel>=<commit>]... [--allow-downgrades]\n",
@@ -346,6 +347,7 @@ fn usage() -> &'static str {
         "       ruix publish <store-path>... --secret-key <file> --to <directory>\n",
         "                  [--part-size <bytes>] [--store <directory>]\n",
         "       ruix substitute-key generate <name> --secret-out <file>\n",
+        "       ruix substitute-key resign --legacy-key <file> --secret-key <file> <info-file>...\n",
         "       ruix eval <module.scm>\n",
         "       ruix check-repo [--scheme <directory>]\n",
         "       ruix check-recipes [--scheme <directory>]\n",
@@ -931,6 +933,37 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             }
             eprintln!("published {} output(s) to {to}", written.len());
         }
+        "substitute-key" if rest.first().is_some_and(|w| w == "resign") => {
+            // Re-sign info documents signed by a classical key with a
+            // post-quantum one, in place.
+            let (pos, opts) = options(&rest[1..], &["--legacy-key", "--secret-key"])?;
+            let (Some(legacy), Some(secret)) = (opts.get("--legacy-key"), opts.get("--secret-key"))
+            else {
+                return Err(usage().into());
+            };
+            let legacy = fs::read_to_string(legacy).map_err(|e| format!("{legacy}: {e}"))?;
+            let legacy = legacy
+                .lines()
+                .find(|l| !l.trim().is_empty() && !l.starts_with('#'))
+                .ok_or("no legacy key")?
+                .to_owned();
+            let key = ruix_substitute::keys::SecretKey::parse(
+                &fs::read_to_string(secret).map_err(|e| format!("{secret}: {e}"))?,
+            )
+            .map_err(|e| format!("{secret}: {e}"))?;
+            for file in &pos {
+                let text = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+                let mut info = ruix_substitute::info::Info::parse(&text)
+                    .map_err(|e| format!("{file}: {e}"))?;
+                info.resign(&legacy, &key)
+                    .map_err(|e| format!("{file}: not validly signed by the legacy key ({e})"))?;
+                let new = info.to_text().map_err(|e| format!("{file}: {e}"))?;
+                let tmp = format!("{file}.resign");
+                fs::write(&tmp, new).map_err(|e| format!("{tmp}: {e}"))?;
+                fs::rename(&tmp, file).map_err(|e| format!("{file}: {e}"))?;
+            }
+            eprintln!("re-signed {} document(s) with {}", pos.len(), key.name);
+        }
         "substitute-key" => {
             let (pos, opts) = options(rest, &["--secret-out"])?;
             let words: Vec<&str> = pos.iter().map(String::as_str).collect();
@@ -981,6 +1014,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                     "--substitutes",
                     "--max-silent-time",
                     "--timeout",
+                    "--source-mirrors",
                 ],
             )?;
             if pos.len() != 1 {
@@ -1082,12 +1116,27 @@ pub(crate) fn build_settings(
             }
         }
     };
+    let mut source_mirrors: Vec<String> = opts
+        .get("--source-mirrors")
+        .map(|m| m.split_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default();
+    let file = match opts.get("--substitutes") {
+        Some(file) => Some(PathBuf::from(file)),
+        None if flags.contains("--no-substitutes") => None,
+        None => channels::config_dir()
+            .map(|d| d.join("substitutes"))
+            .filter(|f| f.exists()),
+    };
+    if let Some(file) = file {
+        source_mirrors.extend(channels::read_source_mirrors(&file)?);
+    }
     Ok(ruix_store::BuildSettings {
         max_silent: seconds("--max-silent-time")?,
         timeout: seconds("--timeout")?,
         cancel: None,
         keep_failed: flags.contains("--keep-failed"),
         keep_going: flags.contains("--keep-going"),
+        source_mirrors,
     })
 }
 

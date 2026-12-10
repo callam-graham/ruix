@@ -23,6 +23,19 @@ pub struct BuildSettings {
     pub keep_failed: bool,
     /// After a failure, keep building what does not depend on it.
     pub keep_going: bool,
+    /// Source mirrors, tried when a source's own URLs fail: URL templates
+    /// with `{sha256}` (the pinned hash) and `{prefix}` (its first hex
+    /// digit), for example
+    /// `https://github.com/o/r/releases/download/sources-{prefix}/{sha256}`.
+    /// The bytes must still match the pinned hash.
+    pub source_mirrors: Vec<String>,
+}
+
+/// A mirror template filled in for `sha256`.
+pub fn mirror_url(template: &str, sha256: &str) -> String {
+    template
+        .replace("{sha256}", sha256)
+        .replace("{prefix}", &sha256[..1.min(sha256.len())])
 }
 
 #[derive(Debug, Clone)]
@@ -357,6 +370,18 @@ impl Store {
             );
             std::thread::sleep(delay);
             pending = retry;
+        }
+        // Upstream is gone or broken: the mirrors hold the same bytes,
+        // named by their hash.
+        for template in &self.settings.source_mirrors.clone() {
+            let url = mirror_url(template, &source.sha256);
+            match self.fetch_source_with(&url, &source.sha256, name, content) {
+                Ok(path) => {
+                    eprintln!("ruix: fetched {name} from the mirror {url} as {path}");
+                    return Ok(());
+                }
+                Err(e) => failures.push(format!("{url}: {e}")),
+            }
         }
         Err(Error::Build(format!(
             "source {name}: no URL yielded the pinned bytes ({})",
