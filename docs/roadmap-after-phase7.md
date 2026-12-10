@@ -233,6 +233,146 @@ area has a status with references on both sides. The ranked shortfalls
 and follow-up proposals are reviewed with the maintainer before any of
 them is scheduled.
 
+Gate passed 2026-12-10. The report is `docs/guix-comparison.md`, pinned
+to Guix master `173a766c`. The maintainer reviewed the ranked shortfalls,
+and the review produced Phases 14–17 below and
+`docs/design-decisions.md`.
+
+## Phases after the Guix comparison (approved 2026-12-10)
+
+Priorities from the review:
+- **Security first.**
+- **An installed ruix system is the primary target**: the shared store run by the daemon. Per-user stores on other distributions keep working, as a secondary mode.
+- **x86_64 only.** ARM may come later, at low priority.
+- **User documentation waits** until the project is more established.
+- **Post-quantum cryptography.** Every asymmetric algorithm ruix uses must be post-quantum. During the transition, use hybrids with a classical algorithm, so security holds if either part holds.
+
+### Phase 14: Store, daemon and trust hardening
+
+**Scope:** Make the shared daemon store safe for several users, and move ruix's signatures to post-quantum algorithms.
+
+**Deliverables:**
+- **Rename.** The PID 1 supervisor `ruix-init` becomes `steelman`. The R5 self-hosted build follows when its pinned ruix commit moves.
+- **An unprivileged daemon, the default.**
+  - `ruix daemon` runs as a `ruix-daemon` account that owns `/ruix/store` (Guix's preferred mode).
+  - Builds run in user namespaces under that account.
+  - Root is needed only to create the account and the per-user profile directories, which happens when accounts are set up.
+  - The daemon is the one writer of the system store; every store change, GC included, goes through it.
+- **GC coordination.**
+  - Each connection protects the paths it is using or has just built (temporary roots), and GC never collects them.
+  - `build` takes the roots to register as part of the same request.
+- **Hung builds.**
+  - A watchdog kills a build's process group after `--max-silent-time` with no output, or after `--timeout` overall.
+  - A client disconnecting cancels its build.
+  - Per-derivation build logs are kept (`ruix build --log-file`), with `--keep-failed` and `--keep-going`.
+  - A command lists running builds and their clients, like `guix processes`.
+- **Downloads.**
+  - Downloads run as the daemon's unprivileged account, never as root.
+  - Pinned sources are mirrored, content-addressed by SHA-256, to the substitute releases, and fetched from there when upstream fails.
+  - New source kinds: Git sources and hashes over whole directories (`ruix-tree-v1`).
+  - Archives are unpacked inside the build sandbox, not in the `ruix` process.
+  - TLS key exchange is post-quantum where the TLS library allows it. ruix's rustls uses the `ring` backend, and changing it affects the R5 self-hosted build, so the choice is part of this phase.
+- **Post-quantum signatures.**
+  - Substitutes are signed with a hybrid Ed25519 and ML-DSA key; both signatures must verify. A new CI key replaces `ruix-github-1`.
+  - Channel commits are signed with OpenSSH 10.6's hybrid `mldsa44-ed25519` keys (ruix's own `ssh-keygen` signs; `ruix pull` verifies), with a recorded key rotation for the `ruix` and homelab channels.
+  - System images get `mldsa44-ed25519` SSH host keys, and `ruix deploy` keys use the same type. OpenSSH already uses post-quantum key exchange (`mlkem768x25519-sha256`).
+  - Which ML-DSA library to use is decided in this phase. The candidates are libcrux (the implementation OpenSSH uses) and RustCrypto's `ml-dsa`, which has not been independently audited.
+- **A store verification command:** `ruix store verify [--repair]`.
+
+**Gate:**
+- In the QEMU daemon system, no build process runs as host root.
+- A GC run between a client's build and its root keeps the output.
+- A silent build is killed by the watchdog.
+- A source whose upstream URL is gone is fetched from the mirror.
+- Substitutes and channel commits that carry only a classical signature are refused.
+
+### Phase 15: `operating-system` and services
+
+**Scope:** A full system definition in Steel, modelled on Guix's `operating-system` structure, with a service framework.
+
+**Deliverables:**
+- **An `operating-system` form.** Fields for:
+  - host name, time zone and locale;
+  - kernel and kernel arguments;
+  - bootloader;
+  - file systems, mapped devices and swap;
+  - users and groups;
+  - substitute servers and keys;
+  - services.
+
+  It is lowered to the static manifest, and the gates switch to it from JSON.
+- **Service types with extensions,** as in Guix. Services contribute accounts, `/etc` files, activation steps and `steelman` entries, and the form folds them together. Manifest activation actually runs.
+- **Non-root services.**
+  - Each service runs as its declared user and group, with its own account.
+  - Sandboxing: no new privileges, an empty capability set, a private `/tmp` and a read-only system.
+  - Running as root is an explicit opt-in.
+- **Out-of-store secrets.**
+  - A secret is declared by path, owner and mode. Its contents never enter the store or the manifest.
+  - `ruix deploy` sends secrets over SSH into a RAM-only `/run/secrets`.
+- **`steelman` lifecycle.**
+  - Orderly stop in reverse dependency order, then a read-only remount and unmount.
+  - `poweroff`, `reboot` and `suspend`.
+  - `restart` and service actions on the control socket.
+
+**Gate:**
+- The homelab system, written as an `operating-system`, boots in QEMU.
+- cyhm runs as its own account.
+- Its token is readable only by that account and is absent from the store.
+- A reboot leaves the root file system clean.
+
+### Phase 16: Core system services
+
+**Scope:** What a real homelab machine needs to boot and run unattended.
+
+**Deliverables:**
+- **Networking:** static networking and DHCP services (DHCP using BusyBox `udhcpc`), replacing the initramfs's hard-coded address.
+- **Time:** an NTP service.
+- **Logging:** system logging with size-based rotation.
+- **SSH:** an OpenSSH service type.
+- **File systems:** file systems beyond the root, with fsck at boot.
+- **Substitutes:** substitute configuration as part of the system.
+- **System generations:**
+  - `ruix system delete-generations`, which refuses the current and booted generations, with boot-partition pruning;
+  - `ruix system list-generations` and `roll-back`;
+  - a downgrade check on `switch` and `deploy`;
+  - channel commits recorded in `ruix system describe`.
+
+**Gate:** a QEMU machine with a DHCP-configured network, NTP, rotated logs and a second data file system is deployed, switched and rolled back, and old generations are deleted with the boot partition pruned.
+
+### Phase 17: Security maintenance
+
+**Scope:** Find vulnerabilities automatically and ship fixes quickly.
+
+**Deliverables:**
+- **CVE checks for system packages.**
+  - Each package records the name and version that vulnerability databases know it by.
+  - `ruix lint --cve` queries OSV and NIST's National Vulnerability Database.
+  - Vendored patches named after a CVE count as fixed.
+  - A scheduled CI job reports new matches.
+- **Grafts that reach dependants.**
+  - A package's `replacement` field is applied automatically by an evaluator pass to every dependant (as Guix's `cumulative-grafts` does), with `--no-grafts` to opt out.
+  - `ruix lint` and `ruix system describe` warn when a closure still contains a replaced or vulnerable package.
+  - Static linking limits what a graft can fix: code compiled into another binary needs a rebuild, which CI publishes as substitutes.
+- **Reproducibility checks:**
+  - `ruix build --check` rebuilds and compares with the existing output;
+  - `ruix challenge` compares local outputs with the substitute servers;
+  - the R4 reproduction workflow is compared automatically.
+- **Builds run test suites:** a check step in the shared build templates.
+
+**Gate:**
+- A known CVE in a pinned system package is reported.
+- A graft applied to a library reaches its dependants without naming them.
+- `ruix challenge` reports a deliberately tampered substitute.
+
+### Later
+
+- Encrypted secrets in channels, agenix-style. They are written in Rust, using a post-quantum hybrid recipient: ML-KEM-768 with X25519, the format of age's `mlkem768x25519` recipient. Each machine has its own recipient key, and secrets are decrypted on the target machine into `/run/secrets`.
+- Per-user services: a per-user `steelman`, like Guix Home's per-user Shepherd.
+- User documentation (below).
+- aarch64.
+- UEFI and LUKS.
+- Concurrent builds with per-path locks.
+
 ### Documentation (from R5 onward, alongside the phases)
 
 User-friendly documentation, written once the command-line interface

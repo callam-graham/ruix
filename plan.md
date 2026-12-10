@@ -385,6 +385,18 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 13 review — 2026-12-10 (gate passed):** the maintainer reviewed
+  the comparison. Decisions:
+  - security comes first, with post-quantum asymmetric cryptography throughout;
+  - the installed system with the daemon store is the priority;
+  - x86_64 only; ARM later, at low priority;
+  - user documentation later;
+  - `ruix-init` is renamed `steelman`.
+
+  Phases 14–17 were approved (`docs/roadmap-after-phase7.md`): store,
+  daemon and trust hardening; `operating-system` and services; core
+  system services; security maintenance. Deliberate differences from
+  Guix and NixOS are recorded in `docs/design-decisions.md`. Next: Phase 14.
 - **Phase 13 report — 2026-12-10 (awaiting maintainer review):**
   `docs/guix-comparison.md` compares ruix with Guix master at
   `173a766c` (archive SHA-256 `73d918eb…`; latest release 1.5.0, whose
@@ -402,8 +414,7 @@ promise or expand an earlier phase.
   The follow-up groups proposed are security hardening, security
   maintenance, real-machine readiness, users and breadth, and later.
   `ruix system receive` now counts paths that arrive as references
-  (3c57092). Next: review the shortfalls with the maintainer before
-  scheduling any.
+  (3c57092).
 - **Security update — 2026-12-09, verified 2026-12-10:** the audit's fixes
   (`docs/security-updates.md`): OpenSSH 10.6p2, OpenSSL 3.5.10 LTS, Linux
   6.12.121, musl 1.2.6 with ten upstream fixes (every musl build), BusyBox

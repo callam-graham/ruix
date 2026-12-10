@@ -36,9 +36,9 @@ cost.
 - *Cost:* disk reads on every reuse and every GC.
 - *Expected to change:* once the daemon owns the system store, the fast path can trust it and leave full checks to a verify command.
 
-**Two store modes.**
-- With the daemon (`ruix daemon`), all users share `/ruix/store`, as in Guix and multi-user Nix.
-- Without it, each user has an unprivileged store of their own, similar to Nix's single-user install but per user. Guix has no equivalent.
+**Two store modes; the daemon comes first** (priority decided 2026-12-10).
+- With the daemon (`ruix daemon`), all users share `/ruix/store`, as in Guix and multi-user Nix. This is the primary target: an installed ruix system.
+- Without it, each user has an unprivileged store of their own, similar to Nix's single-user install but per user. Guix has no equivalent. This mode stays supported, for using ruix on other distributions without root, but it is secondary.
 - *Why:* ruix stays usable on any Linux host without root.
 
 **Signed substitutes are tied to the derivation and published statically.**
@@ -64,6 +64,19 @@ cost.
 - *Cost:* a library fix needs every dependant rebuilt, and grafts cannot patch code compiled into another binary.
 
 **x86_64 only** (decided 2026-12-10). ARM may come later, at low priority.
+
+## Cryptography
+
+**Post-quantum asymmetric cryptography everywhere** (decided 2026-12-10; migration in Phase 14).
+- *Guix:* OpenPGP channel keys, and Ed25519 or ECDSA substitute keys.
+- *NixOS:* Ed25519 binary-cache keys.
+- *Plan:* every signature and key exchange ruix controls uses a post-quantum algorithm, as a hybrid with a classical one while the post-quantum standards are young:
+  - substitutes: Ed25519 plus ML-DSA;
+  - channel commits and SSH host and user keys: OpenSSH's `mldsa44-ed25519`;
+  - SSH key exchange: `mlkem768x25519-sha256`;
+  - secrets: ML-KEM-768 plus X25519.
+- *Why:* data and signatures made today must stay safe against future quantum computers, and a hybrid stays secure if either algorithm holds.
+- *Cost:* larger keys and signatures. GitHub does not yet verify `mldsa44-ed25519` commit signatures, which doesn't matter because `ruix pull` does the verifying.
 
 ## Channels
 

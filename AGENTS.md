@@ -111,8 +111,11 @@ Linux 6.12.121 kernel (entries `tools-x86_64`, `system-x86_64`,
 `docs/security-updates.md` (the 2026-12-09 security update passed the
 chain, a from-hex0 R2.12 re-record and the QEMU gates). Phase 13's report,
 `docs/guix-comparison.md` (Guix master `173a766c`, detail in
-`docs/guix-comparison/`), ranks ruix's shortfalls; they await the
-maintainer's review before any is scheduled. [Design decisions](docs/design-decisions.md) records where ruix
+`docs/guix-comparison/`), ranks ruix's shortfalls; its review (gate
+passed 2026-12-10) approved Phases 14–17 in the roadmap (next: Phase 14,
+store, daemon and trust hardening). Asymmetric cryptography must be
+post-quantum (hybrids during the transition), and the installed system
+with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
 deliberately differs from Guix and NixOS; add an entry with each such
 decision. The PID 1 supervisor `ruix-init` is to be renamed `steelman`
 (decided 2026-12-10). The
