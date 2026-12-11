@@ -8,8 +8,8 @@
     "unregistered": 0
   },
   "derivations": [
-    "core-profile",
     "linux-6.12.121",
+    "core-profile",
     "busybox-1.38.0",
     "openssl-3.5.10",
     "diffutils-3.10",
@@ -18,11 +18,11 @@
     "tar-1.35",
     "bc-1.08.1",
     "sed-4.8",
-    "linux-config-6.12.121",
     "linux-headers-6.12.121",
     "grep-3.12",
     "setgroups-shim",
     "m4-1.4.19",
+    "linux-config-6.12.121",
     "zlib-1.4",
     "perl-5.42.3",
     "bash-5.2.15",
@@ -41,13 +41,13 @@
   "format": "ruix-seeds-v1",
   "roots": [
     {
-      "id": "07524c4b0f33caa9f737a5e30c34005846bee549df59733029ccf747e41f0c8d",
-      "name": "core-profile",
+      "id": "04643488f37b80075569b985fa084b16972df7381fe6220bf91868a525d2928b",
+      "name": "linux-6.12.121",
       "output": "out"
     },
     {
-      "id": "0ccb8d750969ec8c1cc413fafd3751bcc428cc1da5674d21d56a58a425abe676",
-      "name": "linux-6.12.121",
+      "id": "07524c4b0f33caa9f737a5e30c34005846bee549df59733029ccf747e41f0c8d",
+      "name": "core-profile",
       "output": "out"
     },
     {
@@ -91,11 +91,6 @@
       "output": "out"
     },
     {
-      "id": "5467114acacc0507d598502f61f5eb61f708f96a12a2bb770d3236d35b4c59e8",
-      "name": "linux-config-6.12.121",
-      "output": "out"
-    },
-    {
       "id": "5e608863cda3f2e3218a149502b81284d7435fe7c133fabe3f5c93350425ecdd",
       "name": "linux-headers-6.12.121",
       "output": "out"
@@ -113,6 +108,11 @@
     {
       "id": "8e7e16e375b07d4fc7adf595e11f03bff95c2bf8f7441e6ebaefa8c9afc0aa44",
       "name": "m4-1.4.19",
+      "output": "out"
+    },
+    {
+      "id": "9a325abbfb17668063f229a8d7979ab3136310767327392c4bc24c4852dccdb3",
+      "name": "linux-config-6.12.121",
       "output": "out"
     },
     {
@@ -208,7 +208,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://ftpmirror.gnu.org/gnu/gmp/gmp-6.2.1.tar.xz"
+          "location": "https://mirrors.kernel.org/gnu/gmp/gmp-6.2.1.tar.xz"
         }
       ],
       "path": "/ruix/store/2dydukwlq5jj3ybqwtkimy5rhowhuffwzhm7owy7qw6jvuaaeuxq-gmp-6.2.1.tar.xz",
@@ -536,7 +536,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://sources.buildroot.net/busybox/busybox-1.38.0.tar.bz2"
+          "location": "https://busybox.net/downloads/busybox-1.38.0.tar.bz2"
         }
       ],
       "path": "/ruix/store/hqhogv4iss2e265nngnllyextyg3lsih7gvcboyioapyr5enaepa-busybox-1.38.0.tar.bz2",

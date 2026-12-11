@@ -33,7 +33,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://ftpmirror.gnu.org/gnu/gmp/gmp-6.2.1.tar.xz"
+          "location": "https://mirrors.kernel.org/gnu/gmp/gmp-6.2.1.tar.xz"
         }
       ],
       "path": "/ruix/store/2dydukwlq5jj3ybqwtkimy5rhowhuffwzhm7owy7qw6jvuaaeuxq-gmp-6.2.1.tar.xz",
@@ -321,7 +321,7 @@
         {
           "content": "source",
           "kind": "fetched",
-          "location": "https://sources.buildroot.net/busybox/busybox-1.38.0.tar.bz2"
+          "location": "https://busybox.net/downloads/busybox-1.38.0.tar.bz2"
         }
       ],
       "path": "/ruix/store/hqhogv4iss2e265nngnllyextyg3lsih7gvcboyioapyr5enaepa-busybox-1.38.0.tar.bz2",
