@@ -1,8 +1,10 @@
-;; The GNU build system for new packages (Phase 18): one form for a
-;; configure && make && make install package, built by R2.12's native GCC
-;; 13.4.0 and linked statically against musl. It is x86-package with the
-;; shared gnu-x86_64.sh step (scheme/lib/tools-x86_64.scm), with named
-;; options instead of positional arguments.
+;; The GNU build system for new packages (Phases 18-19): one form for a
+;; configure && make && make check && make install package, built by
+;; R2.12's native GCC 13.4.0 and linked statically against musl. It is
+;; x86-step with its own script (bash/gnu-build.sh; the recorded
+;; bootstrap's gnu-x86_64.sh is unchanged), with named options instead of
+;; positional arguments. The test suite runs in the build, as Guix's check
+;; phase does: a failing test fails the package.
 ;;
 ;;   (import "channel:ruix/scheme/lib/build-system.scm")
 ;;   (define hello
@@ -19,9 +21,11 @@
 ;;   (build-environment (environment "K" "V") ...)
 ;;   (source-directory "hello-2.12.2")     the archive's top directory
 ;;                                         (default: the package name)
-;;   (test-target "check")                 also declare <name>-check, which
-;;                                         builds the package and runs
-;;                                         `make check` (see checks below)
+;;   (test-target "test")                  the test suite's make target
+;;                                         (default "check")
+;;   (without-tests "reason")              do not run the test suite; the
+;;                                         reason is required (tests that
+;;                                         need the network, say)
 ;;   (runs-configure-as-root)              FORCE_UNSAFE_CONFIGURE=1 (coreutils, tar)
 ;;
 ;; The archive must be .tar, .tar.gz or .tar.xz (the orchestrator's
@@ -31,7 +35,7 @@
 (import "tools-x86_64.scm")
 (import "system-x86_64.scm")
 
-(include-text gnu-check-sh "bash/gnu-check.sh")
+(include-text gnu-build-sh "bash/gnu-build.sh")
 
 (define (configure-flags . flags) (%option "configure-flags" flags))
 (define (make-flags . flags) (%option "make-flags" flags))
@@ -40,6 +44,10 @@
 (define (build-environment . records) (%option "build-environment" records))
 (define (source-directory dir) (%option "source-directory" (string-field "source directory" dir)))
 (define (test-target target) (%option "test-target" (string-field "test target" target)))
+(define (without-tests reason)
+  (if (equal? (string-field "reason for not running the tests" reason) "")
+      (error "without-tests needs a reason")
+      (%option "without-tests" reason)))
 (define (runs-configure-as-root) (%option "as-root" 1))
 
 (define (%ends-with text suffix)
@@ -66,8 +74,13 @@
          (inputs (%get opts "build-inputs" (list)))
          (dir (%get opts "source-directory" name))
          (kind (%archive-kind archive))
+         (target (if (equal? (%get opts "without-tests" "") "")
+                     (%get opts "test-target" "check")
+                     ""))
          (env (append
-               (list (environment "CONFIGURE_FLAGS" (%flags (%get opts "configure-flags" (list))))
+               (list (environment "TEST_TARGET" target)
+                     (environment "TESTS_NOT_RUN_BECAUSE" (%get opts "without-tests" ""))
+                     (environment "CONFIGURE_FLAGS" (%flags (%get opts "configure-flags" (list))))
                      (environment "MAKE_FLAGS" (%flags (%get opts "make-flags" (list))))
                      (environment "PREPARE" (%get opts "prepare" ""))
                      (environment "CPPFLAGS" (%input-paths inputs "include" "-I"))
@@ -76,14 +89,8 @@
                (%get opts "build-environment" (list))))
          ;; x86-step adds the compiler and the base tools itself.
          (defaults (append (list "perl-5.42.3" "bc-1.08.1" "flex-2.6.4" "bison-3.8.2") x86-new-tools))
-         (tools (append inputs (filter (lambda (t) (not (member t inputs))) defaults)))
-         (target (%get opts "test-target" "")))
+         (tools (append inputs (filter (lambda (t) (not (member t inputs))) defaults))))
     (declarations
      system-x86_64
      (source archive sha256 urls "source")
-     (x86-step name archive kind dir gnu-x86_64-sh tools env)
-     (if (equal? target "")
-         (declarations)
-         (x86-step (string-append name "-check") archive kind dir
-                   (string-append gnu-x86_64-sh gnu-check-sh) tools
-                   (cons (environment "TEST_TARGET" target) env))))))
+     (x86-step name archive kind dir gnu-build-sh tools env))))

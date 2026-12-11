@@ -86,7 +86,8 @@ install`. This is the complete, working `scheme/packages/hello.scm`:
 
 ```scheme
 ;; GNU Hello, the worked example of the manual's package guides: a
-;; configure && make && make install package with its test suite.
+;; configure && make && make install package. Its test suite (make check)
+;; runs in the build.
 ;;   ruix build scheme/packages/hello.scm --store DIR
 ;; The hash is of hello-2.12.2.tar.gz as two GNU mirrors served it
 ;; (mirrors.kernel.org and ftpmirror.gnu.org agreed, 2026-12-11).
@@ -95,20 +96,21 @@ install`. This is the complete, working `scheme/packages/hello.scm`:
 (define hello
   (gnu-package "hello-2.12.2" "hello-2.12.2.tar.gz"
                "5a9a996dc292cc24dcf411cee87e92f6aae5b8d13bd9c6819b4c7a9dce0818ab"
-               (gnu-mirror "hello/hello-2.12.2.tar.gz")
-               (test-target "check")))
+               (gnu-mirror "hello/hello-2.12.2.tar.gz")))
 
 (module hello
-        (root "hello-2.12.2" "out")
-        (root "hello-2.12.2-check" "out"))
+        (root "hello-2.12.2" "out"))
 ```
 
 (This is `scheme/packages/hello.scm`, kept identical by a test.) Replace
 the name, archive, hash and URLs. `gnu-mirror` gives three GNU
 mirrors for a path under `/gnu/`; for other projects write the list:
 `(list "https://example.org/foo-1.0.tar.gz" "https://mirror.example.net/foo-1.0.tar.gz")`.
-Use `(test-target "check")` (or `"test"`) when the project has a test
-suite that runs offline; it adds `<name>-check`, which you also root.
+The package's test suite (`make check`) runs in the build, after `make`
+and before `make install`: a failing test fails the package. Fix the cause
+(often a test that needs the network, a terminal or real users) rather
+than turning the tests off; if a suite cannot run in the sandbox at all,
+use `(without-tests "<why>")`, which requires a reason.
 
 Options (all optional, after the URLs):
 
@@ -120,7 +122,8 @@ Options (all optional, after the URLs):
 | `(build-inputs "zlib-1.4" "openssl-3.5.10")` | libraries and tools the build needs; their `include/` and `lib/` are added to `CPPFLAGS`/`LDFLAGS` |
 | `(build-environment (environment "K" "V"))` | extra environment variables |
 | `(source-directory "foo-1.0")` | the archive's top directory, if it is not `<name>-<version>` |
-| `(test-target "check")` | also declare `<name>-check`, running that target |
+| `(test-target "test")` | the test suite's `make` target, when it is not `check` |
+| `(without-tests "needs the network")` | do not run the test suite; the reason is required and recorded |
 | `(runs-configure-as-root)` | `configure` says it refuses to run as root |
 
 The build has: `make`, `bash`, `sed`, `grep`, `gawk`, coreutils,
@@ -176,9 +179,9 @@ RUIX_FETCH_RETRY_SECONDS= ruix build scheme/packages/foo.scm --store <store>
 - `ruix build` prints **logical** paths, `/ruix/store/<hash>-foo-1.0-out`;
   the files are at `<store>/store/<hash>-foo-1.0-out`. `ruix log`
   accepts the printed path.
-- The `-check` output holds only `check.log`; see which tests passed or
-  were skipped with `ruix log <check output path> --store <store>`.
-  Skipped tests are fine; failures are not.
+- See which tests passed, failed or were skipped with `ruix log <output
+  path> --store <store>` (the test suite's output follows `ruix: running
+  the test suite`). Skipped tests are fine; failures fail the build.
 - `ruix lint` reports on the whole source closure: notes about the
   toolchain's sources (`a single URL (no mirror)`) are expected and not
   yours to fix. Only errors, and notes about your own source, matter.
@@ -205,7 +208,7 @@ message names the derivation.
 | `cannot find -lfoo` or `foo.h: No such file` | a missing library | package it, add it to `build-inputs` |
 | `undefined reference to` (static link) | link order or a missing static library | add the library to `build-inputs`; pass `LIBS=...` in `configure-flags` |
 | `no output for 3600s` | the build hung (often waiting for input or network) | find the step in `ruix log`; make it non-interactive and offline |
-| tests fail only in the sandbox | tests needing the network, `/etc/passwd` users, or a terminal | drop `test-target`, or disable those tests in `prepare-commands` |
+| `FAIL: ...` then `phase build failed` | a test failed | read the test's log; if it is the sandbox (network, `/etc/passwd` users, a terminal), disable that one test in `prepare-commands`; `(without-tests "<why>")` only if the whole suite cannot run |
 
 ## Before you finish
 
@@ -213,6 +216,6 @@ message names the derivation.
       says how.
 - [ ] `ruix eval`, `ruix check-recipes` and `ruix lint` pass.
 - [ ] `ruix build` succeeds and the program runs from its output.
-- [ ] The test suite runs (`<name>-check`) if the project has one that works
-      offline.
+- [ ] The test suite ran in the build and passed (or `without-tests`
+      gives a real reason).
 - [ ] No bootstrap recipe was edited; only new files were added.

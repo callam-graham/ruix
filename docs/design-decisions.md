@@ -146,6 +146,7 @@ cost.
 - *Guix:* `guix lint -c cve` matches package names and versions against NVD's feeds.
 - *ruix:* packages declare a CPE name (`security-identity`); NVD's API returns every CVE for the product, and ruix matches each CVE's versions and ranges itself. CVEs named by a vendored patch count as fixed. Known open ones live in `security/cve-baseline.txt`, so the weekly check fails only on new ones.
 
-**Test suites run in separate derivations** (decided 2026-12-11).
-- *Guix and NixOS:* the check phase runs inside the package's build.
-- *Why:* adding a check phase to the shared templates would change every recorded bootstrap output. A `<name>-check` derivation reruns the build with the tests and leaves the package's output unchanged. New package templates may run tests in the build itself.
+**Test suites run in the build** (decided 2026-12-11; Phase 19).
+- *Guix:* every build system has a check phase, on by default; `#:tests? #f` turns it off.
+- *ruix:* the same for new packages (`gnu-package` runs `make check` in the build), and turning tests off takes a written reason (`without-tests`), recorded in the build. The recorded bootstrap packages keep separate `<name>-check` derivations, since a test step would change their recorded outputs.
+

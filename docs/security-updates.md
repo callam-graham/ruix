@@ -106,10 +106,17 @@ ruix lint <module.scm>... [--network] [--cve]
   with the committed record; the same store path must have the same
   content.
 
-## Test suites (Phase 17)
+## Test suites (Phases 17 and 19)
 
-A package's tests run in their own derivation, `<name>-check`, so the
-package's output (and the recorded hashes) do not change:
+New packages run their test suites **in the build**, as Guix's build
+systems do: `gnu-package` runs `make check` between `make` and `make
+install` (`scheme/lib/bash/gnu-build.sh`), so a failing test fails the
+package. `(without-tests "<why>")` turns it off, and the reason is required
+and recorded in the build's environment (`TESTS_NOT_RUN_BECAUSE`).
+
+The recorded bootstrap packages cannot gain a test step without changing
+their recorded outputs, so their tests run in separate derivations,
+`<name>-check`:
 
 ```scheme
 (system-check-step "zlib-1.4" zlib-1.4-sh zlib-1.4-check-sh
@@ -306,7 +313,7 @@ Steel.
 
 - **Updaters for non-crate sources**, as Guix's `refresh` has.
 - **Importers beyond crates.io.**
-- **Test suites for more packages:** zlib, GNU Hello and GNU time run theirs so far.
+- **Test suites for more build systems:** only the GNU build system runs tests so far (Phase 20 adds the others).
 - **A second architecture (aarch64):** this needs the bootstrap chain on
   that architecture first.
 - **CVE identities for the bootstrap toolchain** (GCC, binutils, Perl,

@@ -31,9 +31,9 @@ Hello, `scheme/packages/hello.scm`:
   (`<name>-<version>`), the archive's file name, its SHA-256 and its URLs
   (`gnu-mirror` lists three GNU mirrors; give a list of your own
   otherwise). The archive must be `.tar`, `.tar.gz` or `.tar.xz`.
-- `(test-target "check")` also declares `hello-2.12.2-check`, which builds
-  Hello and runs `make check`. The package's own output does not depend on
-  it.
+- The test suite (`make check`) runs in the build, between `make` and
+  `make install`, as Guix's check phase does: a failing test fails the
+  package. `(without-tests "<why>")` turns it off, with a required reason.
 - `module` lists the declarations and the **roots**: the outputs to build.
 
 Build it:
@@ -69,7 +69,8 @@ hash differs, so a wrong hash fails the build rather than producing it.
 | `(build-inputs "zlib-1.4" ...)` | packages to build against: on `PATH`, and their `include/` and `lib/` in `CPPFLAGS`/`LDFLAGS` |
 | `(build-environment (environment "K" "V") ...)` | more environment variables |
 | `(source-directory "hello-2.12.2")` | the archive's top directory, when it differs from the package name |
-| `(test-target "check")` | declare `<name>-check`, which runs that `make` target |
+| `(test-target "test")` | the test suite's `make` target, when it is not `check` |
+| `(without-tests "needs the network")` | do not run the test suite (the reason is required) |
 | `(runs-configure-as-root)` | builds run as uid 0 in their namespace; some `configure` scripts need this to agree |
 
 Libraries available to build against include `zlib-1.4` and

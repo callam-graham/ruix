@@ -421,6 +421,37 @@ The agent gate passed 2026-12-11 (`docs/phase18-records/agent-gate.md`:
 GNU time 1.10). The manual builds in `docs.yml`, which also checks the
 command reference and publishes to GitHub Pages.
 
+### Phases 19–24 (agreed 2026-12-11, before the homelab review)
+
+The order the maintainer and Claude agreed after Phase 18. Each phase gets
+its scope and gate written out when it starts.
+
+- **Phase 19: tests in builds.** Test suites run inside the package's
+  build, as Guix's build systems do: a failing test fails the package. Not
+  running them takes an explicit reason. The recorded bootstrap packages
+  keep their separate `-check` derivations.
+- **Phase 20: linking and build systems.** Decide static versus dynamic
+  linking (and musl versus glibc), then add the CMake, Meson, Python, Go
+  and Cargo build systems, each with its language's test convention. Node
+  is deliberately left out for now (its dependency ecosystem's security
+  record).
+- **Phase 21: service isolation as lightweight containers.** Strengthen
+  the per-service sandbox towards what `guix shell --container` and
+  Guix's least-authority wrappers give: PID and network namespaces, only
+  the service's closure visible, cgroup resource limits, seccomp; a
+  reverse proxy service (Rust, with post-quantum TLS) in front of them.
+- **Phase 22: network security.** A declarative nftables firewall service;
+  WireGuard with Rosenpass (post-quantum key exchange, in Rust); a review
+  of mesh options (Yggdrasil is classical-only).
+- **Phase 23: local infrastructure.** A local substitute server and
+  builder for the homelab; a hardware-support check of the maintainer's
+  machines against ruix's kernel configuration.
+- **Phase 24: CI.** Faster CI (evaluation, caching), and the design of a
+  ruix-specific CI service in Rust (as Cuirass is for Guix).
+
+Then: a review of the maintainer's homelab, deciding what is rewritten in
+Rust and what is packaged.
+
 ### Later
 
 - Encrypted secrets in channels, agenix-style. They are written in Rust, using a post-quantum hybrid recipient: ML-KEM-768 with X25519, the format of age's `mlkem768x25519` recipient. Each machine has its own recipient key, and secrets are decrypted on the target machine into `/run/secrets`.

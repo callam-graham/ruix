@@ -10,9 +10,7 @@
 (define time
   (gnu-package "time-1.10" "time-1.10.tar.xz"
                "706bf7b8444ca9eb9037e9eda18e1d0eb7c2327ae7d8c2ce3a4823c5f80c7b11"
-               (gnu-mirror "time/time-1.10.tar.xz")
-               (test-target "check")))
+               (gnu-mirror "time/time-1.10.tar.xz")))
 
 (module time
-        (root "time-1.10" "out")
-        (root "time-1.10-check" "out"))
+        (root "time-1.10" "out"))
