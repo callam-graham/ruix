@@ -24,6 +24,15 @@
 (define (package name system recipe)
   (list "package" (string-field "package name" name) (string-field "system" system) recipe))
 (define (root name output) (list "root" (string-field "root package" name) (string-field "root output" output)))
+;; Phase 17: `new` replaces `old` (equally long names, the same outputs):
+;; every root whose run-time closure holds `old` is grafted onto `new`
+;; after building, without rebuilding the dependants.
+(define (replacement old new)
+  (list "replacement" (string-field "replaced package" old) (string-field "replacement" new)))
+;; Phase 17: how vulnerability databases know a package, as a CPE 2.3
+;; name, for `ruix lint --cve` and `ruix system describe --cve`.
+(define (security-identity package cpe)
+  (list "security-identity" (string-field "package" package) (string-field "CPE name" cpe)))
 (define (text-file name system builder text)
   (package name system
     (derivation "seed" "self" (list "write-out" (string-field "text" text)) (list)

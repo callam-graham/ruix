@@ -173,8 +173,23 @@ struct Context<'a> {
     sources: BTreeMap<String, ruix_common::SourceSpec>,
     built: BTreeMap<String, Derivation>,
     active: BTreeSet<String>,
+    /// `(replacement old new)`: package names.
+    replacements: BTreeMap<String, String>,
+    /// `(security-identity package cpe)`.
+    identities: BTreeMap<String, String>,
 }
 impl Context<'_> {
+    fn new() -> Self {
+        Context {
+            origins: BTreeMap::new(),
+            packages: BTreeMap::new(),
+            sources: BTreeMap::new(),
+            built: BTreeMap::new(),
+            active: BTreeSet::new(),
+            replacements: BTreeMap::new(),
+            identities: BTreeMap::new(),
+        }
+    }
     fn build(&mut self, name: &str) -> Result<Derivation> {
         if let Some(d) = self.built.get(name) {
             return Ok(d.clone());
@@ -586,6 +601,24 @@ fn collect<'a>(ctx: &mut Context<'a>, declarations: &'a [Value]) -> Result<Vec<(
                 let x = record(v, kind, 3)?;
                 roots.push((string(&x[1])?.to_owned(), string(&x[2])?.to_owned()));
             }
+            "replacement" => {
+                let x = record(v, kind, 3)?;
+                insert(
+                    &mut ctx.replacements,
+                    string(&x[1])?,
+                    string(&x[2])?.to_owned(),
+                    "replacement of",
+                )?;
+            }
+            "security-identity" => {
+                let x = record(v, kind, 3)?;
+                insert(
+                    &mut ctx.identities,
+                    string(&x[1])?,
+                    string(&x[2])?.to_owned(),
+                    "security identity of",
+                )?;
+            }
             _ => return Err(Error(format!("unknown module declaration {kind}"))),
         }
     }
@@ -599,13 +632,7 @@ fn evaluate_entry(path: Option<&Path>, source: &str) -> Result<BuildPlan> {
     }
     let mut declarations = Vec::new();
     flatten_declarations(&top[1..], &mut declarations, 0)?;
-    let mut ctx = Context {
-        origins: BTreeMap::new(),
-        packages: BTreeMap::new(),
-        sources: BTreeMap::new(),
-        built: BTreeMap::new(),
-        active: BTreeSet::new(),
-    };
+    let mut ctx = Context::new();
     let roots = collect(&mut ctx, &declarations)?;
     if roots.is_empty() {
         return Err(Error("module must declare at least one root".into()));
@@ -625,7 +652,85 @@ fn evaluate_entry(path: Option<&Path>, source: &str) -> Result<BuildPlan> {
         let id = d.id().map_err(|e| Error(e.to_string()))?;
         references.push(OutputRef { id, output });
     }
-    closure_plan(&ctx, references)
+    finish_plan(&mut ctx, references)
+}
+
+/// [`closure_plan`] for `references`, with the replacements that apply to
+/// it (their new outputs become roots) and the security identities of its
+/// derivations (with the CVEs their vendored patches name).
+fn finish_plan(ctx: &mut Context, references: Vec<OutputRef>) -> Result<BuildPlan> {
+    let base = closure_plan(ctx, references.clone())?;
+    let in_plan: BTreeSet<String> = base
+        .derivations
+        .iter()
+        .map(|d| d.id().map_err(|e| Error(e.to_string())))
+        .collect::<Result<_>>()?;
+    let mut replacements = Vec::new();
+    let mut roots = references;
+    for (old, new) in ctx.replacements.clone() {
+        let (old_d, new_d) = (ctx.build(&old)?, ctx.build(&new)?);
+        if old.len() != new.len() {
+            return Err(Error(format!(
+                "replacement {new} of {old}: the names must be equally long (their store paths are rewritten in place)"
+            )));
+        }
+        if old_d.outputs.keys().ne(new_d.outputs.keys()) {
+            return Err(Error(format!(
+                "replacement {new} of {old}: the packages must have the same outputs"
+            )));
+        }
+        let old_id = old_d.id().map_err(|e| Error(e.to_string()))?;
+        if !in_plan.contains(&old_id) {
+            continue;
+        }
+        let new_id = new_d.id().map_err(|e| Error(e.to_string()))?;
+        for output in old_d.outputs.keys() {
+            let r = ruix_common::Replacement {
+                old: OutputRef {
+                    id: old_id.clone(),
+                    output: output.clone(),
+                },
+                new: OutputRef {
+                    id: new_id.clone(),
+                    output: output.clone(),
+                },
+            };
+            roots.push(r.new.clone());
+            replacements.push(r);
+        }
+    }
+    let mut plan = if replacements.is_empty() {
+        base
+    } else {
+        closure_plan(ctx, roots)?
+    };
+    replacements.sort();
+    plan.replacements = replacements;
+    for d in &plan.derivations {
+        let Some(cpe) = ctx.identities.get(&d.name) else {
+            continue;
+        };
+        let mut fixed = BTreeSet::new();
+        for phase in &d.phases {
+            for file in &phase.generated_files {
+                if file.path.ends_with(".patch") || file.path.ends_with(".diff") {
+                    fixed.extend(ruix_common::cve_ids(&file.path));
+                    fixed.extend(ruix_common::cve_ids(&file.contents));
+                }
+            }
+        }
+        plan.identities.insert(
+            d.id().map_err(|e| Error(e.to_string()))?,
+            ruix_common::SecurityIdentity {
+                package: d.name.clone(),
+                cpe: cpe.clone(),
+                fixed,
+            },
+        );
+    }
+    plan.validate()
+        .map_err(|e| Error(format!("invalid build plan: {e}")))?;
+    Ok(plan)
 }
 
 /// The build plan for `references`: their derivations' closure among
@@ -681,6 +786,7 @@ fn closure_plan(ctx: &Context, mut references: Vec<OutputRef>) -> Result<BuildPl
         derivations,
         roots: references,
         sources,
+        ..Default::default()
     };
     plan.validate()
         .map_err(|e| Error(format!("invalid build plan: {e}")))?;

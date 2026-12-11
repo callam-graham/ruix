@@ -333,6 +333,7 @@ fn the_daemon_kills_a_silent_build_at_the_clients_limit() {
             },
         )]
         .into(),
+        ..Default::default()
     };
     let (mut a, mut a_reader) = connect(&d);
     let start = std::time::Instant::now();

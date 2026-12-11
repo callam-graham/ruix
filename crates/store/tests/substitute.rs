@@ -72,6 +72,7 @@ fn chain(seed: &Input) -> (Derivation, Derivation, BuildPlan) {
             output: "out".into(),
         }],
         sources: Default::default(),
+        ..Default::default()
     };
     (a, r, plan)
 }
@@ -254,6 +255,7 @@ fn a_root_substituted_as_a_reference_is_reused_without_building_its_inputs() {
             roots
         },
         sources: Default::default(),
+        ..Default::default()
     };
     let temp = tempfile::tempdir().unwrap();
     let mut source = Store::open(temp.path().join("a")).unwrap();

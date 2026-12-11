@@ -9,7 +9,7 @@ use thiserror::Error;
 pub struct Error(pub String);
 type Result<T> = std::result::Result<T, Error>;
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct BuildPlan {
     pub ir_version: u32,
@@ -24,6 +24,83 @@ pub struct BuildPlan {
         deserialize_with = "unique_map"
     )]
     pub sources: BTreeMap<String, SourceSpec>,
+    /// Phase 17: `(replacement old new)` declarations whose `old` output is
+    /// in the plan. After building, every root whose run-time closure holds
+    /// `old` is grafted onto `new` (each `new` is also a root).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replacements: Vec<Replacement>,
+    /// Phase 17: vulnerability-database identities, by derivation ID.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "unique_map"
+    )]
+    pub identities: BTreeMap<String, SecurityIdentity>,
+}
+
+/// A package output replaced by another (a security fix delivered by
+/// grafting instead of rebuilding dependants).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(deny_unknown_fields)]
+pub struct Replacement {
+    pub old: OutputRef,
+    pub new: OutputRef,
+}
+
+/// How vulnerability databases know a package.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SecurityIdentity {
+    /// The package's name in the recipes.
+    pub package: String,
+    /// Its CPE 2.3 name (`cpe:2.3:a:<vendor>:<product>:<version>`), as NVD
+    /// lists it.
+    pub cpe: String,
+    /// CVEs its vendored patches fix (named in their file names or text).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub fixed: BTreeSet<String>,
+}
+
+impl SecurityIdentity {
+    /// (part, vendor, product, version) of the CPE name, if well formed.
+    pub fn cpe_parts(&self) -> Option<(&str, &str, &str, &str)> {
+        let parts: Vec<&str> = self.cpe.split(':').collect();
+        match parts.as_slice() {
+            ["cpe", "2.3", part, vendor, product, version, ..]
+                if ["a", "o", "h"].contains(part)
+                    && !vendor.is_empty()
+                    && !product.is_empty()
+                    && !version.is_empty() =>
+            {
+                Some((part, vendor, product, version))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The CVE IDs (`CVE-YYYY-NNNN...`) named in `text`.
+pub fn cve_ids(text: &str) -> BTreeSet<String> {
+    let bytes = text.as_bytes();
+    let mut found = BTreeSet::new();
+    let mut i = 0;
+    while let Some(at) = text[i..].find("CVE-") {
+        let start = i + at;
+        let mut j = start + 4;
+        let year = bytes[j..].iter().take_while(|b| b.is_ascii_digit()).count();
+        j += year;
+        if year == 4 && bytes.get(j) == Some(&b'-') {
+            let number = bytes[j + 1..]
+                .iter()
+                .take_while(|b| b.is_ascii_digit())
+                .count();
+            if number >= 4 {
+                found.insert(text[start..j + 1 + number].to_owned());
+            }
+        }
+        i = start + 4;
+    }
+    found
 }
 /// A pinned upstream location for a seed, used by the orchestrator only.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -1155,7 +1232,9 @@ impl Derivation {
         if self.builder.path == "graft" {
             // graft: the output `original` of a derivation, and pairs
             // old-<i>/new-<i> of derivation outputs (i = 0..n, n >= 1); one
-            // ordinary output out; no arguments.
+            // ordinary output (`out`, or the original's output name, so an
+            // automatic graft's path is as long as the original's); no
+            // arguments.
             let pairs = (self.inputs.len().saturating_sub(1)) / 2;
             let expected: BTreeSet<String> = std::iter::once("original".to_string())
                 .chain((0..pairs).flat_map(|i| [format!("old-{i}"), format!("new-{i}")]))
@@ -1167,11 +1246,11 @@ impl Derivation {
                     .values()
                     .any(|i| !matches!(i, Input::Derivation { .. }))
                 || self.outputs.len() != 1
-                || self.outputs.get("out") != Some(&Output::Ordinary)
+                || self.outputs.values().any(|o| *o != Output::Ordinary)
                 || !self.args.is_empty()
             {
                 return Err(Error(
-                    "builtin graft takes derivation inputs original, old-<i> and new-<i>, and output out"
+                    "builtin graft takes derivation inputs original, old-<i> and new-<i>, and one ordinary output"
                         .into(),
                 ));
             }
@@ -1557,6 +1636,14 @@ impl BuildPlan {
             })
             .collect();
         self.sources.retain(|name, _| seeds.contains(name));
+        let ids: BTreeSet<String> = self
+            .derivations
+            .iter()
+            .map(|d| d.id())
+            .collect::<Result<_>>()?;
+        self.identities.retain(|id, _| ids.contains(id));
+        self.replacements
+            .retain(|r| roots.contains(&r.new) && ids.contains(&r.old.id));
         self.roots = roots;
         self.validate()
     }
@@ -1567,6 +1654,29 @@ impl BuildPlan {
         }
         if self.ir_version < 5 && !self.sources.is_empty() {
             return Err(Error("seed sources require IR version 5".into()));
+        }
+        if !self.replacements.is_empty() || !self.identities.is_empty() {
+            let ids: BTreeSet<String> = self
+                .derivations
+                .iter()
+                .map(|d| d.id())
+                .collect::<Result<_>>()?;
+            for r in &self.replacements {
+                if !ids.contains(&r.old.id) || !self.roots.contains(&r.new) {
+                    return Err(Error(
+                        "a replacement's old output must be in the plan and its new output a root"
+                            .into(),
+                    ));
+                }
+            }
+            for (id, identity) in &self.identities {
+                if !ids.contains(id) || identity.cpe_parts().is_none() {
+                    return Err(Error(format!(
+                        "invalid security identity for {}",
+                        identity.package
+                    )));
+                }
+            }
         }
         let seeds: BTreeMap<&str, (&str, bool)> = self
             .derivations
@@ -2081,6 +2191,7 @@ mod tests {
             derivations: vec![d.clone()],
             roots: vec![root],
             sources: Default::default(),
+            ..Default::default()
         };
         assert!(plan.validate().is_ok());
         let mut p = plan.clone();
@@ -2134,6 +2245,7 @@ mod tests {
             derivations: vec![with],
             roots: vec![root],
             sources: Default::default(),
+            ..Default::default()
         };
         assert!(plan.validate().is_err());
         plan.ir_version = 2;

@@ -13,6 +13,7 @@ use std::{
 use thiserror::Error;
 mod build;
 mod gc;
+mod graft;
 mod inventory;
 mod source;
 mod substitute;

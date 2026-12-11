@@ -68,6 +68,7 @@ fn plan(derivations: &[&Derivation], roots: &[&Derivation]) -> BuildPlan {
             roots
         },
         sources: Default::default(),
+        ..Default::default()
     }
 }
 

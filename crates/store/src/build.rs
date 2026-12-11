@@ -1179,7 +1179,8 @@ fn run_builtin(
                 Ok((logical, host))
             };
             let (original, source) = path_of("original")?;
-            let output = d.output_path("out")?;
+            let output_name = d.outputs.keys().next().map(String::as_str).unwrap_or("out");
+            let output = d.output_path(output_name)?;
             // References to the original's own path become the graft's,
             // which needs equal lengths; a graft named otherwise works for
             // outputs that do not refer to themselves.

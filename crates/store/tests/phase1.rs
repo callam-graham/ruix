@@ -70,6 +70,7 @@ fn plan(ds: &[Derivation], root: &Derivation) -> BuildPlan {
             output: "out".into(),
         }],
         sources: Default::default(),
+        ..Default::default()
     }
 }
 #[test]

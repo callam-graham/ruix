@@ -383,11 +383,40 @@ Gate passed 2026-12-11 (`bootstrap/test-qemu-services.sh`,
 - A graft applied to a library reaches its dependants without naming them.
 - `ruix challenge` reports a deliberately tampered substitute.
 
+### Phase 18: Documentation
+
+**Scope:** Documentation for people and for agents, now that the
+command-line interface and the system form have settled (decided
+2026-12-11). LLM agents are expected to write most package definitions,
+so the agent-facing guide is a first-class deliverable.
+
+**Deliverables:**
+- **A manual for people** (mdBook): installation, concepts (store,
+  derivations, generations, rollback, substitutes, channels, secrets), a
+  cookbook of homelab tasks, the `operating-system` and service reference,
+  and the recipe-writing guide.
+- **A command reference generated from the CLI definitions**, so it cannot
+  drift.
+- **An agent guide to writing packages:** recipe conventions, worked
+  templates for the common build styles, the validation loop (`ruix
+  check-recipes`, `ruix lint`, `ruix build`, reading `ruix log`), common
+  failures and their fixes, and what an agent must not do (literal store
+  paths, network in builds, unpinned sources). Concise, example-led, and
+  checked by CI (its examples are evaluated).
+- **Hosting:** publish the manual with GitHub Pages (free for public
+  repositories), built and deployed by a GitHub Actions workflow on every
+  push to `main`.
+
+**Gate:**
+- The manual builds in CI and is published on GitHub Pages.
+- The command reference is generated, and CI fails if it is stale.
+- An agent given only the agent guide writes a new package recipe that
+  passes `ruix check-recipes`, `ruix lint` and `ruix build`.
+
 ### Later
 
 - Encrypted secrets in channels, agenix-style. They are written in Rust, using a post-quantum hybrid recipient: ML-KEM-768 with X25519, the format of age's `mlkem768x25519` recipient. Each machine has its own recipient key, and secrets are decrypted on the target machine into `/run/secrets`.
 - Per-user services: a per-user `steelman`, like Guix Home's per-user Shepherd.
-- User documentation (below).
 - aarch64.
 - UEFI and LUKS.
 - Concurrent builds with per-path locks.
@@ -406,7 +435,7 @@ settles after R5 and R6 (earlier text would need rewriting):
   agents are expected to write most package definitions): recipe
   conventions, worked templates, and the validation loop (`ruix
   check-recipes`, `ruix lint`, `ruix build`), with common failures and
-  their fixes. This follows Phase 17, with the manual.
+  their fixes. This is Phase 18, with the manual.
 
 ## Substitute hosting options
 

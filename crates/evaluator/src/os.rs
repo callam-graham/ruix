@@ -8,7 +8,7 @@
 //! the generation's packages.
 
 use super::{
-    BuildPlan, Context, Error, OutputRef, Result, Value, closure_plan, collect,
+    BuildPlan, Context, Error, OutputRef, Result, Value, collect, finish_plan,
     flatten_declarations, list, run_entry, string,
 };
 use ruix_common::{
@@ -175,13 +175,7 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
     // Package definitions, lowered (and validated) as a module's are.
     let mut declarations = Vec::new();
     flatten_declarations(list(get("definitions")?)?, &mut declarations, 0)?;
-    let mut ctx = Context {
-        origins: BTreeMap::new(),
-        packages: BTreeMap::new(),
-        sources: BTreeMap::new(),
-        built: BTreeMap::new(),
-        active: BTreeSet::new(),
-    };
+    let mut ctx = Context::new();
     if !collect(&mut ctx, &declarations)?.is_empty() {
         return Err(Error(
             "operating-system definitions take package declarations, not roots".into(),
@@ -480,7 +474,38 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
         .values()
         .map(|(_, path)| (basename(path), path.clone()))
         .collect();
-    let plan = closure_plan(&ctx, references)?;
+    let plan = finish_plan(&mut ctx, references)?;
+    // For `ruix system describe`: the identities of the closure's packages
+    // (`security:<output>` = `<CPE> [fixed CVE ...]`) and the replacements
+    // (`replaced:<old output>` = `<new output>`).
+    let path_of = |r: &OutputRef| -> Result<String> {
+        let d = plan
+            .derivations
+            .iter()
+            .find(|d| d.id().ok().as_deref() == Some(r.id.as_str()))
+            .ok_or_else(|| Error("plan derivation missing".into()))?;
+        d.output_path(&r.output).map_err(|e| Error(e.to_string()))
+    };
+    for d in &plan.derivations {
+        let id = d.id().map_err(|e| Error(e.to_string()))?;
+        if let Some(identity) = plan.identities.get(&id) {
+            for output in d.outputs.keys() {
+                let path = d.output_path(output).map_err(|e| Error(e.to_string()))?;
+                let mut value = identity.cpe.clone();
+                for cve in &identity.fixed {
+                    value.push(' ');
+                    value.push_str(cve);
+                }
+                provenance.insert(format!("security:{}", basename(&path)), value);
+            }
+        }
+    }
+    for r in &plan.replacements {
+        provenance.insert(
+            format!("replaced:{}", basename(&path_of(&r.old)?)),
+            basename(&path_of(&r.new)?),
+        );
+    }
     let manifest = SystemManifest {
         ir_version: 2,
         name: host.clone(),
