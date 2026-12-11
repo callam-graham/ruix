@@ -150,3 +150,7 @@ cost.
 - *Guix:* every build system has a check phase, on by default; `#:tests? #f` turns it off.
 - *ruix:* the same for new packages (`gnu-package` runs `make check` in the build), and turning tests off takes a written reason (`without-tests`), recorded in the build. The recorded bootstrap packages keep separate `<name>-check` derivations, since a test step would change their recorded outputs.
 
+**glibc and dynamic linking for packages; pure Rust, statically linked, for ruix's own programs** (decided 2026-12-11; Phase 20).
+- *Guix:* glibc, dynamic linking, each binary's library paths fixed to store paths (RUNPATH), checked at build time.
+- *ruix:* the same for packages, so library fixes can be grafted and software written for glibc (including, later, desktop applications) works. Until Phase 20 everything was static against musl, which stays for the bootstrap. ruix's own programs and the maintainer's Rust services avoid C dependencies where they can and link their (CVE-checked) Rust crates statically. A linkage report says which store outputs are static and which load libraries at run time.
+- Over the long run, memory-safe libraries are the aim; no Rust C library is mature enough to replace glibc yet.

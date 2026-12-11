@@ -430,22 +430,31 @@ its scope and gate written out when it starts.
   build, as Guix's build systems do: a failing test fails the package. Not
   running them takes an explicit reason. The recorded bootstrap packages
   keep their separate `-check` derivations.
-- **Phase 20: linking and build systems.** Decide static versus dynamic
-  linking (and musl versus glibc), then add the CMake, Meson, Python, Go
-  and Cargo build systems, each with its language's test convention. Node
-  is deliberately left out for now (its dependency ecosystem's security
-  record).
+- **Phase 20: glibc, dynamic linking and build systems.** Decided: glibc
+  and dynamic linking for packages, as Guix does (glibc built from source
+  on the bootstrap chain, RUNPATHs to store paths, checked at build time);
+  static pure-Rust builds for ruix's own programs; a linkage report
+  (static or dynamic, and against which libraries) for every output. Then
+  the CMake, Meson, Python, Go and Cargo build systems, each with its
+  language's test convention. Node is deliberately left out for now (its
+  dependency ecosystem's security record).
 - **Phase 21: service isolation as lightweight containers.** Strengthen
   the per-service sandbox towards what `guix shell --container` and
-  Guix's least-authority wrappers give: PID and network namespaces, only
-  the service's closure visible, cgroup resource limits, seccomp; a
-  reverse proxy service (Rust, with post-quantum TLS) in front of them.
+  Guix's least-authority wrappers give, as strictly as practical: PID,
+  network, IPC and UTS namespaces, only the service's closure visible,
+  cgroup resource limits, seccomp filters; services declared in the system
+  and composed as containers. A reverse proxy service (Rust, with
+  post-quantum TLS) in front of them, with ACME DNS-01 certificates for a
+  LAN domain. WebAssembly services are a later option.
 - **Phase 22: network security.** A declarative nftables firewall service;
-  WireGuard with Rosenpass (post-quantum key exchange, in Rust); a review
-  of mesh options (Yggdrasil is classical-only).
+  WireGuard with Rosenpass (post-quantum key exchange, in Rust); innernet
+  as a candidate mesh manager. Yggdrasil is set aside (classical-only
+  cryptography).
 - **Phase 23: local infrastructure.** A local substitute server and
   builder for the homelab; a hardware-support check of the maintainer's
-  machines against ruix's kernel configuration.
+  machines against ruix's kernel configuration
+  (`bootstrap/hardware-report.py`; its reports stay private and out of
+  the repository), and kernel support for what they need.
 - **Phase 24: CI.** Faster CI (evaluation, caching), and the design of a
   ruix-specific CI service in Rust (as Cuirass is for Guix).
 
