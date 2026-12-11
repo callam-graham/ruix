@@ -417,6 +417,10 @@ so the agent-facing guide is a first-class deliverable.
 - An agent given only the agent guide writes a new package recipe that
   passes `ruix check-recipes`, `ruix lint` and `ruix build`.
 
+The agent gate passed 2026-12-11 (`docs/phase18-records/agent-gate.md`:
+GNU time 1.10). The manual builds in `docs.yml`, which also checks the
+command reference and publishes to GitHub Pages.
+
 ### Later
 
 - Encrypted secrets in channels, agenix-style. They are written in Rust, using a post-quantum hybrid recipient: ML-KEM-768 with X25519, the format of age's `mlkem768x25519` recipient. Each machine has its own recipient key, and secrets are decrypted on the target machine into `/run/secrets`.

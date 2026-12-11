@@ -2,41 +2,51 @@
 
 [![ci](https://github.com/callam-graham/ruix/actions/workflows/ci.yml/badge.svg)](https://github.com/callam-graham/ruix/actions/workflows/ci.yml)
 [![chain](https://github.com/callam-graham/ruix/actions/workflows/chain.yml/badge.svg)](https://github.com/callam-graham/ruix/actions/workflows/chain.yml)
+[![docs](https://github.com/callam-graham/ruix/actions/workflows/docs.yml/badge.svg)](https://callam-graham.github.io/ruix/)
 
-ruix is an experimental declarative Linux distribution and package manager for
-servers and homelabs. The [plan](plan.md) describes the phased implementation.
-The current CLI evaluates a restricted Steel package language and builds its
-explicit derivations in the local namespace sandbox.
+ruix is a declarative, reproducible Linux distribution and package manager
+for servers and homelabs, after [GNU Guix](https://guix.gnu.org), written in
+Rust with package and system definitions in Steel (a Scheme).
 
-See [the Phase 2 guide](docs/phase2.md) for the package format, seed import,
-build commands, and the two-package example. [The contracts](docs/contracts.md)
-describe the store, sandbox requirements, and its development limitations.
+**[Read the manual](https://callam-graham.github.io/ruix/)** (source in
+[`docs/manual`](docs/manual/src/SUMMARY.md)): getting started, concepts, a
+cookbook, machines and services, writing packages, and the command
+reference.
 
-On Linux with Rust, Bubblewrap at `/usr/bin/bwrap`, and unprivileged namespaces,
-run `RUIX_TEST_AMBIENT=secret cargo test --workspace` for the implementation
-checks. Namespace tests fail if isolation cannot be created; they do not run
-builders on the host as a fallback.
+- **From source, reproducibly.** Everything is built from pinned source
+  archives, starting at a few hundred bytes of hex0 machine code (following
+  [live-bootstrap](https://github.com/fosslinux/live-bootstrap)) through GCC,
+  the kernel, Rust and ruix itself, bit for bit reproducibly. CI publishes
+  signed substitutes.
+- **Declared machines.** An `operating-system` with Guix-style service
+  types; atomic generations with roll-back; live switches and `ruix deploy`
+  over SSH; a Rust PID 1 (`steelman`) that runs services as their own
+  accounts in sandboxes.
+- **Security first.** Post-quantum signatures and key exchange throughout
+  (ML-DSA and ML-KEM hybrids), authenticated channels, secrets outside the
+  store, CVE checks against NVD and OSV, and grafts that reach dependants.
 
-## Status
+ruix is young and x86_64 only. [The roadmap](docs/roadmap-after-phase7.md)
+and [the plan](plan.md) record its phases; [design
+decisions](docs/design-decisions.md) where it differs from Guix and NixOS.
 
-ruix is a research project, not yet usable as a distribution. Package and
-system definitions are evaluated by Steel into a frozen IR; Rust owns the
-store, sandboxed builder, generations, activation and a PID 1 supervisor. A
-QEMU image boots two system generations and rolls back between them.
+## Writing packages
 
-ruix builds from source starting at a few hundred bytes of hex0
-([bootstrap plan](docs/phase7-bootstrap.md)), following
-[live-bootstrap](https://github.com/fosslinux/live-bootstrap) through GCC,
-the system packages, the kernel, Rust (through mrustc) and ruix itself,
-with only pinned source archives as inputs. The build is bit-for-bit
-reproducible, and the `chain` workflow publishes signed substitutes from
-GitHub's runners. On top of that, ruix has authenticated channels, per-user
-profiles, `ruix shell` and `ruix pack`, live system switches and `ruix
-deploy`, a shared-store daemon, grafts, and CVE checks for Rust crates
-(the roadmap's Phases 8–12, `docs/roadmap-after-phase7.md`).
+See [Writing packages](docs/manual/src/packages.md), or, for AI agents,
+the self-contained [Guide for agents](docs/manual/src/agents.md).
 
-[The comparison with Guix](docs/guix-comparison.md) (Phase 13) lists what
-ruix still lacks, ranked; security and real-machine gaps come first.
+## Developing ruix
+
+On Linux with Rust, Bubblewrap at `/usr/bin/bwrap` and unprivileged user
+namespaces:
+
+```sh
+cargo test --workspace
+cargo run -p ruix-cli -- check-recipes
+```
+
+[AGENTS.md](AGENTS.md) is the project guidance for contributors and coding
+agents.
 
 ## License
 

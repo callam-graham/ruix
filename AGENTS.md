@@ -1,5 +1,16 @@
 # ruix project guidance
 
+**Writing a package?** Follow [the guide for agents](docs/manual/src/agents.md)
+(rules, templates, validation loop, error table); `gnu-package`
+(`scheme/lib/build-system.scm`) covers configure/make packages, and
+`scheme/packages/hello.scm` is the worked example. **Documentation** is the
+mdBook manual in `docs/manual` (published to GitHub Pages by `docs.yml`).
+Commands are described once, in `crates/cli/src/help.rs`: after changing a
+command, update it and regenerate the reference with
+`ruix help --markdown > docs/manual/src/reference/commands.md` (CI fails on
+a stale one). New user-facing features get a manual section in the same
+change.
+
 ruix aims to be a declarative, reproducible Linux distribution and package
 manager for servers and homelabs. Read [the plan](plan.md) and the pinned
 [Guix manual](docs/reference/guix/README.md); Guix is the architectural
@@ -154,7 +165,9 @@ old new)` with automatic grafting of dependants (`crates/store/src/graft.rs`,
 (`crates/store/src/check.rs`), `system-check-step` test-suite derivations
 (`scheme/chains/checks.scm`), and the R4 record comparison in
 `reproduce-r4.yml`. Next: Phase 18, documentation for people and agents
-(GitHub Pages). Asymmetric cryptography must be
+(GitHub Pages). Phase 18 (2026-12-11): the manual (`docs/manual`), the generated
+command reference, `gnu-package`, and the agent guide, whose gate (a fresh
+agent packaging GNU time from the guide alone) passed. Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
 deliberately differs from Guix and NixOS; add an entry with each such

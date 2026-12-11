@@ -225,7 +225,20 @@ fn core_phase3_recipes_validate_deterministically_and_reject_malformed_variants(
     let checked = ok(run(&["check-recipes", "--scheme", path(&scheme)]));
     assert!(
         String::from_utf8_lossy(&checked.stdout)
-            .contains("checked 29 library file(s) and 30 recipe module(s)")
+            .contains("checked 30 library file(s) and 32 recipe module(s)")
     );
     assert!(String::from_utf8_lossy(&checked.stdout).contains("checked system "));
+}
+
+/// The agent guide shows the worked example inline (agents read the raw
+/// Markdown), so it must stay identical to the recipe CI evaluates.
+#[test]
+fn the_agent_guide_template_is_the_hello_recipe() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let guide = fs::read_to_string(root.join("docs/manual/src/agents.md")).unwrap();
+    let hello = fs::read_to_string(root.join("scheme/packages/hello.scm")).unwrap();
+    assert!(
+        guide.contains(&format!("```scheme\n{hello}```")),
+        "docs/manual/src/agents.md's Template A differs from scheme/packages/hello.scm"
+    );
 }

@@ -1,6 +1,7 @@
 mod channels;
 mod cve;
 mod daemon;
+mod help;
 mod image;
 mod import;
 mod lint;
@@ -318,80 +319,8 @@ fn open_store(
     ruix_store::Store::open(path).map_err(|e| format!("open store {path}: {e}"))
 }
 
-fn usage() -> &'static str {
-    concat!(
-        "usage: ruix build <module.scm> [--store <directory>] [--bwrap <absolute-path>]\n",
-        "                  [--substitute-urls \"<url> ...\" --trusted-keys <file>\n",
-        "                   | --substitutes <file> | --no-substitutes]\n",
-        "                  [--max-silent-time <seconds>] [--timeout <seconds>] [--keep-failed] [--keep-going]\n",
-        "                  [--source-mirrors \"<template> ...\"] [--no-grafts] [--check]\n",
-        "       ruix challenge <store-path | module.scm>... [--store <directory>]\n",
-        "                  [--substitute-urls \"<url> ...\" --trusted-keys <file> | --substitutes <file>]\n",
-        "       ruix log <store-path | derivation-id> [--store <directory>]\n",
-        "       ruix processes\n",
-        "       ruix pull [--channels <file>] [--commit <channel>=<commit>]... [--allow-downgrades]\n",
-        "       ruix pull --list-generations | --rollback | --switch-generation <n>\n",
-        "       ruix describe [--format text|lock] [--generation <n>]\n",
-        "       ruix time-machine [--channels <file>] [--commit <channel>=<commit>]... -- <command>...\n",
-        "       ruix install <package>... [--channel <name>] [--profile <name>] [--store <directory>]\n",
-        "       ruix upgrade [<name>...] [--profile <name>]\n",
-        "       ruix remove <name>... [--profile <name>]\n",
-        "       ruix list-generations | roll-back | switch-generation <n> [--profile <name>]\n",
-        "       ruix delete-generations [<n>...] [--profile <name>]\n",
-        "       ruix shell [<package>...] [--channel <name>] [--profile <name>] [--container [--network]]\n",
-        "                  [-- <command>...]\n",
-        "       ruix pack [<package>...] [--channel <name>] [--profile <name>] --output <file>\n",
-        "                  [--format tarball|oci] [--symlink <path>=<profile path>]...\n",
-        "                  [--entry-point <profile path>] [--tag <name:tag>]\n",
-        "       (a <package> is <module.scm> or <module.scm>:<root>; install, upgrade, shell\n",
-        "        and pack also take the build and substitute options)\n",
-        "       (eval, build, seeds, system build, check-recipes and check-repo take\n",
-        "        --channel <name> to read recipes from a pulled channel)\n",
-        "       ruix publish <store-path>... --secret-key <file> --to <directory>\n",
-        "                  [--part-size <bytes>] [--store <directory>]\n",
-        "       ruix substitute-key generate <name> --secret-out <file>\n",
-        "       ruix substitute-key resign --legacy-key <file> --secret-key <file> <info-file>...\n",
-        "       ruix eval <module.scm>\n",
-        "       ruix check-repo [--scheme <directory>]\n",
-        "       ruix check-recipes [--scheme <directory>]\n",
-        "       ruix import-seed <file> <sha256> <name> [--kind source|binary] [--store <directory>]\n",
-        "       ruix fetch-source <url> <sha256> <name> [--kind source|binary] [--store <directory>]\n",
-        "       ruix unpack-source <archive> <destination> <tar|tar.gz|tar.xz>\n",
-        "       ruix closure <store-path>... [--store <directory>]\n",
-        "       ruix seeds [--json] <module.scm> [--store <directory>]\n",
-        "       ruix seeds --inventory [--json] [--store <directory>]\n",
-        "       ruix gc [--dry-run] [--allow-no-roots] [--store <directory>]\n",
-        "       ruix root <add <name> <store-path>|remove <name>|list> [--store <directory>]\n",
-        "       ruix system build <os.scm> [--dry-run] [--store <directory>] [build options]\n",
-        "       ruix system import <manifest.json> --roots <json-file> [--store <directory>]\n",
-        "       ruix image <generation>... --kernel <file> --busybox <file> --init <file> --output <disk.img>\n",
-        "                  [--store <directory>] [--size-mib <n>] [--ssh-shim <store-path>]\n",
-        "                  [--tools <directory>] [--ruix <static ruix>]\n",
-        "       ruix image select <disk.img> <generation> [--tools <directory> [--store <directory>]]\n",
-        "       ruix system switch <generation> [--store <directory>] [--root <directory>]\n",
-        "                  [--socket <path>] [--no-bootloader] [--no-reload] [--allow-downgrades]\n",
-        "       ruix system describe <generation> [--cve] [--store <directory>]\n",
-        "       ruix system list-generations [--store <directory>]\n",
-        "       ruix system roll-back [--store <directory>] [--no-bootloader] [--no-reload]\n",
-        "       ruix system delete-generations [<number>|<id>...] [--store <directory>] [--no-bootloader]\n",
-        "       ruix system manifest [<generation>] [--store <directory>]\n",
-        "       ruix system install [<generation> <device>] [--store <directory>] [--size-mib <n>] [--yes]\n",
-        "       ruix system receive [--switch] [--store <directory>] [--authorized-keys <file>]\n",
-        "                  [--substitutes <file>] (a deployment on stdin)\n",
-        "       ruix store missing [--store <directory>] [--substitutes <file>] (paths on stdin)\n",
-        "       ruix store verify [--repair] [--store <directory>] [--substitute-urls \"<url> ...\" --trusted-keys <file> | --substitutes <file>]\n",
-        "       ruix lint <module.scm>... [--cargo-lock <file>] [--network] [--cve [--baseline <file>]]\n",
-        "       ruix refresh <module.scm>...\n",
-        "       ruix import crates <Cargo.lock> --name <list> [--origin <text>]\n",
-        "       ruix daemon [--store <directory>] [--socket <path>] [--substitutes <file>] [--bwrap <path>]\n",
-        "       ruix deploy <generation> --target <user@host> --secret-key <file> [--port <n>]\n",
-        "                  [--identity <file>] [--ssh-option <option>]... [--store <directory>]\n",
-        "                  [--remote-ruix <path>] [--secrets <directory>] [--no-switch]\n",
-        "                  [--allow-downgrades]\n",
-        "       ruix secrets install [--root <directory>] (from ruix deploy, on stdin)\n",
-        "       ruix ctl [--socket <path>] <status|start <name>|stop <name>|restart <name>\n",
-        "                  |action <name> <action>|poweroff|reboot|halt|suspend>"
-    )
+fn usage() -> String {
+    help::usage()
 }
 /// Remove boolean flags from `args`, rejecting duplicates.
 fn take_flags(
@@ -660,6 +589,11 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
         "store" if rest.first().is_some_and(|arg| arg == "verify") => store_verify(&rest[1..])?,
         "deploy" => system::deploy(rest)?,
         "challenge" => challenge(rest)?,
+        "help" | "--help" | "-h" => match rest {
+            [] => println!("{}", usage()),
+            [flag] if flag == "--markdown" => print!("{}", help::markdown()),
+            _ => return Err(usage()),
+        },
         "secrets" if rest.first().is_some_and(|arg| arg == "install") => {
             system::secrets_install(&rest[1..])?
         }

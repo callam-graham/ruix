@@ -1,0 +1,28 @@
+# Summary
+
+[Introduction](introduction.md)
+
+# Using ruix
+
+- [Getting started](getting-started.md)
+- [Concepts](concepts.md)
+- [Cookbook](cookbook.md)
+
+# Machines
+
+- [Operating systems and services](systems.md)
+- [Live systems and deployment](deployment.md)
+- [Security updates](security.md)
+
+# Packages
+
+- [Writing packages](packages.md)
+- [Guide for agents](agents.md)
+- [Profiles, shells and packs](profiles.md)
+- [Channels](channels.md)
+
+# Reference
+
+- [Commands](reference/commands.md)
+- [The recipe language](reference/language.md)
+- [Design decisions](reference/design-decisions.md)

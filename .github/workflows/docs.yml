@@ -1,0 +1,63 @@
+# The manual (Phase 18): builds docs/manual with mdBook on every push and
+# pull request, fails if the generated command reference is stale, and
+# publishes the book to GitHub Pages from main
+# (https://callam-graham.github.io/ruix/).
+name: docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  MDBOOK_VERSION: "0.4.52"
+  MDBOOK_SHA256: c0b903f01dd8f4edc644372ad2b80b1fdddd12552d37b6a098657cbd8eddd768
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: The command reference is current
+        run: |
+          cargo build -q -p ruix-cli --bin ruix
+          target/debug/ruix help --markdown > /tmp/commands.md
+          if ! diff -u docs/manual/src/reference/commands.md /tmp/commands.md; then
+            echo "::error::docs/manual/src/reference/commands.md is stale: run ruix help --markdown > docs/manual/src/reference/commands.md"
+            exit 1
+          fi
+      - name: mdBook (pinned release, checked by SHA-256)
+        run: |
+          archive="mdbook-v${MDBOOK_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSfLO "https://github.com/rust-lang/mdBook/releases/download/v${MDBOOK_VERSION}/${archive}"
+          echo "${MDBOOK_SHA256}  ${archive}" | sha256sum -c -
+          sudo tar -xzf "${archive}" -C /usr/local/bin mdbook
+      - run: mdbook build docs/manual
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs/manual/book
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

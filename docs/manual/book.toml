@@ -1,0 +1,14 @@
+[book]
+title = "ruix"
+description = "A declarative, reproducible Linux distribution for servers and homelabs"
+authors = ["The ruix contributors"]
+language = "en"
+src = "src"
+
+[build]
+create-missing = false
+
+[output.html]
+git-repository-url = "https://github.com/callam-graham/ruix"
+edit-url-template = "https://github.com/callam-graham/ruix/edit/main/docs/manual/{path}"
+site-url = "/ruix/"
