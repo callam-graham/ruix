@@ -34,13 +34,6 @@
       (list (seed-input "seed" builder) (package-input "a" source "out"))
       (list (ordinary-output "out")))))
 (define (module . declarations) (cons "module" declarations))
-(define (system name packages accounts files activation services)
-  (list "system" name packages accounts files activation services))
-(define (account name uid gid home shell) (list "account" name uid gid home shell))
-(define (static-file path content) (list "static-file" path content))
-(define (activate name argv inputs outputs) (list "activate" name argv inputs outputs))
-(define (service name executable argv environment requires)
-  (list "service" name executable argv environment requires))
 ;; This helper is itself an explicit static seed; unpacking runs as an ordinary
 ;; offline derivation with the archive and executable mounted as declared inputs.
 (define (unpack-source name system unpacker source format)

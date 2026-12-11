@@ -154,27 +154,9 @@ recipes with the bootstrap helpers:
   the graph-level rejection fixtures (`missing package`, `cycle`) were
   restored to their original intent.
 
-## Single-module system declarations (Phase 4)
+## System declarations
 
-`ruix system build <module.scm>` accepts one literal `(system ...)` expression.
-The `system` constructor takes a name, package definition list, account list,
-static-file list, activation list, and service list. `account` takes name,
-numeric literal uid/gid, home, and shell; `static-file` takes an absolute path
-and literal content; `activate` takes a name, argv, and package output reference
-lists (`"package:output"`); `service` takes a name, executable reference,
-argv, environment key/value pairs, and dependency names. Executables use the
-same `package:output` reference syntax. Package references must identify
-package declarations in that system expression. This is a single-module
-lowering into provisional `SystemManifest` IR; it does not execute packages or
-activate the generated generation. The package list may also contain the
-`origin`/`origin-tree` declarations its packages use: each package is lowered
-and validated exactly like a package module, its outputs are its declared
-outputs, and its provenance entry is `derivation:<derivation id>`. Definitions are literal constructor data;
-unknown shapes, host/stateful expressions, duplicate identities, missing
-references, and service dependency cycles fail evaluation.
+The Phase 4 `(system ...)` form and ordered system composition were
+replaced in Phase 15 by the `operating-system` form and Guix-style service
+composition: see `docs/operating-system.md`.
 
-## Ordered system composition
-
-`ruix system build <module.scm>...` accepts one or more literal `(system ...)` expressions in the order listed on the command line. A single module retains the same behavior. The system name must match across modules.
-
-Composition uses one deterministic merge rule: entities are keyed by their declared name (static files by absolute path). A repeated entity is accepted only when the complete lowered entity is identical; identical duplicates are idempotent, while changed or partial duplicates are rejected with the entity kind and key. This rejects changed account, file, action, service, and package definitions rather than combining their fields. Distinct entities accumulate in module order; keyed collections serialize in stable name/path order, and activation actions retain first-seen order. Package declarations are compared as complete literal constructor records. Runtime service `requires` names are unchanged during composition; missing references and cycles are checked against the merged service set, independently of module composition order.

@@ -106,7 +106,8 @@ fn phase1_gate() {
         b"hello"
     );
     let again = store.build(&p, bwrap).unwrap();
-    assert_eq!(again.reused.len(), 2);
+    // The root is already built, so its inputs are not even visited.
+    assert_eq!(again.reused.len(), 1);
     assert!(again.built.is_empty());
     let a_changed = drv(&seed, "a", &["write-out", "different"], None);
     assert_ne!(a.id().unwrap(), a_changed.id().unwrap());

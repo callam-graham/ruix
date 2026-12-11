@@ -75,7 +75,8 @@ fn steel_cli_builds_and_checks_the_graph() {
         b"hello"
     );
     let reused = ok(run(&["build", path(&module), "--store", path(&root)]));
-    assert!(text(&reused).contains("reused 2"));
+    // The built root is reused without visiting its input.
+    assert!(text(&reused).contains("reused 1"));
     ok(Command::new(env!("CARGO_BIN_EXE_ruix"))
         .current_dir(temp.path())
         .args(["import-seed", path(&seed), &hash, "fixture"])
@@ -224,6 +225,7 @@ fn core_phase3_recipes_validate_deterministically_and_reject_malformed_variants(
     let checked = ok(run(&["check-recipes", "--scheme", path(&scheme)]));
     assert!(
         String::from_utf8_lossy(&checked.stdout)
-            .contains("checked 26 library file(s) and 29 recipe module(s)")
+            .contains("checked 28 library file(s) and 29 recipe module(s)")
     );
+    assert!(String::from_utf8_lossy(&checked.stdout).contains("checked system "));
 }

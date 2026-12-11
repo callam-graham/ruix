@@ -359,7 +359,7 @@ fn usage() -> &'static str {
         "       ruix seeds --inventory [--json] [--store <directory>]\n",
         "       ruix gc [--dry-run] [--allow-no-roots] [--store <directory>]\n",
         "       ruix root <add <name> <store-path>|remove <name>|list> [--store <directory>]\n",
-        "       ruix system build <module.scm>... [--store <directory>] [--roots <json-file>]\n",
+        "       ruix system build <os.scm> [--dry-run] [--store <directory>] [build options]\n",
         "       ruix system import <manifest.json> --roots <json-file> [--store <directory>]\n",
         "       ruix image <generation>... --kernel <file> --busybox <file> --init <file> --output <disk.img>\n",
         "                  [--store <directory>] [--size-mib <n>] [--ssh-shim <store-path>]\n",
@@ -379,8 +379,10 @@ fn usage() -> &'static str {
         "       ruix daemon [--store <directory>] [--socket <path>] [--substitutes <file>] [--bwrap <path>]\n",
         "       ruix deploy <generation> --target <user@host> --secret-key <file> [--port <n>]\n",
         "                  [--identity <file>] [--ssh-option <option>]... [--store <directory>]\n",
-        "                  [--remote-ruix <path>] [--no-switch]\n",
-        "       ruix ctl [--socket <path>] <status|start <name>|stop <name>>"
+        "                  [--remote-ruix <path>] [--secrets <directory>] [--no-switch]\n",
+        "       ruix secrets install [--root <directory>] (from ruix deploy, on stdin)\n",
+        "       ruix ctl [--socket <path>] <status|start <name>|stop <name>|restart <name>\n",
+        "                  |action <name> <action>|poweroff|reboot|halt|suspend>"
     )
 }
 /// Remove boolean flags from `args`, rejecting duplicates.
@@ -602,6 +604,9 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
         "store" if rest.first().is_some_and(|arg| arg == "missing") => system::missing(&rest[1..])?,
         "store" if rest.first().is_some_and(|arg| arg == "verify") => store_verify(&rest[1..])?,
         "deploy" => system::deploy(rest)?,
+        "secrets" if rest.first().is_some_and(|arg| arg == "install") => {
+            system::secrets_install(&rest[1..])?
+        }
         "daemon" => daemon::daemon(rest)?,
         "processes" => daemon::processes(rest)?,
         "import" => import::import(rest)?,
@@ -724,7 +729,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             let (pos, opts) = options(rest, &["--socket"])?;
             if pos.is_empty() {
                 return Err(
-                    "usage: ruix ctl [--socket <path>] <status|start <name>|stop <name>>".into(),
+                    "usage: ruix ctl [--socket <path>] <status|start <name>|stop <name>|restart <name>|action <name> <action>|poweroff|reboot|halt|suspend>".into(),
                 );
             }
             let socket = opts
@@ -738,41 +743,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             }
             print!("{response}");
         }
-        "system" => {
-            let (sub, tail) = rest.split_first().ok_or_else(|| usage().to_owned())?;
-            if sub != "build" {
-                return Err(usage().into());
-            }
-            let (pos, opts) = options(tail, &["--store", "--roots"])?;
-            if pos.is_empty() {
-                return Err(usage().into());
-            }
-            let sources = pos
-                .iter()
-                .map(|p| fs::read_to_string(p).map_err(|e| format!("{p}: {e}")))
-                .collect::<Result<Vec<_>, _>>()?;
-            let refs = sources.iter().map(String::as_str).collect::<Vec<_>>();
-            let manifest = ruix_evaluator::compose_systems(&refs)
-                .map_err(|e| format!("compose system: {e}"))?;
-            let roots = match opts.get("--roots") {
-                Some(path) => {
-                    let bytes = fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-                    Some(
-                        serde_json::from_slice::<std::collections::BTreeMap<String, String>>(
-                            &bytes,
-                        )
-                        .map_err(|e| format!("invalid package roots JSON: {e}"))?,
-                    )
-                }
-                None => None,
-            };
-            let (_, path) = create_generation(
-                opts.get("--store").map(String::as_str).unwrap_or(".ruix"),
-                &manifest,
-                roots.as_ref(),
-            )?;
-            println!("{path}");
-        }
+        "system" if rest.first().is_some_and(|arg| arg == "build") => system_build(&rest[1..])?,
         "check-repo" => {
             let (pos, opts) = options(rest, &["--scheme"])?;
             if !pos.is_empty() {
@@ -811,10 +782,16 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                     scheme_files(&root.join(dir), &mut modules)?;
                 }
             }
+            // Operating-system entries.
+            let mut systems = Vec::new();
+            if root.join("systems").is_dir() {
+                scheme_files(&root.join("systems"), &mut systems)?;
+            }
             libraries.sort();
             modules.sort();
+            systems.sort();
             let mut lint_errors = Vec::new();
-            for f in libraries.iter().chain(&modules) {
+            for f in libraries.iter().chain(&modules).chain(&systems) {
                 let text = fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
                 for finding in ruix_evaluator::lint_recipe_text(&text) {
                     lint_errors.push(format!("{}: {finding}", f.display()));
@@ -830,6 +807,11 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             for f in &modules {
                 ruix_evaluator::evaluate_file(f).map_err(|e| format!("check-recipes: {e}"))?;
                 println!("checked {}", f.display());
+            }
+            for f in &systems {
+                ruix_evaluator::evaluate_operating_system_file(f)
+                    .map_err(|e| format!("check-recipes: {e}"))?;
+                println!("checked system {}", f.display());
             }
             println!(
                 "checked {} library file(s) and {} recipe module(s)",
@@ -1004,54 +986,15 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             std::io::copy(&mut file, &mut std::io::stdout()).map_err(|e| e.to_string())?;
         }
         "build" => {
-            let (rest, flags) =
-                take_flags(rest, &["--no-substitutes", "--keep-failed", "--keep-going"])?;
-            let (pos, opts) = options(
-                &rest,
-                &[
-                    "--store",
-                    "--bwrap",
-                    "--substitute-urls",
-                    "--trusted-keys",
-                    "--substitutes",
-                    "--max-silent-time",
-                    "--timeout",
-                    "--source-mirrors",
-                ],
-            )?;
+            let (rest, flags) = take_flags(rest, BUILD_FLAGS)?;
+            let (pos, opts) = options(&rest, BUILD_COMMAND_OPTIONS)?;
             if pos.len() != 1 {
                 return Err(usage().into());
             }
-            let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
             // Evaluate and validate before opening the store or starting a builder.
             let plan = ruix_evaluator::evaluate_file(Path::new(&pos[0]))
                 .map_err(|e| format!("evaluate module: {e}"))?;
-            let mut store =
-                ruix_store::Store::open(path).map_err(|e| format!("open store: {e}"))?;
-            let bwrap = Path::new(
-                opts.get("--bwrap")
-                    .map(String::as_str)
-                    .unwrap_or("/usr/bin/bwrap"),
-            );
-            let substituter = substituter(&opts, &flags)?;
-            let mut settings = build_settings(&opts, &flags)?;
-            settings.unpack_tool = unpack_tool(bwrap);
-            store.set_build_settings(settings);
-            let result = store
-                .build_with(&plan, bwrap, substituter.as_ref())
-                .map_err(|e| format!("build: {e}"))?;
-            eprintln!(
-                "built {}, substituted {}, reused {} derivation(s)",
-                result.built.len(),
-                result.substituted.len(),
-                result.reused.len()
-            );
-            if !result.failed.is_empty() {
-                for (id, error) in &result.failed {
-                    eprintln!("ruix: failed {id}: {error}");
-                }
-                return Err(format!("{} derivation(s) failed", result.failed.len()));
-            }
+            let store = build_plan(&plan, &opts, &flags)?;
             for root in plan.roots {
                 let meta = store
                     .output_metadata(&root.id, &root.output)
@@ -1064,6 +1007,100 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
     }
     Ok(())
 }
+const BUILD_FLAGS: &[&str] = &["--no-substitutes", "--keep-failed", "--keep-going"];
+/// `ruix build`'s options: [`BUILD_OPTIONS`] and the build settings.
+const BUILD_COMMAND_OPTIONS: &[&str] = &[
+    "--store",
+    "--bwrap",
+    "--substitute-urls",
+    "--trusted-keys",
+    "--substitutes",
+    "--max-silent-time",
+    "--timeout",
+    "--source-mirrors",
+];
+
+/// Build `plan` in the store `--store` (default `.ruix`) with `ruix
+/// build`'s options; returns the store.
+fn build_plan(
+    plan: &ruix_common::BuildPlan,
+    opts: &std::collections::BTreeMap<String, String>,
+    flags: &std::collections::BTreeSet<String>,
+) -> Result<ruix_store::Store, String> {
+    let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+    let mut store = ruix_store::Store::open(path).map_err(|e| format!("open store: {e}"))?;
+    let bwrap = Path::new(
+        opts.get("--bwrap")
+            .map(String::as_str)
+            .unwrap_or("/usr/bin/bwrap"),
+    );
+    let substituter = substituter(opts, flags)?;
+    let mut settings = build_settings(opts, flags)?;
+    settings.unpack_tool = unpack_tool(bwrap);
+    store.set_build_settings(settings);
+    let result = store
+        .build_with(plan, bwrap, substituter.as_ref())
+        .map_err(|e| format!("build: {e}"))?;
+    eprintln!(
+        "built {}, substituted {}, reused {} derivation(s)",
+        result.built.len(),
+        result.substituted.len(),
+        result.reused.len()
+    );
+    if !result.failed.is_empty() {
+        for (id, error) in &result.failed {
+            eprintln!("ruix: failed {id}: {error}");
+        }
+        return Err(format!("{} derivation(s) failed", result.failed.len()));
+    }
+    Ok(store)
+}
+
+/// `ruix system build <os.scm> [build options]`: evaluate an
+/// `operating-system`, build (or substitute) every package it refers to
+/// and create its generation. Prints the generation's ID.
+fn system_build(rest: &[String]) -> Result<(), String> {
+    let (rest, dry_run) = take_flags(rest, &["--dry-run"])?;
+    let (rest, flags) = take_flags(&rest, BUILD_FLAGS)?;
+    let (pos, opts) = options(&rest, BUILD_COMMAND_OPTIONS)?;
+    let [file] = pos.as_slice() else {
+        return Err(usage().into());
+    };
+    let os = ruix_evaluator::evaluate_operating_system_file(Path::new(file))
+        .map_err(|e| format!("evaluate operating system: {e}"))?;
+    if !dry_run.is_empty() {
+        // The generation's packages, and which the store lacks.
+        let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+        let store = ruix_store::Store::open_read_only(path).ok();
+        for store_path in os.roots.values() {
+            let present = store
+                .as_ref()
+                .and_then(|s| s.backing_path(store_path).ok())
+                .is_some_and(|p| p.exists());
+            println!(
+                "{} {store_path}",
+                if present { "present" } else { "missing" }
+            );
+        }
+        return Ok(());
+    }
+    let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+    if let Some(client) = store_daemon(path) {
+        // The daemon builds with its own substitutes and sandbox.
+        let response = client.request(serde_json::json!({"op": "build", "plan": os.plan}))?;
+        if let Some(failed) = response["failed"].as_array().filter(|f| !f.is_empty()) {
+            let errors: Vec<&str> = failed.iter().filter_map(|f| f["error"].as_str()).collect();
+            return Err(format!("build: {}", errors.join("; ")));
+        }
+    } else {
+        drop(build_plan(&os.plan, &opts, &flags)?);
+    }
+    let (id, generation) = create_generation(path, &os.manifest, Some(&os.roots))?;
+    eprintln!("ruix: generation {generation}");
+    println!("{id}");
+    Ok(())
+}
+
 /// The daemon serving the store at `path`, when this process must change
 /// that store through it: the daemon's account owns it and we do not.
 pub(crate) fn store_daemon(path: &str) -> Option<daemon::Client> {

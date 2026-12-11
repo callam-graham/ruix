@@ -124,7 +124,19 @@ kernel; `docs/phase14-records/`): `ruix daemon` serves as `ruix-daemon`
 (`--max-silent-time`, `--timeout`), logs (`ruix log`), `ruix processes`,
 `ruix store verify [--repair]`, source mirrors, sandboxed unpacking, Git
 sources, post-quantum TLS and signatures (`ruix-crypto`; substitutes
-`ruix-github-2`, channel key `ruix-dev-2`). Next: Phase 15. Asymmetric cryptography must be
+`ruix-github-2`, channel key `ruix-dev-2`). Phase 15 (`docs/operating-system.md`)
+passed its gate (2026-12-11, `bootstrap/test-qemu-homelab.sh` with
+`RUIX_HOMELAB` and `RUIX_BWRAP`; `docs/phase15-records/`): the Steel
+`operating-system` form and Guix-style service types (`scheme/core/system.scm`,
+lowered by `crates/evaluator/src/os.rs`; entries in `scheme/systems/`, service
+types in `scheme/lib/services/`), `ruix system build <os.scm> [--dry-run]`,
+manifest version 2, services as their own accounts in a sandbox
+(`crates/supervisor/src/sandbox.rs`), out-of-store secrets (`ruix deploy
+--secrets`, `ruix secrets install`, ramfs `/run/secrets`), and the `steelman`
+lifecycle (`crates/supervisor/src/system.rs`: boot setup, activation,
+poweroff/reboot/halt/suspend, restart and actions; SIGTERM reboots as in
+BusyBox). The homelab's system is `scheme/systems/homelab.scm` in the private
+channel. Next: Phase 16. Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
 deliberately differs from Guix and NixOS; add an entry with each such

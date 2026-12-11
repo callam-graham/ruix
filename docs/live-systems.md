@@ -4,6 +4,11 @@ Roadmap Phase 11. It covers changing a running ruix machine without a
 reboot, deploying to one over SSH, installing onto a disk, and sharing one
 store among the machine's users.
 
+Generations come from an `operating-system` (Phase 15, `ruix system build`;
+see `docs/operating-system.md`) or from a manifest (`ruix system import`).
+`ruix deploy --secrets <dir>` also sends the system's secrets into the
+target's RAM-only `/run/secrets`.
+
 ## The machine's store
 
 `ruix image` writes a real store at `/ruix` on the machine:

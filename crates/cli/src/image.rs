@@ -688,6 +688,10 @@ pub(crate) fn write_view(
             .entry(account.home.clone())
             .or_insert((account.uid, account.gid));
     }
+    // root is always an account (see `account_databases`).
+    if !generation.manifest.accounts.contains_key("root") {
+        homes.entry("/root".to_owned()).or_insert((0, 0));
+    }
     Ok((profile_dirs, homes))
 }
 
@@ -802,7 +806,11 @@ fn assemble_root(
             }
             None => "vmlinuz".into(),
         };
-        conf.push_str(&label_entry(&generation.id, &file));
+        conf.push_str(&label_entry(
+            &generation.id,
+            &file,
+            &generation.manifest.kernel_arguments,
+        ));
     }
 
     let initrd = scratch.join("initrd");
@@ -1206,9 +1214,12 @@ pub fn select(image: &Path, label: &str, mcopy: &Path) -> Result<(), String> {
 /// Rewrite the `DEFAULT` line of a Syslinux configuration.
 /// The Syslinux entry booting generation `id` with the boot partition's
 /// kernel file `kernel`.
-pub fn label_entry(id: &str, kernel: &str) -> String {
+/// A generation's Syslinux entry; `arguments` are its manifest's extra
+/// kernel arguments.
+pub fn label_entry(id: &str, kernel: &str, arguments: &[String]) -> String {
+    let extra: String = arguments.iter().map(|a| format!(" {a}")).collect();
     format!(
-        "LABEL {id}\n  LINUX /{kernel}\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL={ROOT_LABEL} rw ruix_generation={id}\n"
+        "LABEL {id}\n  LINUX /{kernel}\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL={ROOT_LABEL} rw ruix_generation={id}{extra}\n"
     )
 }
 

@@ -368,8 +368,14 @@ pub fn resolve_channel_args(args: Vec<String>) -> Result<Vec<String>, String> {
                     out.push(arg.clone());
                     takes_value = false;
                 } else if arg.starts_with("--") {
-                    takes_value =
-                        !matches!(arg.as_str(), "--json" | "--inventory" | "--no-substitutes");
+                    takes_value = !matches!(
+                        arg.as_str(),
+                        "--json"
+                            | "--inventory"
+                            | "--no-substitutes"
+                            | "--keep-failed"
+                            | "--keep-going"
+                    );
                     out.push(arg.clone());
                 } else if arg.ends_with(".scm") {
                     out.push(inside(arg));

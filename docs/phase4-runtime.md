@@ -14,8 +14,9 @@ package-ID-to-store-path map. It verifies every manifest package has exactly
 one resolved root and records the sorted paths in the immutable generation's
 `references.json`; the simpler `create_generation` accepts only package values
 that are already logical store paths and rejects unresolved identifiers.
-`ruix system build ... --roots roots.json` accepts the same JSON map for the
-CLI path.
+`ruix system import <manifest.json> --roots roots.json` accepts the same
+JSON map for the CLI path; `ruix system build <os.scm>` (Phase 15,
+`docs/operating-system.md`) computes it from the operating system.
 
 `Store::gc` (`ruix gc --store DIR`) treats each symlink in `gc-roots/` as a
 retained generation root, reads that generation's `references.json`, and follows

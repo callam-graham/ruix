@@ -330,6 +330,11 @@ Not done:
 - Its token is readable only by that account and is absent from the store.
 - A reboot leaves the root file system clean.
 
+Gate passed 2026-12-11 (`bootstrap/test-qemu-homelab.sh`,
+`docs/phase15-records/homelab-gate.log`; reference
+`docs/operating-system.md`). Deferred: mapped devices (with LUKS), a system
+profile of several packages, encrypted secrets in the channel.
+
 ### Phase 16: Core system services
 
 **Scope:** What a real homelab machine needs to boot and run unattended.

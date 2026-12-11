@@ -134,7 +134,7 @@ fn boot_device() -> Result<String, String> {
 
 /// Make generation `id` the boot loader's default: add its Syslinux entry
 /// if missing and set `DEFAULT`, on the mounted boot partition.
-fn set_boot_default(id: &str, kernel: Option<&Path>) -> Result<(), String> {
+fn set_boot_default(id: &str, kernel: Option<&Path>, arguments: &[String]) -> Result<(), String> {
     let device = boot_device()?;
     let mount = tempfile::Builder::new()
         .prefix("ruix-boot-")
@@ -179,7 +179,7 @@ fn set_boot_default(id: &str, kernel: Option<&Path>) -> Result<(), String> {
             if !contents.ends_with('\n') {
                 contents.push('\n');
             }
-            contents.push_str(&image::label_entry(id, &file));
+            contents.push_str(&image::label_entry(id, &file, arguments));
         }
         let updated = image::select_in_config(&contents, id)?;
         let tmp = mount.path().join("syslinux.new");
@@ -255,7 +255,11 @@ fn switch_to(
         }
     };
     if bootloader {
-        set_boot_default(&generation.id, kernel.as_deref())?;
+        set_boot_default(
+            &generation.id,
+            kernel.as_deref(),
+            &generation.manifest.kernel_arguments,
+        )?;
     }
     Ok(format!(
         "switched from {previous} to {} ({services})",
@@ -522,6 +526,7 @@ pub fn deploy(rest: &[String]) -> Result<(), String> {
             "--identity",
             "--store",
             "--remote-ruix",
+            "--secrets",
         ],
     )?;
     let [id] = pos.as_slice() else {
@@ -601,7 +606,40 @@ pub fn deploy(rest: &[String]) -> Result<(), String> {
         closure.len()
     );
 
-    // 2. The deployment: manifest, roots, closure and signed archives.
+    // 2. The secrets, straight into the target's RAM-only /run/secrets
+    // (before switching, so the services needing them can start).
+    if !generation.manifest.secrets.is_empty() {
+        match opts.get("--secrets") {
+            Some(dir) => {
+                let lines = secret_lines(&generation.manifest, Path::new(dir))?;
+                let mut child = ssh(&["secrets", "install"])
+                    .stdin(Stdio::piped())
+                    .spawn()
+                    .map_err(|e| format!("run ssh: {e}"))?;
+                child
+                    .stdin
+                    .take()
+                    .unwrap()
+                    .write_all(lines.as_bytes())
+                    .map_err(|e| format!("send secrets: {e}"))?;
+                if !child.wait().map_err(|e| e.to_string())?.success() {
+                    return Err(format!("ssh {target}: ruix secrets install failed"));
+                }
+                eprintln!(
+                    "ruix: deploy {}: sent {} secret(s)",
+                    generation.id,
+                    generation.manifest.secrets.len()
+                );
+            }
+            None => eprintln!(
+                "ruix: deploy {}: no --secrets: services needing its {} secret(s) start only once they are sent",
+                generation.id,
+                generation.manifest.secrets.len()
+            ),
+        }
+    }
+
+    // 3. The deployment: manifest, roots, closure and signed archives.
     let dir = tempfile::Builder::new()
         .prefix("ruix-deploy-")
         .tempdir()
@@ -648,6 +686,88 @@ pub fn deploy(rest: &[String]) -> Result<(), String> {
     if !child.wait().map_err(|e| e.to_string())?.success() {
         return Err(format!("deploy to {target} failed"));
     }
+    Ok(())
+}
+
+/// The secrets `manifest` declares, read from `dir` (the file for
+/// `/run/secrets/a/b` is `<dir>/a/b`), as the JSON lines `ruix secrets
+/// install` reads: path, owner and group IDs, mode and base64 contents.
+fn secret_lines(manifest: &ruix_common::SystemManifest, dir: &Path) -> Result<String, String> {
+    use base64::Engine;
+    let mut lines = String::new();
+    for (path, secret) in &manifest.secrets {
+        let relative = path
+            .strip_prefix(ruix_common::SECRETS_DIR)
+            .unwrap_or(path)
+            .trim_start_matches('/');
+        let file = dir.join(relative);
+        let bytes =
+            fs::read(&file).map_err(|e| format!("secret {path}: {}: {e}", file.display()))?;
+        let uid = manifest
+            .account_uid(&secret.owner)
+            .ok_or_else(|| format!("secret {path}: unknown owner {}", secret.owner))?;
+        let gid = manifest
+            .group_gid(&secret.group)
+            .ok_or_else(|| format!("secret {path}: unknown group {}", secret.group))?;
+        let line = serde_json::json!({
+            "path": path,
+            "uid": uid,
+            "gid": gid,
+            "mode": secret.mode,
+            "data": base64::engine::general_purpose::STANDARD.encode(bytes),
+        });
+        lines.push_str(&line.to_string());
+        lines.push('\n');
+    }
+    Ok(lines)
+}
+
+/// `ruix secrets install [--root DIR]`: install the secrets on stdin (JSON
+/// lines from `ruix deploy --secrets`) into `/run/secrets`, which
+/// `steelman` keeps in RAM. They never touch a disk here.
+pub fn secrets_install(rest: &[String]) -> Result<(), String> {
+    use base64::Engine;
+    let (pos, opts) = crate::options(rest, &["--root"])?;
+    if !pos.is_empty() {
+        return Err(crate::usage().into());
+    }
+    let root = PathBuf::from(opts.get("--root").map(String::as_str).unwrap_or("/"));
+    let mut count = 0;
+    for line in std::io::stdin().lock().lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        if line.is_empty() {
+            continue;
+        }
+        let entry: serde_json::Value =
+            serde_json::from_str(&line).map_err(|e| format!("secrets: {e}"))?;
+        let field = |name: &str| {
+            entry[name]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| format!("secrets: bad {name}"))
+        };
+        let path = entry["path"].as_str().ok_or("secrets: no path")?;
+        let mode = field("mode")?;
+        if mode & 0o007 != 0 || mode > 0o777 {
+            return Err(format!(
+                "secret {path}: mode {mode:o} is open to other accounts"
+            ));
+        }
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(entry["data"].as_str().ok_or("secrets: no data")?)
+            .map_err(|e| format!("secret {path}: {e}"))?;
+        ruix_supervisor::system::install_secret(
+            &root,
+            path,
+            field("uid")?,
+            field("gid")?,
+            mode,
+            &data,
+        )
+        .map_err(|e| format!("secret {path}: {e}"))?;
+        count += 1;
+    }
+    eprintln!("ruix: installed {count} secret(s)");
     Ok(())
 }
 

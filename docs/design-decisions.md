@@ -103,9 +103,27 @@ cost.
 - *Why:* the simplest image that QEMU's gates can test.
 - *Expected to change* when real hardware needs UEFI.
 
-**Secrets stay out of the store** (decided 2026-12-10, not yet implemented).
+**Secrets stay out of the store** (decided 2026-12-10; implemented in Phase 15).
 - *Guix and NixOS:* a file path outside the store by convention. NixOS users commonly add agenix or sops-nix.
-- *Plan:* declared secret files with an owner and mode, delivered by `ruix deploy` into a RAM-only `/run/secrets`, with encrypted secrets in the channel later.
+- *ruix:* the system declares each secret's path under `/run/secrets`, owner, group and mode (never readable by other accounts). `ruix deploy --secrets <dir>` streams the contents over SSH straight into `/run/secrets`, a ramfs (RAM only, never swapped). A service lists the secrets it needs and is not started until they are present.
+- *Consequence:* after a reboot, secrets are gone until the next deploy; the services needing them wait. Encrypted secrets in the channel (agenix-style, post-quantum) are planned to remove that step.
+
+**Account IDs are explicit** (decided 2026-12-11).
+- *Guix:* system accounts get IDs allocated at activation, recorded on the machine.
+- *NixOS:* a mix of fixed IDs and stateful allocation.
+- *Why:* the manifest alone determines who owns what, so file ownership never depends on the order accounts were first created. Service types declare their accounts' IDs (cyhm uses 950); a clash is an evaluation error.
+
+**Services run as root only when they say so** (decided 2026-12-11).
+- *Guix:* a Shepherd service runs as root unless it changes user itself.
+- *NixOS:* systemd units run as root unless they set `User=`.
+- *Why:* a `steelman-service` must name its `(user ...)`; there is no default. Services are also sandboxed by default (private mount namespace, read-only system except declared writable paths, private `/tmp`, an empty capability bounding set apart from declared capabilities, `no_new_privs`); `(no-sandbox)` opts out (OpenSSH's server, which must switch accounts).
+
+**`steelman` follows BusyBox's PID 1 signals** (decided 2026-12-11).
+- SIGTERM and Ctrl-Alt-Del reboot, SIGUSR2 powers off, SIGUSR1 halts, so the machine's `reboot`, `poweroff` and `halt` work. Before Phase 15, SIGTERM powered off.
+
+**The `operating-system` form follows Guix, with Steel's limits** (decided 2026-12-11).
+- Fields and the service model (service types, extensions, compose and extend, folded to root types) are Guix's.
+- *Differences:* packages are referred to by name (`(file-append "cyhm-1.0.0" "/bin/cyhm")`), since recipes declare packages rather than binding package objects; records with many optional fields take options (`(user "cyhm")`) instead of Guix's keyword syntax; the system profile is one profile package for now.
 
 **Builds and services run unprivileged by default** (decided 2026-12-10; builds done in Phase 14, services in Phase 15).
 - *Builds:* the daemon runs as its own account (`ruix-daemon`), which is Guix's preferred mode. A root helper keeps only the job of creating per-user profile directories. Root itself changes the daemon's store only through the daemon.

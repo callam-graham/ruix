@@ -1,0 +1,46 @@
+built 2, substituted 0, reused 8 derivation(s)
+ruix: generation /ruix/store/0eb5340c77b1e31a9601-homelab-generation
+built 2, substituted 0, reused 8 derivation(s)
+ruix: generation /ruix/store/c0ea7ee343e17bfc8438-homelab-generation
+generations: first 0eb5340c77b1e31a96016ce660ac6ad035c63b4c0b56b15092d1415d354bceda (homelab-profile), grafted c0ea7ee343e17bfc8438d752a6ac301e2c1f1782b0aa6634305d1833abd9fa72 (homelab-profile-grafted)
+first boot: sshd running; cyhm waits for its token (not in the image)
+ruix: deploy 0eb5340c77b1e31a96016ce660ac6ad035c63b4c0b56b15092d1415d354bceda: 0 of 15 store path(s) to send
+ruix: installed 1 secret(s)
+ruix: deploy 0eb5340c77b1e31a96016ce660ac6ad035c63b4c0b56b15092d1415d354bceda: sent 1 secret(s)
+ruix: received 0 store path(s); generation 0eb5340c77b1e31a96016ce660ac6ad035c63b4c0b56b15092d1415d354bceda
+switched from 0eb5340c77b1e31a96016ce660ac6ad035c63b4c0b56b15092d1415d354bceda to 0eb5340c77b1e31a96016ce660ac6ad035c63b4c0b56b15092d1415d354bceda (ok kept=sshd stopped= started=cyhm)
+Uid:	950	950	950	950
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+NoNewPrivs:	1
+token -r--------    1 950      950             32 Dec 11 13:02 /run/secrets/cyhm/token
+secrets drwx--x--x    2 0        0                0 Dec 11 13:02 /run/secrets/cyhm
+state drwx------    2 950      950           4096 Dec 11 13:02 /var/lib/cyhm
+ramfs /run/secrets ramfs rw,nosuid,nodev,noexec,relatime,mode=711 0 0
+cyhm:x:950:950::/var/lib/cyhm:/bin/false
+hostname homelab
+first: cyhm runs as cyhm (uid 950) with no_new_privs and no capabilities; its token is
+       /run/secrets/cyhm/token (ramfs, mode 400, owner cyhm) and nowhere under /etc or /var
+first: 401 without the token or with a wrong one; POST /v1/polish -> {"text":"hello from the homelab","raw":"hello from the homelab","profile":"raw","polished":false,"warnings":[],"stt_ms":0,"llm_ms":0,"speech_dbfs":null,"silent":false}
+ruix: deploy c0ea7ee343e17bfc8438d752a6ac301e2c1f1782b0aa6634305d1833abd9fa72: 2 of 15 store path(s) to send
+ruix: installed 1 secret(s)
+ruix: deploy c0ea7ee343e17bfc8438d752a6ac301e2c1f1782b0aa6634305d1833abd9fa72: sent 1 secret(s)
+ruix: substituting /ruix/store/i2pk2jgvqq6xywaskbkvlzzobjl4h7v35rdpsx7dqdvschzzmsla-cyhm-config-1.1-out from file:///tmp/receive-UZkfPu/deployment/substitutes
+ruix: substituting /ruix/store/nibqw4dmz6i537fwjpr4smi45qga7x66gvur7rtcgexhrux6x6gq-homelab-profile-grafted-out from file:///tmp/receive-UZkfPu/deployment/substitutes
+ruix: received 2 store path(s); generation c0ea7ee343e17bfc8438d752a6ac301e2c1f1782b0aa6634305d1833abd9fa72
+switched from 0eb5340c77b1e31a96016ce660ac6ad035c63b4c0b56b15092d1415d354bceda to c0ea7ee343e17bfc8438d752a6ac301e2c1f1782b0aa6634305d1833abd9fa72 (ok kept=sshd stopped=cyhm started=cyhm)
+grafted: deployed live (sshd kept, cyhm replaced); configuration 1.1's raw-gpu answers
+grafted: ruix ctl restart cyhm
+ok
+root file system clean (state valid, no journal recovery needed)
+reboot: services stopped, / remounted read-only; the token is not on the disk or in the store
+ruix: deploy c0ea7ee343e17bfc8438d752a6ac301e2c1f1782b0aa6634305d1833abd9fa72: 0 of 15 store path(s) to send
+ruix: installed 1 secret(s)
+ruix: deploy c0ea7ee343e17bfc8438d752a6ac301e2c1f1782b0aa6634305d1833abd9fa72: sent 1 secret(s)
+ruix: received 0 store path(s); generation c0ea7ee343e17bfc8438d752a6ac301e2c1f1782b0aa6634305d1833abd9fa72
+after the reboot: cyhm waited for its token, and serves once it is deployed again
+ok
+root file system clean (state valid, no journal recovery needed)
+Phase 15 homelab gate passed
+kept $HOME/ruix-tmp/p15/tmp/tmp.TnxxO4EHll
+exit 0

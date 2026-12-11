@@ -385,6 +385,16 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **Phase 15 — 2026-12-11 (gate passed):**
+  - **`operating-system`** (`docs/operating-system.md`): Guix's fields (host name, time zone, locale, kernel and arguments, initrd, bootloader, file systems, swap, users and groups, packages, substitutes, deployment keys, services) and service model (service types with extensions, compose and extend, folded to root types) in `scheme/core/system.scm`; `ruix system build <os.scm>` evaluates it (`ruix-evaluator`'s `os` module resolves `@{package:output}` references to store paths), builds or substitutes the packages and creates the generation. The never-finished Phase 4 `(system ...)` form and composition are removed. `scheme/systems/` entries are checked by `ruix check-recipes`.
+  - **Manifest version 2:** host name, kernel arguments, groups, file systems, swap, secrets; per service isolation, writable paths, capabilities, required secrets, working directory and actions. Version 1 manifests keep their IDs.
+  - **Services:** `steelman` now runs each service as its account (it ignored `user` before). Sandbox by default: private mount namespace, read-only system except writable paths, private `/tmp`, empty bounding set apart from kept capabilities, `no_new_privs`; root and `(no-sandbox)` are explicit. Service types in the ruix channel: OpenSSH (post-quantum host key and key exchange by default) and cyhm.
+  - **Secrets:** declared by path, owner and mode; `ruix deploy --secrets` streams them to `ruix secrets install` into a ramfs `/run/secrets`; services wait for their secrets.
+  - **`steelman` lifecycle:** tmpfs `/run`, host name, file systems, swap and activation at boot (activation also on reload); `restart`, `action`, `poweroff`, `reboot`, `halt`, `suspend` on the control socket; BusyBox's signals; orderly stop, unmount and read-only remount of `/`.
+  - **Builds:** a derivation whose outputs are registered is reused without visiting its inputs, and sources are fetched only for derivations still to build (a system build had been downloading the whole chain's sources).
+  - **Gate:** `bootstrap/test-qemu-homelab.sh` (now the Phase 15 gate; record `docs/phase15-records/homelab-gate.log`): the private channel's homelab `operating-system` boots; cyhm runs as uid 950 with no capabilities and `no_new_privs`, waits for its token, and serves once `ruix deploy --secrets` sends it (mode 400, owner cyhm, ramfs); the graft deploys live; after `ruix ctl reboot` the ext4 root is clean and the token is neither on the disk image nor in the store; after the reboot cyhm waits until the token is deployed again; `poweroff` is clean too. All SSH is ML-KEM with `ssh-mldsa44-ed25519` keys.
+  - **Not yet:** mapped devices (with LUKS), a system profile of several packages, encrypted secrets in the channel (agenix-style), user services.
+  - **Next:** Phase 16.
 - **Phase 14 — 2026-12-10/11 (complete):**
   - **Rename and daemon:**
     - `ruix-init` is now `steelman`.

@@ -274,14 +274,19 @@ impl Store {
         // substitutes, this happens per derivation, only for those that are
         // built (build_one), so substituted outputs need no sources.
         if substituter.is_none() {
-            // Only the derivations the roots need: a plan may declare more.
+            // Only the derivations the roots need (a plan may declare more)
+            // and that are not built yet.
+            let mut seen = BTreeSet::new();
             let mut needed = BTreeSet::new();
             let mut pending: Vec<&str> = plan.roots.iter().map(|r| r.id.as_str()).collect();
             while let Some(id) = pending.pop() {
-                if !needed.insert(id.to_owned()) {
+                if !seen.insert(id.to_owned()) {
                     continue;
                 }
-                if let Some(d) = all.get(id) {
+                if let Some(d) = all.get(id)
+                    && self.registered_outputs(id, d)? != d.outputs.len()
+                {
+                    needed.insert(id.to_owned());
                     for input in d.inputs.values() {
                         if let Input::Derivation { id, .. } = input {
                             pending.push(id);
@@ -453,12 +458,14 @@ impl Store {
         // all registered (for example substituted as another's reference)
         // is reused, and one whose outputs are not is substituted, before
         // its inputs are realised.
+        // A derivation whose outputs are all registered is reused without
+        // realising its inputs.
+        if self.registered_outputs(id, d)? == d.outputs.len() {
+            report.reused.push(id.into());
+            done.insert(id.into());
+            return Ok(());
+        }
         if let Some(substituter) = substituter {
-            if self.registered_outputs(id, d)? == d.outputs.len() {
-                report.reused.push(id.into());
-                done.insert(id.into());
-                return Ok(());
-            }
             if self.substitute_derivation(id, d, substituter) {
                 report.substituted.push(id.into());
                 done.insert(id.into());
