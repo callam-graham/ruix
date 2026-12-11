@@ -42,7 +42,6 @@
      "PasswordAuthentication no\n"
      "KbdInteractiveAuthentication no\n"
      "PubkeyAuthentication yes\n"
-     "UsePAM no\n"
      "SshdSessionPath " (file-append (%ssh-config-ref config 1) "/libexec/sshd-session") "\n"
      "SshdAuthPath " (file-append (%ssh-config-ref config 1) "/libexec/sshd-auth") "\n")))
 

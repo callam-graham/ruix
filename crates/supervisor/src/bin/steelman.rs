@@ -13,8 +13,8 @@
 
 use ruix_common::SystemManifest;
 use ruix_supervisor::{
-    Supervisor, SupervisorConfig, apply_static_files, install_pid1_signal_handlers, serve_control,
-    system,
+    Supervisor, SupervisorConfig, apply_manifest_files, install_pid1_signal_handlers,
+    serve_control, system,
 };
 use std::{
     env, fs,
@@ -113,7 +113,7 @@ fn main() -> ExitCode {
             eprintln!("steelman: {error}");
         }
     }
-    for error in apply_static_files(Path::new("/"), &manifest.static_files) {
+    for error in apply_manifest_files(Path::new("/"), &manifest) {
         eprintln!("steelman: {error}");
     }
     for error in system::activate(

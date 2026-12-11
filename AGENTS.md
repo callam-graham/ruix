@@ -136,7 +136,16 @@ manifest version 2, services as their own accounts in a sandbox
 lifecycle (`crates/supervisor/src/system.rs`: boot setup, activation,
 poweroff/reboot/halt/suspend, restart and actions; SIGTERM reboots as in
 BusyBox). The homelab's system is `scheme/systems/homelab.scm` in the private
-channel. Next: Phase 16. Asymmetric cryptography must be
+channel. Phase 16 passed its gate (2026-12-11,
+`bootstrap/test-qemu-services.sh` with `RUIX_BWRAP`; `docs/phase16-records/`):
+DHCP, static networking, NTP and syslog service types
+(`scheme/lib/services/base.scm`; `busybox-1.38.0-ntpd` has its own build
+script so the recorded system BusyBox is unchanged), one-shot services,
+rotated service logs, `check-with` fsck, `ruix system list-generations`,
+`roll-back`, `delete-generations` (boot-partition pruning), `ruix system
+manifest`, channel commits in provenance and the downgrade check
+(`--allow-downgrades`). Version 2 systems configure their own network; the
+initramfs sets an address only for version 1 manifests. Next: Phase 17. Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
 deliberately differs from Guix and NixOS; add an entry with each such

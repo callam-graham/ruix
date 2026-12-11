@@ -366,8 +366,12 @@ fn usage() -> &'static str {
         "                  [--tools <directory>] [--ruix <static ruix>]\n",
         "       ruix image select <disk.img> <generation> [--tools <directory> [--store <directory>]]\n",
         "       ruix system switch <generation> [--store <directory>] [--root <directory>]\n",
-        "                  [--socket <path>] [--no-bootloader] [--no-reload]\n",
+        "                  [--socket <path>] [--no-bootloader] [--no-reload] [--allow-downgrades]\n",
         "       ruix system describe <generation> [--store <directory>]\n",
+        "       ruix system list-generations [--store <directory>]\n",
+        "       ruix system roll-back [--store <directory>] [--no-bootloader] [--no-reload]\n",
+        "       ruix system delete-generations [<number>|<id>...] [--store <directory>] [--no-bootloader]\n",
+        "       ruix system manifest [<generation>] [--store <directory>]\n",
         "       ruix system install [<generation> <device>] [--store <directory>] [--size-mib <n>] [--yes]\n",
         "       ruix system receive [--switch] [--store <directory>] [--authorized-keys <file>]\n",
         "                  [--substitutes <file>] (a deployment on stdin)\n",
@@ -380,6 +384,7 @@ fn usage() -> &'static str {
         "       ruix deploy <generation> --target <user@host> --secret-key <file> [--port <n>]\n",
         "                  [--identity <file>] [--ssh-option <option>]... [--store <directory>]\n",
         "                  [--remote-ruix <path>] [--secrets <directory>] [--no-switch]\n",
+        "                  [--allow-downgrades]\n",
         "       ruix secrets install [--root <directory>] (from ruix deploy, on stdin)\n",
         "       ruix ctl [--socket <path>] <status|start <name>|stop <name>|restart <name>\n",
         "                  |action <name> <action>|poweroff|reboot|halt|suspend>"
@@ -459,9 +464,44 @@ fn scheme_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
     }
     Ok(())
 }
+static USED_CHANNELS: std::sync::Mutex<std::collections::BTreeMap<String, PathBuf>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// The commit checked out in a channel's directory (`-dirty` with
+/// uncommitted changes), if it is a Git work tree.
+fn channel_commit(dir: &Path) -> Option<String> {
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    let commit = git(&["rev-parse", "HEAD"])?;
+    let dirty =
+        git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());
+    Some(if dirty {
+        format!("{commit}-dirty")
+    } else {
+        commit
+    })
+}
+
 fn run() -> Result<(), String> {
-    // `channel:<name>/...` imports read that channel's recipes.
-    ruix_evaluator::set_channel_resolver(channels::channel_tree);
+    // `channel:<name>/...` imports read that channel's recipes; the
+    // channels used are recorded (`ruix system build` notes their commits).
+    ruix_evaluator::set_channel_resolver(|name| {
+        let dir = channels::channel_tree(name)?;
+        USED_CHANNELS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(name.to_owned(), dir.clone());
+        Ok(dir)
+    });
     run_args(env::args().skip(1).collect())
 }
 
@@ -592,6 +632,18 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             )?;
         }
         "system" if rest.first().is_some_and(|arg| arg == "switch") => system::switch(&rest[1..])?,
+        "system" if rest.first().is_some_and(|arg| arg == "list-generations") => {
+            system::list_generations(&rest[1..])?
+        }
+        "system" if rest.first().is_some_and(|arg| arg == "roll-back") => {
+            system::roll_back(&rest[1..])?
+        }
+        "system" if rest.first().is_some_and(|arg| arg == "delete-generations") => {
+            system::delete_generations(&rest[1..])?
+        }
+        "system" if rest.first().is_some_and(|arg| arg == "manifest") => {
+            system::manifest(&rest[1..])?
+        }
         "system" if rest.first().is_some_and(|arg| arg == "describe") => {
             system::describe(&rest[1..])?
         }
@@ -1066,8 +1118,21 @@ fn system_build(rest: &[String]) -> Result<(), String> {
     let [file] = pos.as_slice() else {
         return Err(usage().into());
     };
-    let os = ruix_evaluator::evaluate_operating_system_file(Path::new(file))
+    let mut os = ruix_evaluator::evaluate_operating_system_file(Path::new(file))
         .map_err(|e| format!("evaluate operating system: {e}"))?;
+    // The channel commits it was built from (`ruix system describe`, and
+    // the downgrade check of `switch` and `deploy`).
+    for (name, dir) in USED_CHANNELS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+    {
+        if let Some(commit) = channel_commit(dir) {
+            os.manifest
+                .provenance
+                .insert(format!("channel:{name}"), commit);
+        }
+    }
     if !dry_run.is_empty() {
         // The generation's packages, and which the store lacks.
         let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");

@@ -1,5 +1,5 @@
 ;; Phase 7 R6: the tools `ruix image` runs, built in the store on the R2
-;; toolchain instead of taken from the host: e2fsprogs (mke2fs, debugfs),
+;; toolchain instead of taken from the host: e2fsprogs (mke2fs, debugfs, e2fsck),
 ;; mtools (the FAT boot partition), NASM, and Syslinux (BIOS: mbr.bin and
 ;; the installer), statically against the system musl. e2fsprogs' and
 ;; Syslinux's hashes are the ones kernel.org publishes; mtools' archive was

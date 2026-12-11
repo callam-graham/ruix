@@ -292,14 +292,19 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
     }
 
     let mut static_files = BTreeMap::new();
+    let mut static_file_modes = BTreeMap::new();
     for entry in list(get("etc")?)? {
-        let x = fields(entry, "etc-file", 2)?;
+        let x = fields(entry, "etc-file", 3)?;
         let path = string(&x[0])?;
         if !path.starts_with("/etc/") {
             return Err(Error(format!("etc file {path} is not under /etc/")));
         }
         let text = r.resolve(string(&x[1])?)?;
         merge(&mut static_files, path, text, "etc file")?;
+        let mode = integer(&x[2], "etc file mode")?;
+        if mode != 0o644 {
+            merge(&mut static_file_modes, path, mode, "etc file mode")?;
+        }
     }
 
     let mut activation = Vec::new();
@@ -358,7 +363,7 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
 
     let mut services = BTreeMap::new();
     for entry in list(get("services")?)? {
-        let x = fields(entry, "steelman-service", 13)?;
+        let x = fields(entry, "steelman-service", 15)?;
         let name = string(&x[0])?;
         let mut environment = BTreeMap::new();
         for pair in list(&x[5])? {
@@ -391,12 +396,25 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
             );
         }
         let directory = string(&x[9])?;
+        let user = string(&x[2])?.to_owned();
+        // By default, the user's primary group.
+        let group = match string(&x[3])? {
+            "" => match accounts.get(&user) {
+                Some(account) => groups
+                    .iter()
+                    .find(|(_, g)| g.gid == account.gid)
+                    .map(|(name, _)| name.clone())
+                    .unwrap_or_else(|| "root".to_owned()),
+                None => "root".to_owned(),
+            },
+            named => named.to_owned(),
+        };
         let spec = ServiceSpec {
             command: r.resolve_all(strings(&x[1], "service command")?)?,
             environment,
             requires: strings(&x[4], "requirement")?.into_iter().collect(),
-            user: string(&x[2])?.to_owned(),
-            group: string(&x[3])?.to_owned(),
+            user,
+            group,
             restart_limit: integer(&x[10], "respawn limit")?,
             isolated: integer(&x[12], "isolation")? != 0,
             writable: strings(&x[6], "writable paths")?.into_iter().collect(),
@@ -404,6 +422,8 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
             secrets: strings(&x[8], "secrets")?.into_iter().collect(),
             working_directory: (!directory.is_empty()).then(|| directory.to_owned()),
             actions,
+            one_shot: integer(&x[13], "one-shot")? != 0,
+            stop_command: r.resolve_all(strings(&x[14], "stop command")?)?,
         };
         if services.insert(name.to_owned(), spec).is_some() {
             return Err(Error(format!("service {name} is defined twice")));
@@ -412,13 +432,19 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
 
     let mut file_systems = Vec::new();
     for entry in list(get("file-systems")?)? {
-        let x = fields(entry, "file-system", 5)?;
+        let x = fields(entry, "file-system", 6)?;
+        let check = string(&x[5])?;
         file_systems.push(FileSystemSpec {
             mount_point: string(&x[0])?.to_owned(),
             device: string(&x[1])?.to_owned(),
             fs_type: string(&x[2])?.to_owned(),
             options: strings(&x[3], "mount options")?,
             create_mount_point: integer(&x[4], "create-mount-point")? != 0,
+            check: if check.is_empty() {
+                None
+            } else {
+                Some(r.resolve(check)?)
+            },
         });
     }
     // The initramfs mounts the root file system by its label.
@@ -432,6 +458,14 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
         ));
     }
     let swap_devices = strings(get("swap-devices")?, "swap devices")?;
+    let log_rotation = match list(get("log-rotation")?)? {
+        [] => None,
+        [size, keep] => Some(ruix_common::LogRotation {
+            size: integer(size, "log size")? as u64,
+            keep: integer(keep, "logs kept")?,
+        }),
+        _ => return Err(Error("malformed service-log-rotation".into())),
+    };
     let kernel_arguments = strings(get("kernel-arguments")?, "kernel arguments")?;
 
     // Every referenced output is one of the generation's packages.
@@ -462,6 +496,8 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
         file_systems,
         swap_devices,
         secrets,
+        static_file_modes,
+        log_rotation,
     };
     manifest
         .validate()
@@ -602,6 +638,33 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(again.manifest.id().unwrap(), m.id().unwrap());
+    }
+
+    #[test]
+    fn one_shot_services_modes_checks_and_log_rotation_lower() {
+        let source = system(
+            r##"(simple-service "net" steelman-root-service-type
+                 (list (steelman-service "networking" (list (file-append "app" "/bin/up"))
+                         (user "root") (one-shot) (stop-command (file-append "app" "/bin/down")))))
+               (simple-service "hook" etc-service-type (list (etc-file "/etc/ruix/hook" "#!/bin/sh\n" 493)))"##,
+        )
+        .replace(
+            "(create-mount-point))))",
+            "(create-mount-point) (check-with (file-append \"tools\" \"/sbin/e2fsck\")))))\n  (service-log-rotation 65536 2)",
+        );
+        let m = evaluate_operating_system(&source).unwrap().manifest;
+        let net = &m.services["networking"];
+        assert!(net.one_shot);
+        assert!(net.stop_command[0].ends_with("-app-out/bin/down"));
+        assert_eq!(m.static_file_modes["/etc/ruix/hook"], 0o755);
+        assert!(
+            m.file_systems[0]
+                .check
+                .as_ref()
+                .unwrap()
+                .ends_with("/sbin/e2fsck")
+        );
+        assert_eq!(m.log_rotation.unwrap().size, 65536);
     }
 
     #[test]

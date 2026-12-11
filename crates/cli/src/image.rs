@@ -396,9 +396,13 @@ echo "initramfs: manifest discovered for generation $generation" >/dev/console
 mount -t proc proc /newroot/proc || true
 mount -t sysfs sysfs /newroot/sys || true
 mount -t devtmpfs devtmpfs /newroot/dev || true
-ip link set eth0 up || true
-ip addr add 10.0.2.15/24 dev eth0 || true
-ip route add default via 10.0.2.2 || true
+# Version 2 systems configure the network with their services; version 1
+# manifests keep the QEMU user-network address they were written for.
+if grep -q '"ir_version":1[,}}]' "$selected/etc/ruix/system.json"; then
+  ip link set eth0 up || true
+  ip addr add 10.0.2.15/24 dev eth0 || true
+  ip route add default via 10.0.2.2 || true
+fi
 exec switch_root /newroot /sbin/steelman /etc/ruix/system.json
 "#
     )
@@ -662,7 +666,13 @@ pub(crate) fn write_view(
     )?;
     for (path, content) in &generation.manifest.static_files {
         if let Some(rel) = path.strip_prefix("/etc/") {
-            write_file(&etc.join(rel), content.as_bytes(), 0o644)?;
+            let mode = generation
+                .manifest
+                .static_file_modes
+                .get(path)
+                .copied()
+                .unwrap_or(0o644);
+            write_file(&etc.join(rel), content.as_bytes(), mode)?;
             managed.push(path.clone());
         }
     }

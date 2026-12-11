@@ -132,9 +132,9 @@ fn boot_device() -> Result<String, String> {
     Ok(format!("{disk}1"))
 }
 
-/// Make generation `id` the boot loader's default: add its Syslinux entry
-/// if missing and set `DEFAULT`, on the mounted boot partition.
-fn set_boot_default(id: &str, kernel: Option<&Path>, arguments: &[String]) -> Result<(), String> {
+/// Run `f` on the mounted boot partition (the first partition of the disk
+/// holding `/`).
+fn with_boot_partition<T>(f: impl FnOnce(&Path) -> Result<T, String>) -> Result<T, String> {
     let device = boot_device()?;
     let mount = tempfile::Builder::new()
         .prefix("ruix-boot-")
@@ -157,8 +157,24 @@ fn set_boot_default(id: &str, kernel: Option<&Path>, arguments: &[String]) -> Re
             std::io::Error::last_os_error()
         ));
     }
-    let result = (|| {
-        let config = mount.path().join("syslinux.cfg");
+    let result = f(mount.path());
+    unsafe { libc::sync() };
+    unsafe { libc::umount(c(&target).as_ptr()) };
+    result
+}
+
+/// Replace `syslinux.cfg` on the boot partition `dir` atomically.
+fn write_boot_config(dir: &Path, contents: &str) -> Result<(), String> {
+    let tmp = dir.join("syslinux.new");
+    fs::write(&tmp, contents).map_err(|e| format!("write syslinux.cfg: {e}"))?;
+    fs::rename(&tmp, dir.join("syslinux.cfg")).map_err(|e| format!("replace syslinux.cfg: {e}"))
+}
+
+/// Make generation `id` the boot loader's default: add its Syslinux entry
+/// if missing and set `DEFAULT`, on the mounted boot partition.
+fn set_boot_default(id: &str, kernel: Option<&Path>, arguments: &[String]) -> Result<(), String> {
+    with_boot_partition(|dir| {
+        let config = dir.join("syslinux.cfg");
         let mut contents =
             fs::read_to_string(&config).map_err(|e| format!("read syslinux.cfg: {e}"))?;
         if !contents.lines().any(|l| l == format!("LABEL {id}")) {
@@ -166,9 +182,9 @@ fn set_boot_default(id: &str, kernel: Option<&Path>, arguments: &[String]) -> Re
             let file = match kernel {
                 Some(source) => {
                     let name = image::kernel_file_name(id);
-                    let target = mount.path().join(&name);
+                    let target = dir.join(&name);
                     if !target.exists() {
-                        let tmp = mount.path().join(format!("{name}.new"));
+                        let tmp = dir.join(format!("{name}.new"));
                         fs::copy(source, &tmp).map_err(|e| format!("copy kernel: {e}"))?;
                         fs::rename(&tmp, &target).map_err(|e| format!("install kernel: {e}"))?;
                     }
@@ -181,15 +197,48 @@ fn set_boot_default(id: &str, kernel: Option<&Path>, arguments: &[String]) -> Re
             }
             contents.push_str(&image::label_entry(id, &file, arguments));
         }
-        let updated = image::select_in_config(&contents, id)?;
-        let tmp = mount.path().join("syslinux.new");
-        fs::write(&tmp, updated).map_err(|e| format!("write syslinux.cfg: {e}"))?;
-        fs::rename(&tmp, &config).map_err(|e| format!("replace syslinux.cfg: {e}"))?;
-        unsafe { libc::sync() };
-        Ok(())
-    })();
-    unsafe { libc::umount(c(&target).as_ptr()) };
-    result
+        write_boot_config(dir, &image::select_in_config(&contents, id)?)
+    })
+}
+
+/// `syslinux.cfg` without the entries of `deleted`, its `DEFAULT` moved
+/// to `fallback` if it named one of them; and the kernel files no
+/// remaining entry uses.
+pub(crate) fn prune_boot_config(
+    contents: &str,
+    deleted: &[String],
+    fallback: &str,
+) -> (String, Vec<String>) {
+    let mut kept = String::new();
+    let mut skipping = false;
+    let mut used = std::collections::BTreeSet::new();
+    let mut all = std::collections::BTreeSet::new();
+    for line in contents.lines() {
+        if let Some(label) = line.strip_prefix("LABEL ") {
+            skipping = deleted.iter().any(|d| d == label);
+        } else if !line.starts_with(' ') && !line.starts_with('\t') {
+            skipping = false;
+        }
+        if let Some(kernel) = line.trim().strip_prefix("LINUX /") {
+            all.insert(kernel.to_owned());
+            if !skipping {
+                used.insert(kernel.to_owned());
+            }
+        }
+        if skipping {
+            continue;
+        }
+        match line.strip_prefix("DEFAULT ") {
+            Some(label) if deleted.iter().any(|d| d == label) => {
+                kept.push_str(&format!("DEFAULT {fallback}\n"))
+            }
+            _ => {
+                kept.push_str(line);
+                kept.push('\n');
+            }
+        }
+    }
+    (kept, all.difference(&used).cloned().collect())
 }
 
 fn reload(socket: &str) -> Result<String, String> {
@@ -208,8 +257,15 @@ fn switch_to(
     root: &Path,
     socket: Option<&str>,
     bootloader: bool,
+    allow_downgrades: bool,
 ) -> Result<String, String> {
     let generation = image::load_generation(store, id)?;
+    if !allow_downgrades
+        && let Ok(bytes) = fs::read(root.join("etc/ruix/system.json"))
+        && let Ok(current) = serde_json::from_slice::<ruix_common::SystemManifest>(&bytes)
+    {
+        check_downgrade(&current, &generation.manifest)?;
+    }
     // Checked before anything changes: a generation's own kernel.
     let kernel = generation
         .manifest
@@ -270,7 +326,10 @@ fn switch_to(
 /// `ruix system switch <generation> [--store DIR] [--root DIR] [--socket
 /// PATH] [--no-bootloader] [--no-reload]`.
 pub fn switch(rest: &[String]) -> Result<(), String> {
-    let (rest, flags) = crate::take_flags(rest, &["--no-bootloader", "--no-reload"])?;
+    let (rest, flags) = crate::take_flags(
+        rest,
+        &["--no-bootloader", "--no-reload", "--allow-downgrades"],
+    )?;
     let (pos, opts) = crate::options(&rest, &["--store", "--root", "--socket"])?;
     let [id] = pos.as_slice() else {
         return Err(crate::usage().into());
@@ -291,6 +350,7 @@ pub fn switch(rest: &[String]) -> Result<(), String> {
         &root,
         socket.as_deref(),
         !flags.contains("--no-bootloader"),
+        flags.contains("--allow-downgrades"),
     )?;
     println!("{message}");
     Ok(())
@@ -369,7 +429,15 @@ pub fn missing(rest: &[String]) -> Result<(), String> {
 /// `ruix system receive [--store DIR] [--switch] [--authorized-keys FILE]
 /// [--substitutes FILE] [--root DIR] [--socket PATH] [--no-bootloader]`.
 pub fn receive(rest: &[String]) -> Result<(), String> {
-    let (rest, flags) = crate::take_flags(rest, &["--switch", "--no-bootloader", "--no-reload"])?;
+    let (rest, flags) = crate::take_flags(
+        rest,
+        &[
+            "--switch",
+            "--no-bootloader",
+            "--no-reload",
+            "--allow-downgrades",
+        ],
+    )?;
     let (pos, opts) = crate::options(
         &rest,
         &[
@@ -459,6 +527,7 @@ pub fn receive(rest: &[String]) -> Result<(), String> {
             &root,
             socket.as_deref(),
             !flags.contains("--no-bootloader"),
+            flags.contains("--allow-downgrades"),
         )?;
         println!("{message}");
     } else {
@@ -516,7 +585,7 @@ pub fn deploy(rest: &[String]) -> Result<(), String> {
             own.push(arg.clone());
         }
     }
-    let (own, flags) = crate::take_flags(&own, &["--no-switch"])?;
+    let (own, flags) = crate::take_flags(&own, &["--no-switch", "--allow-downgrades"])?;
     let (pos, opts) = crate::options(
         &own,
         &[
@@ -575,6 +644,21 @@ pub fn deploy(rest: &[String]) -> Result<(), String> {
         cmd.arg(target).arg("--").arg(remote_ruix).args(remote);
         cmd
     };
+
+    // 0. No downgrade of the running system's channels (checked here,
+    // where the channels' repositories are).
+    if !flags.contains("--allow-downgrades") {
+        let output = ssh(&["system", "manifest"])
+            .stdout(Stdio::piped())
+            .output()
+            .map_err(|e| format!("run ssh: {e}"))?;
+        match serde_json::from_slice::<ruix_common::SystemManifest>(&output.stdout) {
+            Ok(current) => check_downgrade(&current, &generation.manifest)?,
+            Err(_) => eprintln!(
+                "ruix: deploy: cannot read the target's system; not checked for a downgrade"
+            ),
+        }
+    }
 
     // 1. What the target lacks and cannot substitute itself.
     let mut query = ssh(&["store", "missing"])
@@ -653,7 +737,8 @@ pub fn deploy(rest: &[String]) -> Result<(), String> {
             ruix_substitute::pack::DEFAULT_PART_SIZE,
         )
         .map_err(|e| format!("pack the deployment: {e}"))?;
-    let mut remote = vec!["system", "receive"];
+    // The target has no channel repositories to check against: checked above.
+    let mut remote = vec!["system", "receive", "--allow-downgrades"];
     if !flags.contains("--no-switch") {
         remote.push("--switch");
     }
@@ -771,9 +856,361 @@ pub fn secrets_install(rest: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuse `new` if, for a channel both systems were built from, its commit
+/// is not a descendant of the running system's (a downgrade, or an
+/// unrelated history), as `guix system reconfigure` does. A channel whose
+/// repository is not available here is not checked (with a note).
+pub fn check_downgrade(
+    current: &ruix_common::SystemManifest,
+    new: &ruix_common::SystemManifest,
+) -> Result<(), String> {
+    for (key, commit) in &new.provenance {
+        let Some(channel) = key.strip_prefix("channel:") else {
+            continue;
+        };
+        let Some(running) = current.provenance.get(key) else {
+            continue;
+        };
+        let clean = |c: &str| c.trim_end_matches("-dirty").to_owned();
+        let (running, commit) = (clean(running), clean(commit));
+        if running == commit {
+            continue;
+        }
+        let Ok(dir) = crate::channels::channel_tree(channel) else {
+            eprintln!("ruix: channel {channel} is not available here; not checked for a downgrade");
+            continue;
+        };
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(["merge-base", "--is-ancestor", &running, &commit])
+            .stderr(Stdio::null())
+            .status();
+        match status.map(|s| s.code()) {
+            Ok(Some(0)) => {}
+            Ok(Some(1)) => {
+                return Err(format!(
+                    "channel {channel}: {commit} is not a descendant of the running system's {running}: \
+                     a downgrade (or an unrelated history); pass --allow-downgrades to go ahead"
+                ));
+            }
+            _ => eprintln!(
+                "ruix: channel {channel}: cannot compare {running} and {commit}; not checked for a downgrade"
+            ),
+        }
+    }
+    Ok(())
+}
+
+/// The generation booted: the kernel command line's `ruix_generation`.
+fn booted_generation() -> Option<String> {
+    fs::read_to_string("/proc/cmdline")
+        .ok()?
+        .split_whitespace()
+        .find_map(|a| a.strip_prefix("ruix_generation=").map(str::to_owned))
+}
+
+/// `ruix system manifest [<generation>] [--store DIR] [--root DIR]`: a
+/// generation's manifest, or the running system's.
+pub fn manifest(rest: &[String]) -> Result<(), String> {
+    let (pos, opts) = crate::options(rest, &["--store", "--root"])?;
+    let bytes = match pos.as_slice() {
+        [] => {
+            let root = PathBuf::from(opts.get("--root").map(String::as_str).unwrap_or("/"));
+            fs::read(root.join("etc/ruix/system.json"))
+                .map_err(|e| format!("/etc/ruix/system.json: {e}"))?
+        }
+        [id] => {
+            let store = ruix_store::Store::open_read_only(store_path(&opts))
+                .map_err(|e| format!("open store: {e}"))?;
+            image::load_generation(&store, id)?.manifest_bytes
+        }
+        _ => return Err(crate::usage().into()),
+    };
+    std::io::stdout()
+        .write_all(&bytes)
+        .map_err(|e| e.to_string())?;
+    println!();
+    Ok(())
+}
+
+/// Unix seconds as `YYYY-MM-DD HH:MM UTC`.
+fn utc_date_time(seconds: i64) -> String {
+    let (days, rest) = (seconds.div_euclid(86400), seconds.rem_euclid(86400));
+    // Howard Hinnant's civil_from_days.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02} UTC",
+        rest / 3600,
+        rest % 3600 / 60
+    )
+}
+
+/// The retained generations, numbered in creation order.
+fn numbered(
+    store: &ruix_store::Store,
+) -> Result<Vec<(usize, ruix_store::Generation, String)>, String> {
+    Ok(store
+        .generations_in_order()
+        .map_err(|e| format!("list generations: {e}"))?
+        .into_iter()
+        .enumerate()
+        .map(|(i, (g, t))| (i + 1, g, t))
+        .collect())
+}
+
+/// `ruix system list-generations [--store DIR] [--root DIR]`.
+pub fn list_generations(rest: &[String]) -> Result<(), String> {
+    let (pos, opts) = crate::options(rest, &["--store", "--root"])?;
+    if !pos.is_empty() {
+        return Err(crate::usage().into());
+    }
+    let store = ruix_store::Store::open_read_only(store_path(&opts))
+        .map_err(|e| format!("open store: {e}"))?;
+    let root = PathBuf::from(opts.get("--root").map(String::as_str).unwrap_or("/"));
+    let current = current_generation(&root);
+    let booted = booted_generation();
+    for (n, g, created) in numbered(&store)? {
+        let mut marks = Vec::new();
+        if current.as_deref() == Some(g.id.as_str()) {
+            marks.push("current");
+        }
+        if booted.as_deref() == Some(g.id.as_str()) {
+            marks.push("booted");
+        }
+        let created = created.parse::<i64>().map(utc_date_time).unwrap_or(created);
+        println!(
+            "{n:>4}  {}  {}  created {created}{}",
+            &g.id[..g.id.len().min(20)],
+            g.name.trim_end_matches("-generation"),
+            if marks.is_empty() {
+                String::new()
+            } else {
+                format!("  ({})", marks.join(", "))
+            }
+        );
+    }
+    Ok(())
+}
+
+/// `ruix system roll-back [--store DIR] [--root DIR] [--socket PATH]
+/// [--no-bootloader] [--no-reload]`: switch to the generation created
+/// before the current one.
+pub fn roll_back(rest: &[String]) -> Result<(), String> {
+    let (rest, flags) = crate::take_flags(rest, &["--no-bootloader", "--no-reload"])?;
+    let (pos, opts) = crate::options(&rest, &["--store", "--root", "--socket"])?;
+    if !pos.is_empty() {
+        return Err(crate::usage().into());
+    }
+    let path = store_path(&opts);
+    let store =
+        ruix_store::Store::open_read_only(path).map_err(|e| format!("open store {path}: {e}"))?;
+    let root = PathBuf::from(opts.get("--root").map(String::as_str).unwrap_or("/"));
+    let current = current_generation(&root).ok_or("no current generation")?;
+    let list = numbered(&store)?;
+    let position = list
+        .iter()
+        .position(|(_, g, _)| g.id == current)
+        .ok_or_else(|| format!("the current generation {current} is not retained"))?;
+    let Some((n, previous, _)) = position.checked_sub(1).map(|p| &list[p]) else {
+        return Err("no generation before the current one".into());
+    };
+    let socket = (!flags.contains("--no-reload")).then(|| {
+        opts.get("--socket")
+            .cloned()
+            .unwrap_or(DEFAULT_SOCKET.into())
+    });
+    // Going back is the point: no downgrade check.
+    let message = switch_to(
+        &store,
+        &previous.id,
+        &root,
+        socket.as_deref(),
+        !flags.contains("--no-bootloader"),
+        true,
+    )?;
+    println!("rolled back to generation {n}: {message}");
+    Ok(())
+}
+
+/// `ruix system delete-generations [<number>|<id>...] [--store DIR] [--root
+/// DIR] [--no-bootloader]`: stop retaining generations (every one but the
+/// current and booted ones, without arguments), remove their root views
+/// and their boot entries and kernels. Refuses the current and booted
+/// generations. `ruix gc` then collects what only they kept.
+pub fn delete_generations(rest: &[String]) -> Result<(), String> {
+    let (rest, flags) = crate::take_flags(rest, &["--no-bootloader"])?;
+    let (pos, opts) = crate::options(&rest, &["--store", "--root"])?;
+    let path = store_path(&opts).to_owned();
+    let root = PathBuf::from(opts.get("--root").map(String::as_str).unwrap_or("/"));
+    let store =
+        ruix_store::Store::open_read_only(&path).map_err(|e| format!("open store {path}: {e}"))?;
+    let list = numbered(&store)?;
+    drop(store);
+    let current = current_generation(&root).ok_or("no current generation")?;
+    let booted = booted_generation();
+    let keep = |id: &str| id == current || booted.as_deref() == Some(id);
+    let mut doomed = Vec::new();
+    if pos.is_empty() {
+        doomed.extend(
+            list.iter()
+                .filter(|(_, g, _)| !keep(&g.id))
+                .map(|(_, g, _)| g.id.clone()),
+        );
+    } else {
+        for arg in &pos {
+            let found = list
+                .iter()
+                .find(|(n, g, _)| arg.parse::<usize>().ok() == Some(*n) || g.id == *arg)
+                .ok_or_else(|| format!("no generation {arg}"))?;
+            if keep(&found.1.id) {
+                return Err(format!(
+                    "generation {arg} is the current or booted one; switch or reboot first"
+                ));
+            }
+            doomed.push(found.1.id.clone());
+        }
+    }
+    if doomed.is_empty() {
+        println!("no generations to delete");
+        return Ok(());
+    }
+    if let Some(client) = crate::store_daemon(&path) {
+        for id in &doomed {
+            client.request(serde_json::json!({
+                "op": "system-root", "action": "unroot-generation", "name": id,
+            }))?;
+        }
+    } else {
+        let mut store =
+            ruix_store::Store::open(&path).map_err(|e| format!("open store {path}: {e}"))?;
+        for id in &doomed {
+            store
+                .unroot_generation(id)
+                .map_err(|e| format!("delete generation {id}: {e}"))?;
+        }
+    }
+    for id in &doomed {
+        let view = root.join("ruix/generations").join(id);
+        if view.exists() {
+            image::make_writable(&view);
+            fs::remove_dir_all(&view).map_err(|e| format!("remove {}: {e}", view.display()))?;
+        }
+        println!("deleted generation {id}");
+    }
+    if !flags.contains("--no-bootloader") {
+        let pruned = with_boot_partition(|dir| {
+            let config = fs::read_to_string(dir.join("syslinux.cfg"))
+                .map_err(|e| format!("read syslinux.cfg: {e}"))?;
+            let (kept, unused) = prune_boot_config(&config, &doomed, &current);
+            write_boot_config(dir, &kept)?;
+            for kernel in &unused {
+                // Only kernel files ruix installed per generation.
+                if kernel.starts_with("vmlinuz-") && !kernel.contains('/') {
+                    fs::remove_file(dir.join(kernel))
+                        .map_err(|e| format!("remove {kernel}: {e}"))?;
+                }
+            }
+            Ok(unused)
+        })?;
+        println!(
+            "boot partition: removed {} entr(ies) and {} kernel(s)",
+            doomed.len(),
+            pruned.len()
+        );
+    }
+    println!("run `ruix gc` to collect what only these generations kept");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generation_times_are_shown_as_utc_dates() {
+        assert_eq!(utc_date_time(0), "1970-01-01 00:00 UTC");
+        assert_eq!(utc_date_time(1_796_998_606), "2026-12-11 14:16 UTC");
+        assert_eq!(utc_date_time(951_782_400), "2000-02-29 00:00 UTC");
+    }
+
+    #[test]
+    fn pruning_removes_deleted_entries_and_their_kernels() {
+        let config = "DEFAULT old\nPROMPT 0\nTIMEOUT 10\n\
+LABEL old\n  LINUX /vmlinuz-old\n  INITRD /initramfs.cpio.gz\n  APPEND x\n\
+LABEL keep\n  LINUX /vmlinuz-keep\n  INITRD /initramfs.cpio.gz\n  APPEND y\n\
+LABEL shared\n  LINUX /vmlinuz-keep\n  APPEND z\n";
+        let (kept, unused) = prune_boot_config(config, &["old".into(), "shared".into()], "keep");
+        assert_eq!(
+            kept,
+            "DEFAULT keep\nPROMPT 0\nTIMEOUT 10\nLABEL keep\n  LINUX /vmlinuz-keep\n  INITRD /initramfs.cpio.gz\n  APPEND y\n"
+        );
+        assert_eq!(unused, ["vmlinuz-old"]);
+    }
+
+    #[test]
+    fn a_channel_downgrade_is_refused() {
+        let repo = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let out = Command::new("git")
+                .arg("-C")
+                .arg(repo.path())
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.org",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        git(&["init", "-q"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "a"]);
+        let a = git(&["rev-parse", "HEAD"]);
+        git(&["commit", "-q", "--allow-empty", "-m", "b"]);
+        let b = git(&["rev-parse", "HEAD"]);
+        // SAFETY: no other test reads RUIX_CHANNEL_PATH.
+        unsafe {
+            std::env::set_var(
+                "RUIX_CHANNEL_PATH",
+                format!("downgrade-test={}", repo.path().display()),
+            )
+        };
+        let system = |commit: &str| ruix_common::SystemManifest {
+            provenance: BTreeMap::from([("channel:downgrade-test".into(), commit.into())]),
+            ..Default::default()
+        };
+        check_downgrade(&system(&a), &system(&b)).unwrap();
+        check_downgrade(&system(&b), &system(&format!("{b}-dirty"))).unwrap();
+        let err = check_downgrade(&system(&b), &system(&a)).unwrap_err();
+        assert!(
+            err.contains("not a descendant") && err.contains("--allow-downgrades"),
+            "{err}"
+        );
+        // A channel this machine does not have is not checked.
+        let other = |c: &str| ruix_common::SystemManifest {
+            provenance: BTreeMap::from([("channel:elsewhere".into(), c.into())]),
+            ..Default::default()
+        };
+        check_downgrade(&other(&b), &other(&a)).unwrap();
+    }
 
     #[test]
     fn installing_a_view_replaces_the_managed_etc_files() {
@@ -953,6 +1390,11 @@ pub fn describe(rest: &[String]) -> Result<(), String> {
     }
     if let Some(kernel) = generation.manifest.provenance.get("kernel") {
         println!("  kernel {kernel}");
+    }
+    for (key, commit) in &generation.manifest.provenance {
+        if let Some(channel) = key.strip_prefix("channel:") {
+            println!("  channel {channel} {commit}");
+        }
     }
     let closure = store
         .closure(&generation.references)

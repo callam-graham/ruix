@@ -882,3 +882,81 @@ fn actions_run_with_the_service_environment_and_restart_restarts() {
     assert_not_running(before);
     sup.shutdown().unwrap();
 }
+
+#[test]
+fn one_shot_services_run_to_completion_and_their_stop_command_undoes_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let mark = dir.path().join("configured");
+    let mut setup = sh(&format!("echo up > {}", mark.display()), &[], 0);
+    setup.one_shot = true;
+    setup.stop_command = vec![
+        "/bin/sh".into(),
+        "-c".into(),
+        format!("rm {}", mark.display()),
+    ];
+    let mut failing = sh("exit 3", &[], 0);
+    failing.one_shot = true;
+    let manifest = v2(&[
+        ("setup", setup),
+        ("after", sh("sleep 30", &["setup"], 0)),
+        ("failing", failing),
+    ]);
+    manifest.validate().unwrap();
+    let mut sup = Supervisor::from_manifest(&manifest, dir.path().join("logs"))
+        .unwrap()
+        .with_config(fast());
+    let report = sup.start_all();
+    assert_eq!(report.failed.len(), 1, "{report:?}");
+    assert!(report.failed[0].1.contains("one-shot failed"), "{report:?}");
+    // Done before its dependent started, and up without a process.
+    assert!(mark.exists());
+    let snapshot = sup.snapshot();
+    assert_eq!(snapshot["setup"].state, ServiceState::Running);
+    assert_eq!(snapshot["setup"].pid, None);
+    assert_eq!(snapshot["after"].state, ServiceState::Running);
+    // Ticks leave a completed one-shot alone.
+    for _ in 0..5 {
+        sup.tick();
+    }
+    assert_eq!(sup.snapshot()["setup"].state, ServiceState::Running);
+    sup.shutdown().unwrap();
+    assert!(!mark.exists(), "the stop command did not run");
+}
+
+#[test]
+fn service_logs_rotate_at_their_size() {
+    let dir = tempfile::tempdir().unwrap();
+    // 40 lines of 1000 bytes: rotated at 8 KiB, keeping 2 old logs.
+    let mut manifest = v2(&[(
+        "chatty",
+        sh(
+            "i=0; while [ $i -lt 40 ]; do printf '%0999d\\n' $i; i=$((i+1)); done; echo done; sleep 30",
+            &[],
+            0,
+        ),
+    )]);
+    manifest.log_rotation = Some(ruix_common::LogRotation {
+        size: 8192,
+        keep: 2,
+    });
+    manifest.validate().unwrap();
+    let logs = dir.path().join("logs");
+    let mut sup = Supervisor::from_manifest(&manifest, &logs)
+        .unwrap()
+        .with_config(fast());
+    sup.start_all().into_result().unwrap();
+    let current = logs.join("chatty.log");
+    for _ in 0..400 {
+        if fs::read_to_string(&current).is_ok_and(|s| s.contains("done")) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    sup.shutdown().unwrap();
+    assert!(fs::read_to_string(&current).unwrap().ends_with("done\n"));
+    for name in ["chatty.log", "chatty.log.1", "chatty.log.2"] {
+        let size = fs::metadata(logs.join(name)).unwrap().len();
+        assert!(size <= 8192, "{name}: {size}");
+    }
+    assert!(!logs.join("chatty.log.3").exists());
+}

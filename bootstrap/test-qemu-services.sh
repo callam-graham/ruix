@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+# Phase 16 gate, core system services: a QEMU machine declared as an
+# operating-system with the ruix channel's service types:
+# - its network comes from DHCP (udhcpc; the initramfs no longer sets an
+#   address for version 2 systems);
+# - NTP (BusyBox ntpd as the ntp account with only CAP_SYS_TIME) corrects a
+#   clock started in 2001;
+# - syslogd and the services' logs rotate at their configured sizes;
+# - a second disk, /data, is checked by e2fsck and mounted at boot.
+# The system comes from a small test channel (a Git repository made here)
+# at two commits: generation A boots, B is deployed and switched to, A is
+# refused as a downgrade, `ruix system roll-back` returns to A, and
+# `ruix system delete-generations` deletes B, pruning its boot entry and
+# kernel from the boot partition; a reboot then boots A with /data intact.
+#
+#   RUIX_SOURCE_STORE  a store holding the R2.12 system, the R6 image tools
+#                      and busybox-1.38.0-ntpd (built or substituted)
+#   RUIX_BWRAP         Bubblewrap, to run ruix's OpenSSH 10.6 on this host
+#   RUIX_QEMU_IMAGE    output image path; must not exist
+# Optional: RUIX_QEMU_INIT, RUIX_QEMU_RUIX (else built here; the static
+# builds need x86_64-linux-musl-gcc on PATH). Needs network (NTP).
+need() { [[ -n ${!1:-} ]] || { echo "set $1 (see the header of $0)" >&2; exit 2; }; }
+need RUIX_SOURCE_STORE; need RUIX_BWRAP; need RUIX_QEMU_IMAGE
+source_store=$(realpath "$RUIX_SOURCE_STORE")
+image=$RUIX_QEMU_IMAGE
+[[ ! -e "$image" ]] || { echo "refusing to overwrite $image" >&2; exit 2; }
+work=$(mktemp -d)
+qemu_pid=
+cleanup() {
+  [[ -z $qemu_pid ]] || { kill -TERM "$qemu_pid" 2>/dev/null; wait "$qemu_pid" 2>/dev/null; } || true
+  [[ ${RUIX_KEEP_QEMU_WORK:-0} == 1 ]] && { echo "kept $work"; return; }
+  [[ -d "$work/store/store" ]] && find "$work/store/store" -type d -exec chmod u+rwx {} +
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+cargo build -q -p ruix-cli
+init=${RUIX_QEMU_INIT:-}
+if [[ -z $init ]]; then
+  RUSTFLAGS='-C target-feature=+crt-static' cargo build -q --release \
+    --target x86_64-unknown-linux-musl -p ruix-supervisor --bin steelman
+  init=target/x86_64-unknown-linux-musl/release/steelman
+fi
+machine_ruix=${RUIX_QEMU_RUIX:-}
+if [[ -z $machine_ruix ]]; then
+  RUSTFLAGS='-C target-feature=+crt-static' cargo build -q --release \
+    --target x86_64-unknown-linux-musl -p ruix-cli
+  machine_ruix=target/x86_64-unknown-linux-musl/release/ruix
+fi
+ruix=$PWD/target/debug/ruix
+mkdir -p "$work/store/staging"
+cp -al "$source_store/store" "$work/store/store"
+cp "$source_store/metadata.sqlite" "$work/store/metadata.sqlite"
+printf 'ruix-store-v1\n' > "$work/store/.ruix-store-v1"
+store="$work/store"
+
+# ruix's OpenSSH 10.6 (post-quantum keys), run from the source store.
+openssh=$(ls -d "$source_store"/store/*-openssh-10.6p2-out | head -n1)
+musl=$(ls -d "$source_store"/store/*-musl-1.2.6-out | head -n1)
+mkdir -p "$work/bin"
+for program in ssh ssh-keygen; do
+  cat > "$work/bin/$program" <<EOF
+#!/bin/sh
+exec "$RUIX_BWRAP" --ro-bind "$source_store/store" /ruix/store \\
+  --ro-bind "$musl/lib/libc.so" /lib/ld-musl-x86_64.so.1 \\
+  --ro-bind /etc/passwd /etc/passwd --ro-bind /etc/group /etc/group \\
+  --bind "$work" "$work" --dev /dev --proc /proc --chdir "$work" --die-with-parent \\
+  "/ruix/store/$(basename "$openssh")/bin/$program" "\$@"
+EOF
+  chmod +x "$work/bin/$program"
+done
+export PATH="$work/bin:$PATH"
+ssh-keygen -q -t mldsa44-ed25519 -N '' -f "$work/clientkey"
+deploy_pub=$("$ruix" substitute-key generate gate-deploy-1 --secret-out "$work/deploykey")
+
+# The test channel: its system at two commits.
+chan=$work/gatechan
+mkdir -p "$chan/scheme/lib"
+git -C "$chan" init -q
+commit() {  # revision
+  cat > "$chan/scheme/lib/gate.scm" <<EOF
+;; The Phase 16 gate's machine, revision $1.
+(import "channel:ruix/scheme/lib/linux-x86_64.scm")
+(import "channel:ruix/scheme/lib/image-tools.scm")
+(import "channel:ruix/scheme/lib/services/openssh.scm")
+(import "channel:ruix/scheme/lib/services/base.scm")
+(define gate-definitions (declarations linux-x86_64 image-tools))
+;; Writes 200-byte lines to its log and to syslog, to show both rotating.
+(define chatter
+  (simple-service "chatter" steelman-root-service-type
+    (list (steelman-service "chatter"
+            (list (file-append "busybox-1.38.0" "/bin/busybox") "sh" "-c"
+                  (string-append
+                   "B=" (file-append "busybox-1.38.0" "/bin/busybox") "; "
+                   "burst() { i=0; while [ \$i -lt 50 ]; do echo chatter-\$i-\$(\$B printf '%0180d' 0); i=\$((i+1)); done; }; "
+                   "while :; do burst; burst | \$B logger -t chatter; \$B sleep 1; done"))
+            (user "nobody") (requirement "syslogd")))))
+(define gate-services
+  (list (service dhcp-client-service-type (dhcp-client "eth0"))
+        (service ntp-service-type)
+        (service syslog-service-type (syslog-configuration 16 2))
+        (service openssh-service-type
+                 (openssh-configuration "core-profile" "setgroups-shim"
+                                        (ssh-authorized-keys "$(cat "$work/clientkey.pub")")))
+        (simple-service "nobody" account-service-type
+                        (list (user-group "nogroup" 65534) (user-account "nobody" 65534 "nogroup" "/var/empty")))
+        (simple-service "revision" etc-service-type (list (etc-file "/etc/ruix/revision" "$1\n")))
+        chatter))
+EOF
+  git -C "$chan" add -A
+  git -C "$chan" -c user.name=gate -c user.email=gate@example.org -c commit.gpgsign=false \
+    commit -q -m "revision $1"
+}
+cat > "$work/os.scm" <<EOF
+(import "channel:gatechan/scheme/lib/gate.scm")
+(operating-system
+  (host-name "services")
+  (kernel "linux-6.12.121")
+  (initrd "busybox-1.38.0")
+  (bootloader (syslinux-bootloader "image-tools-profile"))
+  (packages (list "core-profile"))
+  (definitions gate-definitions)
+  (file-systems
+   (list (file-system "/" "LABEL=RUIXROOT" "ext4")
+         (file-system "/data" "LABEL=ruixdata" "ext4" (create-mount-point)
+                      (check-with (file-append "e2fsprogs-1.47.4" "/sbin/e2fsck")))))
+  (authorized-keys (list "$deploy_pub"))
+  (service-log-rotation 16384 2)
+  (services gate-services))
+EOF
+export RUIX_CHANNEL_PATH="ruix=$PWD:gatechan=$chan"
+commit a
+genA=$("$ruix" system build "$work/os.scm" --store "$store" | tail -n1)
+commit b
+genB=$("$ruix" system build "$work/os.scm" --store "$store" | tail -n1)
+echo "generations: A $genA, B $genB (test channel commits $(git -C "$chan" log --format=%h | tr '\n' ' '))"
+"$ruix" system describe "$genB" --store "$store" | grep "channel gatechan"
+"$ruix" image "$genA" --store "$store" --init "$init" --ruix "$machine_ruix" \
+  --output "$image" --size-mib 1024
+# The data disk.
+truncate -s 64M "$work/data.img"
+mke2fs -q -t ext4 -L ruixdata -F "$work/data.img"
+
+if [[ -e /dev/kvm ]]; then accel=(-enable-kvm -cpu host); else accel=(-accel tcg,thread=multi -cpu max); fi
+ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
+          -o LogLevel=ERROR -o HostKeyAlgorithms=ssh-mldsa44-ed25519 -o KexAlgorithms=mlkem768x25519-sha256)
+vm() { ssh -p 2222 -i "$work/clientkey" "${ssh_opts[@]}" root@127.0.0.1 "$@"; }
+bb=/bin/busybox
+boot() {  # label
+  qemu-system-x86_64 "${accel[@]}" -m 1024 -rtc base=2001-01-01T00:00:00 \
+    -netdev user,id=net0,hostfwd=tcp::2222-:22 -device e1000,netdev=net0 \
+    -drive "file=$image,format=raw,if=ide,index=0" -drive "file=$work/data.img,format=raw,if=ide,index=1" \
+    -boot c -display none -serial "file:$work/serial-$1.log" -monitor none -no-reboot &
+  qemu_pid=$!
+  for _ in $(seq 1 600); do vm true 2>/dev/null && break; sleep 1; done
+  vm true || { echo "no SSH (is DHCP working?)" >&2; tail -n 30 "$work/serial-$1.log" >&2; exit 1; }
+}
+deploy() {  # generation [deploy options]
+  local generation=$1; shift
+  "$ruix" deploy "$generation" --target root@127.0.0.1 --port 2222 --identity "$work/clientkey" \
+    --ssh-option StrictHostKeyChecking=no --ssh-option UserKnownHostsFile=/dev/null \
+    --ssh-option LogLevel=ERROR --ssh-option HostKeyAlgorithms=ssh-mldsa44-ed25519 \
+    --secret-key "$work/deploykey" --store "$store" --remote-ruix /sbin/ruix "$@"
+}
+until_vm() {  # seconds description command
+  local limit=$1 what=$2; shift 2
+  for _ in $(seq 1 "$limit"); do vm "$@" >/dev/null 2>&1 && return; sleep 1; done
+  echo "timed out waiting for $what" >&2
+  vm "$bb cat /var/log/ruix/*.log | $bb tail -n 20; /sbin/ruix ctl status" >&2 || true
+  exit 1
+}
+
+boot first
+net=$(vm "$bb ip -4 addr show eth0; $bb ip route; $bb cat /etc/resolv.conf")
+grep -q "inet 10.0.2.15/24" <<<"$net" && grep -q "default via 10.0.2.2" <<<"$net" \
+  && grep -q "nameserver 10.0.2.3" <<<"$net" || { echo "DHCP: $net" >&2; exit 1; }
+echo "network: 10.0.2.15/24 via 10.0.2.2, DNS 10.0.2.3, all from DHCP"
+until_vm 180 "NTP to set the clock" "[ \$($bb date +%Y) -ge 2026 ]"
+ntp=$(vm 'for p in /proc/[0-9]*; do
+    /bin/busybox tr "\0" " " < $p/cmdline 2>/dev/null | /bin/busybox grep -q " ntpd " && /bin/busybox grep -E "^(Uid|CapEff|CapBnd):" $p/status
+  done; /bin/busybox date -u +%Y-%m-%d')
+grep -q "Uid:[[:space:]]*123[[:space:]]" <<<"$ntp" && grep -q "CapBnd:[[:space:]]*0000000002000000" <<<"$ntp" \
+  || { echo "ntpd: $ntp" >&2; exit 1; }
+echo "NTP: the clock started in 2001 is now $(tail -n1 <<<"$ntp"); ntpd runs as uid 123 with only CAP_SYS_TIME"
+data=$(vm "$bb grep ' /data ' /proc/mounts; echo kept > /data/survivor")
+grep -q "^/dev/sd[a-z] /data ext4" <<<"$data" || { echo "/data: $data" >&2; exit 1; }
+grep -q "ruixdata: clean" "$work/serial-first.log" || { echo "no e2fsck report on the console" >&2; exit 1; }
+echo "file systems: /data ($(cut -d' ' -f1 <<<"$data"), ext4) checked by e2fsck and mounted"
+until_vm 240 "the logs to rotate" "[ -e /var/log/ruix/chatter.log.2 ] && [ -e /var/log/messages.0 ]"
+logs=$(vm "$bb ls -ln /var/log/ruix/chatter.log* /var/log/messages*")
+echo "$logs"
+vm "[ ! -e /var/log/ruix/chatter.log.3 ] && [ ! -e /var/log/messages.2 ]"
+awk '/chatter.log/ && $5 > 16384 { bad = 1 } END { exit bad }' <<<"$logs" || { echo "a service log exceeded 16 KiB" >&2; exit 1; }
+echo "logs: chatter's log rotated at 16 KiB keeping 2; /var/log/messages rotated by syslogd"
+
+deploy "$genB" | tee "$work/deploy-b.txt"
+[[ $(vm "$bb cat /etc/ruix/revision") == b ]]
+echo "deployed and switched to B"
+if deploy "$genA" > "$work/deploy-a.txt" 2>&1; then echo "the downgrade to A was not refused" >&2; exit 1; fi
+grep -q "not a descendant" "$work/deploy-a.txt" || { cat "$work/deploy-a.txt" >&2; exit 1; }
+echo "deploying A over B is refused: $(grep -o 'channel gatechan: [^;]*' "$work/deploy-a.txt" | head -n1)"
+vm "/sbin/ruix system list-generations" | tee "$work/list.txt"
+grep -q "(current)" "$work/list.txt"
+vm "/sbin/ruix system roll-back" | tee "$work/rollback.txt"
+grep -q "rolled back to generation 1" "$work/rollback.txt"
+[[ $(vm "$bb cat /etc/ruix/revision; $bb cat /data/survivor") == $'a\nkept' ]]
+echo "rolled back to A; /data kept"
+if vm "/sbin/ruix system delete-generations 1" 2>/dev/null; then echo "deleted the current generation" >&2; exit 1; fi
+vm "/sbin/ruix system delete-generations 2" | tee "$work/delete.txt"
+grep -q "removed 1 entr(ies) and 1 kernel(s)" "$work/delete.txt"
+boot_files=$(vm "$bb mkdir -p /mnt/boot && $bb mount -t vfat /dev/sda1 /mnt/boot && $bb cat /mnt/boot/syslinux.cfg && $bb ls /mnt/boot; $bb umount /mnt/boot")
+if grep -q "${genB}" <<<"$boot_files" || grep -q "vmlinuz-${genB:0:12}" <<<"$boot_files"; then
+  echo "B is still on the boot partition: $boot_files" >&2; exit 1
+fi
+grep -q "DEFAULT $genA" <<<"$boot_files"
+[[ $(vm "/sbin/ruix system list-generations" | wc -l) == 1 ]]
+echo "deleted B: its boot entry and kernel are gone; A is the default"
+
+vm "/sbin/ruix ctl reboot" || true
+for _ in $(seq 1 120); do kill -0 "$qemu_pid" 2>/dev/null || break; sleep 1; done
+wait "$qemu_pid" 2>/dev/null || true
+qemu_pid=
+grep -q 'steelman: root file system remounted read-only' "$work/serial-first.log"
+boot second
+[[ $(vm "$bb cat /etc/ruix/revision; $bb cat /data/survivor") == $'a\nkept' ]]
+echo "rebooted into A with /data intact"
+vm "/sbin/ruix ctl poweroff" || true
+for _ in $(seq 1 120); do kill -0 "$qemu_pid" 2>/dev/null || break; sleep 1; done
+echo "Phase 16 services gate passed"

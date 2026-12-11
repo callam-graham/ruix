@@ -188,6 +188,27 @@ fn file_systems(manifest: &SystemManifest) -> Vec<&ruix_common::FileSystemSpec> 
     list
 }
 
+/// Check a file system before mounting it: `<check> -p <device>` (the
+/// e2fsck and fsck convention). Exit status 0 is clean, 1 corrected, 2
+/// corrected but a reboot is advised; 4 or more leaves errors, and the file
+/// system is not mounted.
+pub fn check_file_system(check: &str, device: &str) -> io::Result<()> {
+    let status = Command::new(check)
+        .args(["-p", device])
+        .stdin(Stdio::null())
+        .status()?;
+    match status.code() {
+        Some(0) => Ok(()),
+        Some(code @ (1 | 2)) => {
+            eprintln!("steelman: {check} corrected errors on {device} (status {code})");
+            Ok(())
+        }
+        _ => Err(io::Error::other(format!(
+            "{check} -p {device} failed ({status}); not mounting it"
+        ))),
+    }
+}
+
 /// Boot-time setup as PID 1: a tmpfs `/run`, the RAM-only `/run/secrets`,
 /// the host name, the manifest's file systems and swap. Returns one
 /// message per step that failed; the others still run.
@@ -255,6 +276,9 @@ pub fn boot(manifest: &SystemManifest) -> Vec<String> {
                 fs::create_dir_all(target)?;
             }
             let device = resolve_device(&fs.device)?;
+            if let Some(check) = &fs.check {
+                check_file_system(check, &device)?;
+            }
             let (flags, data) = mount_options(&fs.options);
             mount(&device, target, &fs.fs_type, flags, &data)
         })();

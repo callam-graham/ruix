@@ -486,6 +486,36 @@ impl Store {
             .map_err(Error::Database)
     }
 
+    /// Retained (rooted) generations in the order they were created
+    /// (numbered from 1 in that order), with their creation times (Unix
+    /// seconds). An unrooted generation stays registered until GC.
+    pub fn generations_in_order(&self) -> Result<Vec<(Generation, String)>> {
+        if !self.has_table("generations")? {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self
+            .db
+            .prepare("SELECT id,name,path,created_at FROM generations ORDER BY rowid")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                Generation {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    path: r.get(2)?,
+                },
+                r.get::<_, String>(3)?,
+            ))
+        })?;
+        let all = rows
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Error::Database)?;
+        let roots = self.root.join("gc-roots");
+        Ok(all
+            .into_iter()
+            .filter(|(g, _)| fs::symlink_metadata(roots.join(&g.id)).is_ok())
+            .collect())
+    }
+
     /// Stop retaining a generation. Its objects are removed by the next GC pass.
     pub fn unroot_generation(&mut self, id: &str) -> Result<()> {
         self.writable()?;

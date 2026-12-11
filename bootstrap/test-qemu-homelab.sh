@@ -228,7 +228,7 @@ grep -q 'unknown profile' <<<"$reply" || { echo "raw-gpu before the graft: $repl
 
 # The configuration fix, as a graft of the service profile.
 deploy "$gen2" | tee "$work/deploy2.txt"
-grep -q "kept=sshd stopped=cyhm started=cyhm" "$work/deploy2.txt"
+grep -q "kept=[a-z,]*sshd[a-z,]* stopped=cyhm started=cyhm" "$work/deploy2.txt"
 up
 reply=$(api "/v1/polish?profile=raw-gpu" -X POST -H "Authorization: Bearer $token" --data-binary "grafted")
 grep -q '"profile":"raw-gpu"' <<<"$reply" || { echo "raw-gpu after the graft: $reply" >&2; exit 1; }

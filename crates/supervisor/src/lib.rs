@@ -37,6 +37,9 @@ pub use sandbox::Credentials;
 static SIGCHLD_PENDING: AtomicBool = AtomicBool::new(false);
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
+/// How long a one-shot service, or its stop command, may run.
+pub const ONE_SHOT_LIMIT: Duration = Duration::from_secs(120);
+
 /// Longest accepted control command, including its newline.
 pub const MAX_CONTROL_LINE: usize = 4096;
 
@@ -214,8 +217,60 @@ fn reset_child_signals() -> io::Result<()> {
     Ok(())
 }
 
-#[derive(Default)]
-pub struct CommandSpawner;
+/// Spawns real processes. Their output goes through a pipe to a thread
+/// that appends it to the service's log, rotating the log at
+/// `rotation.size` bytes (`<service>.log.1` is the newest old log).
+pub struct CommandSpawner {
+    pub rotation: ruix_common::LogRotation,
+}
+
+impl Default for CommandSpawner {
+    fn default() -> Self {
+        Self {
+            rotation: ruix_common::LogRotation::DEFAULT,
+        }
+    }
+}
+
+/// Copy `from` to the log at `path`, rotating it.
+fn copy_rotating(
+    mut from: impl Read,
+    mut file: File,
+    path: PathBuf,
+    rotation: ruix_common::LogRotation,
+) {
+    let mut size = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut buf = [0u8; 8192];
+    loop {
+        let n = match from.read(&mut buf) {
+            Ok(0) => return,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return,
+        };
+        if size > 0 && size + n as u64 > rotation.size {
+            let name = |i: u32| PathBuf::from(format!("{}.{i}", path.display()));
+            let _ = fs::remove_file(name(rotation.keep));
+            for i in (1..rotation.keep).rev() {
+                let _ = fs::rename(name(i), name(i + 1));
+            }
+            let _ = fs::rename(&path, name(1));
+            match OpenOptions::new().create(true).append(true).open(&path) {
+                Ok(new) => {
+                    file = new;
+                    size = 0;
+                }
+                Err(e) => {
+                    eprintln!("ruix-supervisor: rotate {}: {e}", path.display());
+                    return;
+                }
+            }
+        }
+        if file.write_all(&buf[..n]).is_ok() {
+            size += n as u64;
+        }
+    }
+}
 impl ProcessSpawner for CommandSpawner {
     fn spawn(
         &mut self,
@@ -228,17 +283,17 @@ impl ProcessSpawner for CommandSpawner {
             fs::create_dir_all(parent)?;
         }
         // Append: a restart must not erase the output explaining the crash.
-        let stdout = OpenOptions::new()
+        let log = OpenOptions::new()
             .create(true)
             .append(true)
             .open(log_path)?;
-        let stderr = stdout.try_clone()?;
+        let (reader, writer) = io::pipe()?;
         let mut cmd = Command::new(&spec.command[0]);
         cmd.args(&spec.command[1..])
             .envs(&spec.environment)
             .stdin(Stdio::null())
-            .stdout(Stdio::from(stdout))
-            .stderr(Stdio::from(stderr));
+            .stdout(writer.try_clone()?)
+            .stderr(writer);
         // Each service owns a process group. Descendants inherit the group, so
         // stop/failure cleanup cannot leave daemonized workers behind.
         cmd.process_group(0);
@@ -254,6 +309,12 @@ impl ProcessSpawner for CommandSpawner {
         }
         // The std `Child` is dropped without waiting; the supervisor reaps.
         let child = cmd.spawn()?;
+        // Close this process's copies of the pipe's write end.
+        drop(cmd);
+        let (path, rotation) = (log_path.to_path_buf(), self.rotation);
+        thread::Builder::new()
+            .name(format!("log-{_id}"))
+            .spawn(move || copy_rotating(reader, log, path, rotation))?;
         Ok(Box::new(ChildProcess {
             pgid: child.id() as libc::pid_t,
             group_gone: false,
@@ -371,7 +432,12 @@ impl Supervisor<CommandSpawner> {
         manifest: &SystemManifest,
         log_root: impl Into<PathBuf>,
     ) -> Result<Self, SupervisorError> {
-        Self::from_manifest_with_spawner(manifest, log_root, CommandSpawner)
+        let spawner = CommandSpawner {
+            rotation: manifest
+                .log_rotation
+                .unwrap_or(ruix_common::LogRotation::DEFAULT),
+        };
+        Self::from_manifest_with_spawner(manifest, log_root, spawner)
     }
 }
 
@@ -443,6 +509,22 @@ impl<S: ProcessSpawner> Supervisor<S> {
         let argv = svc.spec.actions.get(action).ok_or_else(|| {
             SupervisorError::Manifest(format!("service {id} has no action {action}"))
         })?;
+        let argv = argv.clone();
+        let (status, output) = self.run_with(id, &argv, Duration::from_secs(60))?;
+        let status = status.map_or_else(|| "killed after 60s".to_string(), |s| s.to_string());
+        Ok(format!("{status}\n{}", String::from_utf8_lossy(&output)))
+    }
+
+    /// Run `argv` with service `id`'s account, environment and sandbox for
+    /// at most `limit`: its exit status (`None` if killed at the limit) and
+    /// output (at most 64 KiB).
+    fn run_with(
+        &self,
+        id: &str,
+        argv: &[String],
+        limit: Duration,
+    ) -> io::Result<(Option<ExitStatus>, Vec<u8>)> {
+        let svc = &self.services[id];
         let prepared = sandbox::Prepared::new(&svc.spec, &svc.credentials)?;
         let (mut reader, writer) = io::pipe()?;
         let mut cmd = Command::new(&argv[0]);
@@ -469,22 +551,21 @@ impl<S: ProcessSpawner> Supervisor<S> {
             let _ = io::copy(&mut reader, &mut io::sink());
             out
         });
-        let until = Instant::now() + Duration::from_secs(60);
+        let until = Instant::now() + limit;
         let status = loop {
             if let Some(status) = child.try_wait()? {
-                break status.to_string();
+                break Some(status);
             }
             if Instant::now() > until {
                 unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
                 let _ = child.wait();
-                break "killed after 60s".into();
+                break None;
             }
             thread::sleep(Duration::from_millis(10));
         };
         // The group may hold the pipe open: end it.
         unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
-        let output = output.join().unwrap_or_default();
-        Ok(format!("{status}\n{}", String::from_utf8_lossy(&output)))
+        Ok((status, output.join().unwrap_or_default()))
     }
 
     pub fn with_config(mut self, config: SupervisorConfig) -> Self {
@@ -581,7 +662,12 @@ impl<S: ProcessSpawner> Supervisor<S> {
             svc.process = Some(process);
             svc.started_at = Some(now);
         }
-        let until = now + self.config.startup_observation;
+        let one_shot = spec.one_shot;
+        let until = if one_shot {
+            now + ONE_SHOT_LIMIT
+        } else {
+            now + self.config.startup_observation
+        };
         loop {
             let mut own = None;
             for (exited, status) in self.collect_exits() {
@@ -597,12 +683,35 @@ impl<S: ProcessSpawner> Supervisor<S> {
                 if let Some(mut process) = self.service_mut(id).process.take() {
                     cleanup_group(&mut *process, self.config.group_cleanup_grace);
                 }
+                if one_shot && status.is_some_and(|s| s.success()) {
+                    // Done: up without a process.
+                    let svc = self.service_mut(id);
+                    svc.state = ServiceState::Running;
+                    svc.started_at = None;
+                    return Ok(());
+                }
+                if one_shot {
+                    return Err(self.startup_failure(
+                        id,
+                        format!("one-shot failed ({})", describe_status(status)),
+                    ));
+                }
                 return Err(self.startup_failure(
                     id,
                     format!("exited during startup ({})", describe_status(status)),
                 ));
             }
             if Instant::now() >= until {
+                if one_shot {
+                    if let Some(mut process) = self.service_mut(id).process.take() {
+                        let _ = process.signal_group(libc::SIGKILL);
+                        cleanup_group(&mut *process, self.config.group_cleanup_grace);
+                    }
+                    return Err(self.startup_failure(
+                        id,
+                        format!("one-shot still running after {}s", ONE_SHOT_LIMIT.as_secs()),
+                    ));
+                }
                 self.service_mut(id).state = ServiceState::Running;
                 return Ok(());
             }
@@ -775,7 +884,26 @@ impl<S: ProcessSpawner> Supervisor<S> {
         let svc = self.service_mut(id);
         svc.next_restart_at = None;
         let Some(process) = svc.process.as_mut() else {
+            // A completed one-shot is undone by its stop command.
+            let undo = (svc.spec.one_shot && svc.state == ServiceState::Running)
+                .then(|| svc.spec.stop_command.clone())
+                .filter(|c| !c.is_empty());
             svc.state = ServiceState::Stopped;
+            if let Some(argv) = undo {
+                match self.run_with(id, &argv, ONE_SHOT_LIMIT) {
+                    Ok((status, output)) => {
+                        let log = self.log_root.join(format!("{id}.log"));
+                        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log)
+                        {
+                            let _ = file.write_all(&output);
+                        }
+                        if !status.is_some_and(|s| s.success()) {
+                            eprintln!("ruix-supervisor: stop command of {id} failed");
+                        }
+                    }
+                    Err(e) => eprintln!("ruix-supervisor: stop command of {id}: {e}"),
+                }
+            }
             return Ok(());
         };
         svc.state = ServiceState::Stopping;
@@ -1264,7 +1392,7 @@ fn handle_control<S: ProcessSpawner>(
                         })?;
                     manifest.validate().map_err(|e| e.to_string())?;
                     let root = sup.static_root.clone();
-                    for error in apply_static_files(&root, &manifest.static_files) {
+                    for error in apply_manifest_files(&root, &manifest) {
                         eprintln!("ruix-supervisor: reload: {error}");
                     }
                     let log = sup.log_root.join("activation.log");
@@ -1306,10 +1434,24 @@ pub fn control(socket: impl AsRef<Path>, command: &str) -> io::Result<String> {
 /// one message per file that could not be written; other files are still
 /// written.
 pub fn apply_static_files(root: &Path, files: &BTreeMap<String, String>) -> Vec<String> {
+    apply_static_files_with_modes(root, files, &BTreeMap::new())
+}
+
+/// A manifest's static files, with their modes.
+pub fn apply_manifest_files(root: &Path, manifest: &SystemManifest) -> Vec<String> {
+    apply_static_files_with_modes(root, &manifest.static_files, &manifest.static_file_modes)
+}
+
+fn apply_static_files_with_modes(
+    root: &Path,
+    files: &BTreeMap<String, String>,
+    modes: &BTreeMap<String, u32>,
+) -> Vec<String> {
     files
         .iter()
         .filter_map(|(path, contents)| {
-            write_static_file(root, path, contents.as_bytes())
+            let mode = modes.get(path).copied().unwrap_or(0o644);
+            write_static_file_mode(root, path, contents.as_bytes(), mode)
                 .err()
                 .map(|e| format!("static file {path}: {e}"))
         })
@@ -1341,6 +1483,16 @@ fn openat_dir(dir: &OwnedFd, name: &CString) -> io::Result<OwnedFd> {
 /// contents go to a fresh temporary file that is fsynced and renamed over the
 /// target. A symlink at the final name is replaced, never followed.
 pub fn write_static_file(root: &Path, path: &str, contents: &[u8]) -> io::Result<()> {
+    write_static_file_mode(root, path, contents, 0o644)
+}
+
+/// [`write_static_file`] with a file mode.
+pub fn write_static_file_mode(
+    root: &Path,
+    path: &str,
+    contents: &[u8],
+    mode: u32,
+) -> io::Result<()> {
     let invalid = |msg: String| io::Error::new(io::ErrorKind::InvalidInput, msg);
     let relative = Path::new(
         path.strip_prefix('/')
@@ -1411,7 +1563,7 @@ pub fn write_static_file(root: &Path, path: &str, contents: &[u8]) -> io::Result
     let mut file = unsafe { File::from_raw_fd(fd) };
     let written = (|| {
         file.write_all(contents)?;
-        file.set_permissions(fs::Permissions::from_mode(0o644))?;
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
         file.sync_all()
     })();
     drop(file);

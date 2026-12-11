@@ -491,6 +491,13 @@ fn handle(
                         .map_err(|e| format!("root remove: {e}"))?;
                     Ok(serde_json::json!({"name": name}))
                 }
+                // `name` is a generation ID (`ruix system delete-generations`).
+                "unroot-generation" => {
+                    store
+                        .unroot_generation(&name)
+                        .map_err(|e| format!("delete generation: {e}"))?;
+                    Ok(serde_json::json!({"name": name}))
+                }
                 other => Err(format!("unknown root action {other:?}")),
             }
         }

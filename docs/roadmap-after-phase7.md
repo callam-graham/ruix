@@ -354,6 +354,10 @@ profile of several packages, encrypted secrets in the channel.
 
 **Gate:** a QEMU machine with a DHCP-configured network, NTP, rotated logs and a second data file system is deployed, switched and rolled back, and old generations are deleted with the boot partition pruned.
 
+Gate passed 2026-12-11 (`bootstrap/test-qemu-services.sh`,
+`docs/phase16-records/services-gate.log`; reference
+`docs/operating-system.md`).
+
 ### Phase 17: Security maintenance
 
 **Scope:** Find vulnerabilities automatically and ship fixes quickly.
@@ -397,7 +401,12 @@ settles after R5 and R6 (earlier text would need rewriting):
   common homelab tasks, and the recipe-writing guide;
 - a command reference generated from the CLI definitions, so it cannot
   drift;
-- each phase's gate includes the documentation of what it added.
+- each phase's gate includes the documentation of what it added;
+- an agent-oriented guide to writing packages (decided 2026-12-11: LLM
+  agents are expected to write most package definitions): recipe
+  conventions, worked templates, and the validation loop (`ruix
+  check-recipes`, `ruix lint`, `ruix build`), with common failures and
+  their fixes. This follows Phase 17, with the manual.
 
 ## Substitute hosting options
 

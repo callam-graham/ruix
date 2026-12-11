@@ -14,6 +14,7 @@
 
 (include-text musl-1.2.6-system-sh "bash/musl-1.2.6-system.sh")
 (include-text busybox-1.38.0-sh "bash/busybox-1.38.0.sh")
+(include-text busybox-1.38.0-ntpd-sh "bash/busybox-1.38.0-ntpd.sh")
 (include-text busybox-config "../../bootstrap/busybox/ruix.config")
 (include-text busybox-1.38.0-security-patch "bash/busybox-1.38.0-security.patch")
 (include-text zlib-1.4-sh "bash/zlib-1.4.sh")
@@ -134,6 +135,13 @@
                 (list "linux-headers-6.12.121")
                 (list (environment "LINUX_HEADERS" "@input:linux-headers-6.12.121")) (list))
    (system-step "busybox-1.38.0" busybox-1.38.0-sh (list "busybox-1.38.0.tar.bz2") "" ""
+                (list (generated-file "busybox.config" busybox-config)
+                      (generated-file "step/busybox-1.38.0-security.patch" busybox-1.38.0-security-patch))
+                (list system-musl) (list (environment "MUSL" (string-append "@input:" system-musl)))
+                system-musl-mounts)
+   ;; The same BusyBox with its NTP daemon, for the ntp service
+   ;; (services/base.scm); the system BusyBox stays as recorded.
+   (system-step "busybox-1.38.0-ntpd" busybox-1.38.0-ntpd-sh (list "busybox-1.38.0.tar.bz2") "" ""
                 (list (generated-file "busybox.config" busybox-config)
                       (generated-file "step/busybox-1.38.0-security.patch" busybox-1.38.0-security-patch))
                 (list system-musl) (list (environment "MUSL" (string-append "@input:" system-musl)))

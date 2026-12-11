@@ -40,6 +40,9 @@
 (define (respawn-limit n) (%option "respawn-limit" n))
 (define (actions . named) (%option "actions" named))
 (define (no-sandbox) (%option "isolated" 0))
+(define (one-shot) (%option "one-shot" 1))
+(define (stop-command . argv) (%option "stop-command" argv))
+(define (check-with program) (%option "check" (string-field "check program" program)))
 (define (shell path) (%option "shell" (string-field "shell" path)))
 (define (supplementary-groups . names) (%option "supplementary-groups" names))
 (define (mount-options . options) (%option "mount-options" options))
@@ -48,8 +51,9 @@
 
 ;; Records the root types collect.
 ;; A supervised process. It runs as its `user` (required: a service runs
-;; as root only by saying `(user "root")`) in a sandbox unless
-;; `(no-sandbox)`; see the manifest's `ServiceSpec`.
+;; as root only by saying `(user "root")`), with the user's primary group
+;; unless `(group ...)`, in a sandbox unless `(no-sandbox)`; see the
+;; manifest's `ServiceSpec`.
 (define (steelman-service name command . options)
   (let* ((opts (%options (string-append "steelman-service " name) options))
          (account (%get opts "user" "")))
@@ -59,7 +63,7 @@
         (list "steelman-service" (string-field "service name" name)
               (list-field "command" command)
               account
-              (%get opts "group" account)
+              (%get opts "group" "")
               (%get opts "requirement" (list))
               (%get opts "environment" (list))
               (%get opts "writable" (list))
@@ -68,7 +72,9 @@
               (%get opts "directory" "")
               (%get opts "respawn-limit" 3)
               (%get opts "actions" (list))
-              (%get opts "isolated" 1)))))
+              (%get opts "isolated" 1)
+              (%get opts "one-shot" 0)
+              (%get opts "stop-command" (list))))))
 (define (service-action name . argv) (list (string-field "action name" name) argv))
 (define (user-account name uid group home . options)
   (let ((opts (%options (string-append "user-account " name) options)))
@@ -77,8 +83,10 @@
           (%get opts "shell" "/bin/false")
           (%get opts "supplementary-groups" (list)))))
 (define (user-group name gid) (list "user-group" (string-field "group name" name) gid))
-(define (etc-file path text)
-  (list "etc-file" (string-field "etc file" path) (string-field "etc file text" text)))
+;; `mode` is optional: 420 (0644) by default, 493 (0755) for scripts.
+(define (etc-file path text . mode)
+  (list "etc-file" (string-field "etc file" path) (string-field "etc file text" text)
+        (if (null? mode) 420 (car mode))))
 (define (create-directory path mode . options)
   (let ((opts (%options (string-append "create-directory " path) options)))
     (list "create-directory" (string-field "directory" path) mode
@@ -99,7 +107,8 @@
     (list "file-system" (string-field "mount point" mount-point) (string-field "device" device)
           (string-field "file system type" type)
           (%get opts "mount-options" (list))
-          (%get opts "create-mount-point" 0))))
+          (%get opts "create-mount-point" 0)
+          (%get opts "check" ""))))
 (define (syslinux-bootloader image-tools)
   (list "syslinux" (%package-name image-tools)))
 
@@ -170,6 +179,9 @@
 (define (substitutes urls keys)
   (%field "substitutes" (list (list-field "substitute urls" urls) (list-field "trusted keys" keys))))
 (define (authorized-keys keys) (%field "authorized-keys" (list-field "authorized keys" keys)))
+;; Rotate each service's log at `size` bytes, keeping `keep` old logs
+;; (default 1 MiB and 3).
+(define (service-log-rotation size keep) (%field "log-rotation" (list size keep)))
 
 (define (%os-get fields name default)
   (let ((found (filter (lambda (f) (equal? (cadr f) name)) fields)))
@@ -216,6 +228,7 @@
               (list "bootloader" (%os-get fields "bootloader" (list)))
               (list "file-systems" (%os-get fields "file-systems" (list)))
               (list "swap-devices" (%os-get fields "swap-devices" (list)))
+              (list "log-rotation" (%os-get fields "log-rotation" (list)))
               (list "packages" (%os-get fields "packages" (list)))
               (list "definitions" (%os-get fields "definitions" (list)))
               (list "accounts" (append (%os-get fields "groups" (list))

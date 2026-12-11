@@ -267,6 +267,33 @@ pub struct SystemManifest {
         deserialize_with = "unique_map"
     )]
     pub secrets: BTreeMap<String, SecretSpec>,
+    /// Modes of static files other than 0644 (0755 for scripts).
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "unique_map"
+    )]
+    pub static_file_modes: BTreeMap<String, u32>,
+    /// Size-based rotation of the services' logs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub log_rotation: Option<LogRotation>,
+}
+
+/// Rotate a service's log at `size` bytes, keeping `keep` old logs
+/// (`<service>.log.1` newest).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LogRotation {
+    pub size: u64,
+    pub keep: u32,
+}
+
+impl LogRotation {
+    /// Without a declared rotation: 1 MiB, three old logs.
+    pub const DEFAULT: LogRotation = LogRotation {
+        size: 1 << 20,
+        keep: 3,
+    };
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -302,6 +329,9 @@ pub struct FileSystemSpec {
     /// Create the mount point if it is missing.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub create_mount_point: bool,
+    /// A checker (`e2fsck`) run as `<check> -p <device>` before mounting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -429,6 +459,12 @@ pub struct ServiceSpec {
         deserialize_with = "unique_map"
     )]
     pub actions: BTreeMap<String, Vec<String>>,
+    /// Runs to completion (it is up once it exits successfully), like
+    /// network configuration; `stop_command` undoes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub one_shot: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stop_command: Vec<String>,
 }
 
 impl ServiceSpec {
@@ -439,6 +475,8 @@ impl ServiceSpec {
             || !self.secrets.is_empty()
             || self.working_directory.is_some()
             || !self.actions.is_empty()
+            || self.one_shot
+            || !self.stop_command.is_empty()
     }
 }
 
@@ -466,6 +504,8 @@ impl SystemManifest {
             || !self.file_systems.is_empty()
             || !self.swap_devices.is_empty()
             || !self.secrets.is_empty()
+            || !self.static_file_modes.is_empty()
+            || self.log_rotation.is_some()
             || self
                 .accounts
                 .values()
@@ -543,6 +583,22 @@ impl SystemManifest {
                 )));
             }
         }
+        for (path, mode) in &self.static_file_modes {
+            if !self.static_files.contains_key(path)
+                || !matches!(*mode, 0o644 | 0o755 | 0o600 | 0o700)
+            {
+                return Err(Error(format!(
+                    "invalid mode {mode:o} for static file {path}"
+                )));
+            }
+        }
+        if let Some(rotation) = &self.log_rotation
+            && (rotation.size < 4096 || rotation.keep == 0 || rotation.keep > 100)
+        {
+            return Err(Error(
+                "log rotation needs a size of at least 4096 bytes and 1 to 100 old logs".into(),
+            ));
+        }
         let mut mount_points = BTreeSet::new();
         for fs in &self.file_systems {
             let ok = (fs.mount_point == "/" || root_path(&fs.mount_point))
@@ -555,7 +611,8 @@ impl SystemManifest {
                 && fs
                     .options
                     .iter()
-                    .all(|o| !o.is_empty() && !o.contains(',') && !o.chars().any(char::is_control));
+                    .all(|o| !o.is_empty() && !o.contains(',') && !o.chars().any(char::is_control))
+                && fs.check.as_ref().is_none_or(|c| root_path(c));
             if !ok {
                 return Err(Error(format!("invalid file system {}", fs.mount_point)));
             }
@@ -649,6 +706,18 @@ impl SystemManifest {
                 .is_some_and(|d| d != "/" && !root_path(d))
             {
                 return Err(Error(format!("service {id}: invalid working directory")));
+            }
+            if !service.stop_command.is_empty() && !service.one_shot {
+                return Err(Error(format!(
+                    "service {id}: only a one-shot service has a stop command"
+                )));
+            }
+            if service
+                .stop_command
+                .iter()
+                .any(|a| a.is_empty() || a.contains('\0'))
+            {
+                return Err(Error(format!("service {id}: invalid stop command")));
             }
             for (action, argv) in &service.actions {
                 if !name(action)
@@ -1942,6 +2011,7 @@ mod tests {
                         fs_type: "tmpfs".into(),
                         options: vec![],
                         create_mount_point: true,
+                        check: None,
                     };
                     m.file_systems.push(fs.clone());
                     m.file_systems.push(fs);

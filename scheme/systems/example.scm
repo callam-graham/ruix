@@ -1,5 +1,6 @@
 ;; A minimal ruix machine: the R2.12 system (core-profile, Linux,
-;; BusyBox) with the R6 image tools and an SSH server.
+;; BusyBox) with the R6 image tools, DHCP, NTP, system logging and an SSH
+;; server.
 ;;
 ;;   ruix system build scheme/systems/example.scm --store DIR
 ;;   ruix image <generation> --store DIR --init <steelman> --ruix <ruix> --output disk.img
@@ -9,6 +10,7 @@
 (import "../lib/linux-x86_64.scm")
 (import "../lib/image-tools.scm")
 (import "../lib/services/openssh.scm")
+(import "../lib/services/base.scm")
 
 (operating-system
   (host-name "example")
@@ -20,7 +22,10 @@
   (definitions linux-x86_64 image-tools)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (services
-   (list (service openssh-service-type
+   (list (service dhcp-client-service-type (dhcp-client "eth0"))
+         (service ntp-service-type)
+         (service syslog-service-type)
+         (service openssh-service-type
                   (openssh-configuration
                    "core-profile" "setgroups-shim"
                    (ssh-authorized-keys "ssh-mldsa44-ed25519 AAAAreplace-me example"))))))

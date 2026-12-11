@@ -1,6 +1,7 @@
 # e2fsprogs 1.47.4: mke2fs (with -d, to populate a file system from a
 # directory) and debugfs, statically linked against the system musl, for
-# `ruix image` (Phase 7 R6). Its own libuuid, libblkid and libss; no NLS,
+# `ruix image` (Phase 7 R6), and e2fsck, which steelman runs before
+# mounting a checked file system (Phase 16). Its own libuuid, libblkid and libss; no NLS,
 # FUSE, shared libraries or e2scrub.
 
 src_unpack() {
@@ -32,11 +33,13 @@ src_compile() {
     make -j"${RUIX_BUILD_CORES:-1}" libs
     make -j"${RUIX_BUILD_CORES:-1}" -C misc mke2fs
     make -j"${RUIX_BUILD_CORES:-1}" -C debugfs debugfs
+    make -j"${RUIX_BUILD_CORES:-1}" -C e2fsck e2fsck
 }
 
 src_install() {
     mkdir -p "${PREFIX}/sbin" "${PREFIX}/etc"
-    cp misc/mke2fs debugfs/debugfs "${PREFIX}/sbin/"
+    cp misc/mke2fs debugfs/debugfs e2fsck/e2fsck "${PREFIX}/sbin/"
     cp misc/mke2fs.conf "${PREFIX}/etc/mke2fs.conf"
     "${PREFIX}/sbin/mke2fs" -V
+    "${PREFIX}/sbin/e2fsck" -V
 }

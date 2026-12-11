@@ -128,3 +128,16 @@ cost.
 **Builds and services run unprivileged by default** (decided 2026-12-10; builds done in Phase 14, services in Phase 15).
 - *Builds:* the daemon runs as its own account (`ruix-daemon`), which is Guix's preferred mode. A root helper keeps only the job of creating per-user profile directories. Root itself changes the daemon's store only through the daemon.
 - *Services:* run as their declared accounts with sandboxing. A service has to opt in to running as root.
+
+**Generations are numbered by creation, and downgrades are refused** (decided 2026-12-11).
+- *Guix:* numbered system generations; `reconfigure` and `deploy` refuse channel commits that are not descendants of the running ones.
+- *ruix:* the same check, against the channel commits recorded in each generation's provenance. The machine usually has no channel repositories, so `ruix deploy` checks on the deploying machine.
+- `delete-generations` also removes the deleted generations' boot entries and kernels from the boot partition.
+
+**Services log through `steelman`, rotated by size** (decided 2026-12-11).
+- *Guix:* Shepherd log files, rotated by `rottlog`/`log-rotation-service-type`.
+- *NixOS:* the systemd journal.
+- *Why:* plain files under `/var/log/ruix` that need no extra service; `steelman` rotates them itself. System messages go through BusyBox `syslogd`, which rotates its own file.
+
+**NTP without authentication** (decided 2026-12-11).
+- BusyBox `ntpd`, as its own account with only `CAP_SYS_TIME`. It has no NTS, so a network attacker can shift the clock; there is no asymmetric cryptography to make post-quantum. An NTS client is a candidate for later.
