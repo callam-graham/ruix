@@ -73,6 +73,7 @@ jobs:
           done
           if [ -z "$id" ]; then
             echo "no earlier store: building from the hex0 seed"
+            touch "$WORK/store-whole"
             exit 0
           fi
           echo "restoring store artifact $id"
@@ -80,6 +81,8 @@ jobs:
             "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip"
           unzip -p "$WORK/store.zip" store.tar.zst | zstd -dc | tar -C "$WORK" -xf -
           rm "$WORK/store.zip"
+          test -f "$WORK/store/.ruix-store-v1"
+          touch "$WORK/store-whole"
           du -sh "$WORK/store"
       - name: Build R2.12
         timeout-minutes: 310
@@ -113,6 +116,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           test -d "$WORK/store" || exit 0
+          # A store that was not restored whole (an interrupted download
+          # or unpack) must not replace the last good artifact.
+          if [ ! -f "$WORK/store-whole" ] || [ ! -f "$WORK/store/.ruix-store-v1" ]; then
+            echo "the store was not restored whole: not saving it"
+            exit 0
+          fi
           tar -C "$WORK" -cf - store | zstd -T0 -3 -o "$WORK/store.tar.zst"
           ls -l "$WORK/store.tar.zst"; df -h /mnt
       - &upload
@@ -145,7 +154,10 @@ jobs:
           path: /mnt/ruix
       - &unpack
         name: Unpack the store
-        run: zstd -dc "$WORK/store.tar.zst" | tar -C "$WORK" -xf - && rm "$WORK/store.tar.zst"
+        run: |
+          zstd -dc "$WORK/store.tar.zst" | tar -C "$WORK" -xf - && rm "$WORK/store.tar.zst"
+          test -f "$WORK/store/.ruix-store-v1"
+          touch "$WORK/store-whole"
       - name: Build R3 (Perl, Python, CMake)
         timeout-minutes: 310
         run: |
