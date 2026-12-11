@@ -15,6 +15,7 @@
 (include-text musl-1.2.6-system-sh "bash/musl-1.2.6-system.sh")
 (include-text busybox-1.38.0-sh "bash/busybox-1.38.0.sh")
 (include-text busybox-1.38.0-ntpd-sh "bash/busybox-1.38.0-ntpd.sh")
+(include-text zlib-1.4-check-sh "bash/zlib-1.4-check.sh")
 (include-text busybox-config "../../bootstrap/busybox/ruix.config")
 (include-text busybox-1.38.0-security-patch "bash/busybox-1.38.0-security.patch")
 (include-text zlib-1.4-sh "bash/zlib-1.4.sh")
@@ -33,6 +34,15 @@
 ;; One system step under bash 5.2: `archives` are pinned sources linked
 ;; into DISTFILES; `unpacked`/`dir`, when not "", an orchestrator-unpacked
 ;; tree moved into place by the script; `files` further generated files.
+;; A package's test suite as its own derivation, `<name>-check` (Phase 17):
+;; the package's build script with `check-script` appended, which
+;; redefines src_install to run the tests and write check.log. Building it
+;; runs an ordinary build and then the tests; the package itself is
+;; unchanged, so recorded outputs stay valid. The other arguments are the
+;; package's own `system-step` arguments.
+(define (system-check-step name script check-script archives unpacked dir files tools env mounts)
+  (system-step (string-append name "-check") (string-append script check-script)
+               archives unpacked dir files tools env mounts))
 (define (system-step name script archives unpacked dir files tools env mounts)
   (live-bootstrap-shell-step
    "bash-5.2.15" name "" "ruix.sh" archives
@@ -149,6 +159,9 @@
    (system-step "zlib-1.4" zlib-1.4-sh (list) "zlib-1.4-source" "zlib-1.4" (list)
                 (list system-musl) (list (environment "MUSL" (string-append "@input:" system-musl)))
                 system-musl-mounts)
+   (system-check-step "zlib-1.4" zlib-1.4-sh zlib-1.4-check-sh (list) "zlib-1.4-source" "zlib-1.4" (list)
+                      (list system-musl) (list (environment "MUSL" (string-append "@input:" system-musl)))
+                      system-musl-mounts)
    ;; Static libcrypto, for OpenSSH and Linux's certificate tools.
    (system-step "openssl-3.5.10" openssl-3.5.10-sh (list) "openssl-3.5.10-source" "openssl-3.5.10" (list)
                 (list system-musl "perl-5.42.3")
@@ -163,5 +176,12 @@
    (system-step "linux-headers-6.12.121" linux-headers-6.12.121-sh (list "linux-6.12.121.tar.xz") "" ""
                 (list) (list) (list) (list))
    core-profile
-   setgroups-shim))
+   setgroups-shim
+   ;; How NVD knows these packages (ruix lint --cve, Phase 17).
+   (security-identity system-musl "cpe:2.3:a:musl-libc:musl:1.2.6")
+   (security-identity "busybox-1.38.0" "cpe:2.3:a:busybox:busybox:1.38.0")
+   (security-identity "busybox-1.38.0-ntpd" "cpe:2.3:a:busybox:busybox:1.38.0")
+   (security-identity "zlib-1.4" "cpe:2.3:a:zlib:zlib:1.4")
+   (security-identity "openssl-3.5.10" "cpe:2.3:a:openssl:openssl:3.5.10")
+   (security-identity "openssh-10.6p2" "cpe:2.3:a:openbsd:openssh:10.6p2")))
 

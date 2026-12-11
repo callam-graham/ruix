@@ -1,4 +1,5 @@
 mod channels;
+mod cve;
 mod daemon;
 mod image;
 mod import;
@@ -323,7 +324,9 @@ fn usage() -> &'static str {
         "                  [--substitute-urls \"<url> ...\" --trusted-keys <file>\n",
         "                   | --substitutes <file> | --no-substitutes]\n",
         "                  [--max-silent-time <seconds>] [--timeout <seconds>] [--keep-failed] [--keep-going]\n",
-        "                  [--source-mirrors \"<template> ...\"]\n",
+        "                  [--source-mirrors \"<template> ...\"] [--no-grafts] [--check]\n",
+        "       ruix challenge <store-path | module.scm>... [--store <directory>]\n",
+        "                  [--substitute-urls \"<url> ...\" --trusted-keys <file> | --substitutes <file>]\n",
         "       ruix log <store-path | derivation-id> [--store <directory>]\n",
         "       ruix processes\n",
         "       ruix pull [--channels <file>] [--commit <channel>=<commit>]... [--allow-downgrades]\n",
@@ -367,7 +370,7 @@ fn usage() -> &'static str {
         "       ruix image select <disk.img> <generation> [--tools <directory> [--store <directory>]]\n",
         "       ruix system switch <generation> [--store <directory>] [--root <directory>]\n",
         "                  [--socket <path>] [--no-bootloader] [--no-reload] [--allow-downgrades]\n",
-        "       ruix system describe <generation> [--store <directory>]\n",
+        "       ruix system describe <generation> [--cve] [--store <directory>]\n",
         "       ruix system list-generations [--store <directory>]\n",
         "       ruix system roll-back [--store <directory>] [--no-bootloader] [--no-reload]\n",
         "       ruix system delete-generations [<number>|<id>...] [--store <directory>] [--no-bootloader]\n",
@@ -377,7 +380,7 @@ fn usage() -> &'static str {
         "                  [--substitutes <file>] (a deployment on stdin)\n",
         "       ruix store missing [--store <directory>] [--substitutes <file>] (paths on stdin)\n",
         "       ruix store verify [--repair] [--store <directory>] [--substitute-urls \"<url> ...\" --trusted-keys <file> | --substitutes <file>]\n",
-        "       ruix lint <module.scm>... [--cargo-lock <file>] [--network] [--cve]\n",
+        "       ruix lint <module.scm>... [--cargo-lock <file>] [--network] [--cve [--baseline <file>]]\n",
         "       ruix refresh <module.scm>...\n",
         "       ruix import crates <Cargo.lock> --name <list> [--origin <text>]\n",
         "       ruix daemon [--store <directory>] [--socket <path>] [--substitutes <file>] [--bwrap <path>]\n",
@@ -656,6 +659,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
         "store" if rest.first().is_some_and(|arg| arg == "missing") => system::missing(&rest[1..])?,
         "store" if rest.first().is_some_and(|arg| arg == "verify") => store_verify(&rest[1..])?,
         "deploy" => system::deploy(rest)?,
+        "challenge" => challenge(rest)?,
         "secrets" if rest.first().is_some_and(|arg| arg == "install") => {
             system::secrets_install(&rest[1..])?
         }
@@ -1071,6 +1075,9 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             for path in &paths {
                 println!("{}", finals[path]);
             }
+            if flags.contains("--check") {
+                check_roots(&store, &plan, &opts)?;
+            }
         }
         _ => return Err(usage().into()),
     }
@@ -1081,7 +1088,134 @@ const BUILD_FLAGS: &[&str] = &[
     "--keep-failed",
     "--keep-going",
     "--no-grafts",
+    "--check",
 ];
+
+/// `ruix build --check`: rebuild each root derivation (not builtins) in a
+/// scratch store and compare with the registered outputs.
+fn check_roots(
+    store: &ruix_store::Store,
+    plan: &ruix_common::BuildPlan,
+    opts: &std::collections::BTreeMap<String, String>,
+) -> Result<(), String> {
+    let bwrap = Path::new(
+        opts.get("--bwrap")
+            .map(String::as_str)
+            .unwrap_or("/usr/bin/bwrap"),
+    );
+    let added: Vec<&ruix_common::OutputRef> = plan.replacements.iter().map(|r| &r.new).collect();
+    let mut ids: Vec<&str> = plan
+        .roots
+        .iter()
+        .filter(|r| !added.contains(r))
+        .map(|r| r.id.as_str())
+        .collect();
+    ids.sort();
+    ids.dedup();
+    let mut differ = 0;
+    for id in ids {
+        let d = plan
+            .derivations
+            .iter()
+            .find(|d| d.id().ok().as_deref() == Some(id))
+            .ok_or("root derivation missing")?;
+        if d.is_builtin() {
+            continue;
+        }
+        let mismatches = store
+            .check_rebuild(plan, id, bwrap)
+            .map_err(|e| format!("check {}: {e}", d.name))?;
+        if mismatches.is_empty() {
+            eprintln!("ruix: {} is reproducible (rebuilt bit for bit)", d.name);
+        }
+        for m in mismatches {
+            differ += 1;
+            println!(
+                "differs {}: registered content {}, rebuilt {}",
+                m.path, m.registered, m.rebuilt
+            );
+        }
+    }
+    if differ > 0 {
+        return Err(format!("{differ} output(s) differ when rebuilt"));
+    }
+    Ok(())
+}
+
+/// `ruix challenge <store-path|module.scm>... [--store DIR] [substitute
+/// options]`: compare registered outputs with what each substitute server
+/// signs for them, as `guix challenge` does.
+fn challenge(rest: &[String]) -> Result<(), String> {
+    let (rest, flags) = take_flags(rest, &[])?;
+    let (pos, opts) = options(
+        &rest,
+        &[
+            "--store",
+            "--substitute-urls",
+            "--trusted-keys",
+            "--substitutes",
+        ],
+    )?;
+    if pos.is_empty() {
+        return Err(usage().into());
+    }
+    let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
+    let store =
+        ruix_store::Store::open_read_only(path).map_err(|e| format!("open store {path}: {e}"))?;
+    let substituter = substituter(&opts, &flags)?
+        .ok_or("challenge needs substitute servers (--substitute-urls with --trusted-keys, or --substitutes)")?;
+    let mut paths = Vec::new();
+    for item in &pos {
+        if item.ends_with(".scm") {
+            let plan = ruix_evaluator::evaluate_file(Path::new(item))
+                .map_err(|e| format!("evaluate module: {e}"))?;
+            for root in &plan.roots {
+                if let Some(meta) = store
+                    .output_metadata(&root.id, &root.output)
+                    .map_err(|e| e.to_string())?
+                {
+                    paths.push(meta.path);
+                }
+            }
+        } else {
+            paths.push(item.clone());
+        }
+    }
+    let (mut same, mut differ, mut absent) = (0, 0, 0);
+    for p in &paths {
+        let local = store
+            .output_hash(p)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("{p} is not a built output in {path}"))?;
+        for (server, claim) in substituter.claims(p) {
+            match claim {
+                Ok(Some(hash)) if hash == local => {
+                    same += 1;
+                    println!("same {p}\n  {server}: {hash}");
+                }
+                Ok(Some(hash)) => {
+                    differ += 1;
+                    println!("differs {p}\n  local: {local}\n  {server}: {hash}");
+                }
+                Ok(None) => absent += 1,
+                Err(e) => {
+                    absent += 1;
+                    eprintln!("ruix: {server}: {p}: {e}");
+                }
+            }
+        }
+    }
+    eprintln!(
+        "ruix challenge: {} path(s): {same} the same, {differ} different, {absent} not available",
+        paths.len()
+    );
+    if differ > 0 {
+        return Err(format!(
+            "{differ} substitute(s) differ from the local build"
+        ));
+    }
+    Ok(())
+}
 
 /// Apply `plan`'s replacements (Phase 17) to `roots` (store paths) in
 /// `store`: each root's final path, grafted if its run-time closure holds

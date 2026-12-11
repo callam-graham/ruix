@@ -12,6 +12,7 @@ use std::{
 };
 use thiserror::Error;
 mod build;
+mod check;
 mod gc;
 mod graft;
 mod inventory;
@@ -20,6 +21,7 @@ mod substitute;
 mod transfer;
 mod verify;
 pub use build::{BuildReport, BuildSettings, OutputMetadata, mirror_url};
+pub use check::Mismatch;
 pub use gc::{GcOptions, GcRoot};
 pub use inventory::{
     OriginKind, Provenance, SeedContent, SeedOrigin, SeedRecord, classify_origin,

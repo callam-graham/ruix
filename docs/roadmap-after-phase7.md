@@ -383,6 +383,10 @@ Gate passed 2026-12-11 (`bootstrap/test-qemu-services.sh`,
 - A graft applied to a library reaches its dependants without naming them.
 - `ruix challenge` reports a deliberately tampered substitute.
 
+Gate passed 2026-12-11 (`bootstrap/test-security.sh`,
+`docs/phase17-records/security-gate.log`; reference
+`docs/security-updates.md`).
+
 ### Phase 18: Documentation
 
 **Scope:** Documentation for people and for agents, now that the

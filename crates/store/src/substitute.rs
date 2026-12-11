@@ -100,6 +100,42 @@ impl Substituter {
         Ok(Some(Box::new(response)))
     }
 
+    /// What each server says about `path` (`ruix challenge`): for every
+    /// substitute URL, the content hash of its trusted info document,
+    /// `None` if it has none, or an error (an untrusted or malformed
+    /// document, or an unreachable server).
+    pub fn claims(&self, path: &str) -> Vec<(String, std::result::Result<Option<String>, String>)> {
+        let Some(basename) = path.rsplit('/').next() else {
+            return Vec::new();
+        };
+        self.urls
+            .iter()
+            .map(|base| {
+                let claim = (|| {
+                    let Some(mut reader) = self
+                        .open(base, &format!("{basename}.info"))
+                        .map_err(|e| e.to_string())?
+                    else {
+                        return Ok(None);
+                    };
+                    let mut text = String::new();
+                    reader
+                        .by_ref()
+                        .take(1 << 20)
+                        .read_to_string(&mut text)
+                        .map_err(|e| e.to_string())?;
+                    let info = Info::parse(&text).map_err(|e| e.to_string())?;
+                    info.verify(&self.trusted).map_err(|e| e.to_string())?;
+                    if info.path != path {
+                        return Err(format!("its info document is for {}", info.path));
+                    }
+                    Ok(Some(info.content_hash))
+                })();
+                (base.clone(), claim)
+            })
+            .collect()
+    }
+
     /// The first trusted, well-formed info document for `path`, with the
     /// base URL it came from. Untrusted or malformed documents are reported
     /// and skipped.

@@ -1,7 +1,7 @@
 # Security updates, importers and homelab packages
 
-Roadmap Phase 12. It covers keeping systems patched and growing the
-package set.
+Roadmap Phases 12 and 17. It covers keeping systems patched and growing
+the package set.
 
 ## Grafts
 
@@ -28,6 +28,33 @@ the matching `new` one.
   describe <generation>` lists the grafts in a generation's closure,
   showing the original and the old → new replacements.
 
+## Replacements: grafts that reach dependants (Phase 17)
+
+```scheme
+(replacement "openssl-3.5.10" "openssl-3.5.11")
+```
+
+A replacement declares that `new` fixes `old`, as Guix's `replacement`
+field does. The names must be equally long, and the packages must have the
+same outputs. After building, `ruix build` and `ruix system build` graft
+every root whose **run-time closure** holds `old` (found through the
+store's recorded references) onto `new`. The outputs in between are
+grafted too, dependencies first and each once (Guix's cumulative grafts),
+so a profile that links an application that loads the library is fixed
+without naming either. Nothing is rebuilt: each graft keeps its original's
+name and output, so its store path is as long as the original's.
+
+- The replacement applies when `old` is in the plan's derivation closure;
+  its `new` package is built with the roots.
+- `--no-grafts` builds without them.
+- `ruix lint` notes each replacement. A system built from an
+  `operating-system` records them in its provenance, and `ruix system
+  describe` warns when a generation's closure still holds a replaced
+  package.
+- Grafting through the daemon is not supported yet: `ruix system build`
+  on a daemon's store refuses a system with replacements (use
+  `--no-grafts`, or build in your own store).
+
 **Limit.** ruix's system packages are statically linked, so a graft can
 only fix what a package refers to at run time: configuration, data,
 scripts, links in profiles, and dynamic libraries. A fix compiled into a
@@ -46,9 +73,51 @@ ruix lint <module.scm>... [--network] [--cve]
 - **`--cve`:** checks every pinned crates.io crate against the OSV
   database (api.osv.dev). It fetches each advisory. RustSec's
   informational ones (unmaintained, unsound) are warnings; the rest are
-  errors, and the command fails. Sources outside crates.io (GNU and other
-  tarballs) have no package identity OSV can match, and are counted as
-  unchecked.
+  errors, and the command fails.
+- **`--cve`, system packages (Phase 17):** a package with a security
+  identity, `(security-identity "busybox-1.38.0"
+  "cpe:2.3:a:busybox:busybox:1.38.0")`, is checked against NIST's National
+  Vulnerability Database. NVD returns every CVE for a product, so ruix
+  matches each CVE's recorded versions and ranges itself. A CVE named in a
+  vendored patch's file name or text (the `.patch` files of the package's
+  build) counts as fixed. Open CVEs are errors. Responses are cached for
+  12 hours (`~/.cache/ruix/nvd`); set `NVD_API_KEY` to raise NVD's rate
+  limit. R2.12's system packages, the NTP BusyBox and R6's e2fsprogs and
+  mtools have identities.
+- **`--baseline <file>`:** CVE IDs in the file are known (notes, not
+  errors). `security/cve-baseline.txt` lists the kernel CVEs NVD records as
+  open for 6.12.121 (their ranges end at a later release, often in a newer
+  branch only); the weekly `cve.yml` workflow fails on any CVE not in it.
+- `ruix system describe <generation> --cve` checks the packages in a
+  generation's closure the same way.
+
+## Reproducibility (Phase 17)
+
+- `ruix build --check`: rebuilds each root derivation (builtins aside) in
+  a scratch store that holds only its inputs' closure, and reports any
+  output whose content differs from the registered one.
+- `ruix challenge <store-path | module.scm>... [substitute options]`:
+  compares the local content hash of each output with what every
+  substitute server signs for it (with a trusted key), as `guix challenge`
+  does; a difference fails the command.
+- `reproduce-r4.yml` (monthly, and on demand) compares every rebuilt output
+  with the committed record; the same store path must have the same
+  content.
+
+## Test suites (Phase 17)
+
+A package's tests run in their own derivation, `<name>-check`, so the
+package's output (and the recorded hashes) do not change:
+
+```scheme
+(system-check-step "zlib-1.4" zlib-1.4-sh zlib-1.4-check-sh
+                   ...the package's own system-step arguments...)
+```
+
+The check script (`scheme/lib/bash/zlib-1.4-check.sh`) is appended to the
+package's build script and redefines `src_install` to run the tests and
+write `check.log`. `scheme/chains/checks.scm` lists the checks;
+`chain.yml` builds them after R2.12.
 
 ## `ruix refresh` and `ruix import crates`
 
@@ -233,15 +302,11 @@ Steel.
 
 ## Not yet
 
-- **CVE data for non-crate sources:** the system packages (BusyBox,
-  OpenSSL, OpenSSH, zlib, musl, Linux) need CPE matching against NVD.
 - **Updaters for non-crate sources**, as Guix's `refresh` has.
 - **Importers beyond crates.io.**
-- **Automatic grafting of every dependent**, as Guix does across a whole
-  closure. Each graft is written explicitly.
+- **Grafting through the daemon** and in profiles (`ruix install`).
+- **Test suites for more packages:** only zlib's runs so far.
 - **A second architecture (aarch64):** this needs the bootstrap chain on
   that architecture first.
-- **Declarative system definitions.** Phase 12's gates still write system
-  manifests from their scripts. The Steel `system`/`service` layer cannot
-  yet import channel recipes, resolve `@package:` placeholders or run
-  services as other users.
+- **CVE identities for the bootstrap toolchain** (GCC, binutils, Perl,
+  ...): build-time only, they are not in a system's closure.

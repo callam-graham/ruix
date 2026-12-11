@@ -33,6 +33,7 @@
 (define linux-x86_64
   (declarations
    system-x86_64
+   (security-identity "linux-6.12.121" "cpe:2.3:o:linux:linux_kernel:6.12.121")
    (source "elfutils-0.191.tar.bz2" "df76db71366d1d708365fc7a6c60ca48398f14367eb2b8954efc8897147ad871"
            (list "https://sourceware.org/elfutils/ftp/0.191/elfutils-0.191.tar.bz2") "source")
    (system-step "elfutils-0.191" elfutils-0.191-sh (list "elfutils-0.191.tar.bz2") "" "" (list)

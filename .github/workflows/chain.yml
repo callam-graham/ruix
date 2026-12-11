@@ -87,6 +87,8 @@ jobs:
       - name: Build R2.12
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r2-system.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - name: Run package test suites
+        run: '"$RUIX" build scheme/chains/checks.scm --store "$WORK/store"'
       # A mismatch is reported but does not stop the later stages here;
       # reproduce.yml is the strict check.
       - name: Compare with the recorded outputs

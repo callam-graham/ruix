@@ -1,0 +1,46 @@
+# Weekly vulnerability check (roadmap Phase 17): every system package with
+# a security identity is checked against NIST's National Vulnerability
+# Database, and every crate of ruix's own Cargo.lock against OSV. CVEs fixed
+# by a vendored patch, and the known ones in security/cve-baseline.txt, are
+# notes; any other CVE fails the run, so GitHub reports it. Set the
+# repository secret NVD_API_KEY to raise NVD's rate limit (optional).
+name: cve
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  cve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p ruix-cli --bin ruix
+      - name: System packages (NVD) and ruix's crates (OSV)
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          set -o pipefail
+          target/release/ruix lint --cve --baseline security/cve-baseline.txt \
+            --cargo-lock Cargo.lock \
+            scheme/chains/r2-system.scm scheme/chains/r6.scm 2>&1 | tee lint.txt
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Vulnerability check"
+            echo
+            grep -E '^(error|note): .*(CVE-|RUSTSEC-|GHSA-|fixed by)' lint.txt | sed 's/^/- /' || true
+            echo
+            tail -n 2 lint.txt
+          } >> "$GITHUB_STEP_SUMMARY"

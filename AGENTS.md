@@ -145,7 +145,16 @@ rotated service logs, `check-with` fsck, `ruix system list-generations`,
 `roll-back`, `delete-generations` (boot-partition pruning), `ruix system
 manifest`, channel commits in provenance and the downgrade check
 (`--allow-downgrades`). Version 2 systems configure their own network; the
-initramfs sets an address only for version 1 manifests. Next: Phase 17. Asymmetric cryptography must be
+initramfs sets an address only for version 1 manifests. Phase 17 passed its gate (2026-12-11,
+`bootstrap/test-security.sh`; `docs/phase17-records/`): `security-identity`
+declarations and `ruix lint --cve [--baseline security/cve-baseline.txt]`
+against NVD (`crates/cli/src/cve.rs`), the weekly `cve.yml`, `(replacement
+old new)` with automatic grafting of dependants (`crates/store/src/graft.rs`,
+`--no-grafts`), `ruix build --check`, `ruix challenge`
+(`crates/store/src/check.rs`), `system-check-step` test-suite derivations
+(`scheme/chains/checks.scm`), and the R4 record comparison in
+`reproduce-r4.yml`. Next: Phase 18, documentation for people and agents
+(GitHub Pages). Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
 deliberately differs from Guix and NixOS; add an entry with each such

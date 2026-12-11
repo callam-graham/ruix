@@ -52,6 +52,8 @@
 
 (define image-tools
   (declarations
+   (security-identity "e2fsprogs-1.47.4" "cpe:2.3:a:e2fsprogs_project:e2fsprogs:1.47.4")
+   (security-identity "mtools-4.0.50" "cpe:2.3:a:gnu:mtools:4.0.50")
    (source "e2fsprogs-1.47.4.tar.xz" "fd5bf388cbdbe006a3d3b318d983b2948382440acc85a87f1e7d108653e8db0b"
            (list "https://cdn.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.4/e2fsprogs-1.47.4.tar.xz")
            "source")

@@ -7,9 +7,11 @@
 //! `--cargo-lock <file>` adds a lock file's crates.io packages.
 //! `--network`: every URL answers a HEAD (or ranged GET) request.
 //! `--cve`: every crates.io crate (`static.crates.io/crates/<name>/...`)
-//! is checked against the OSV vulnerability database (api.osv.dev). Other
-//! sources have no package-ecosystem identity OSV can match yet; they are
-//! counted as unchecked.
+//! is checked against the OSV vulnerability database (api.osv.dev), and
+//! (Phase 17) every package with a `security-identity` (a CPE name) against
+//! NIST's National Vulnerability Database (`cve.rs`). A CVE named by one of
+//! the package's vendored patches counts as fixed. Open CVEs are errors.
+//! `(replacement old new)` declarations are noted.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -84,7 +86,15 @@ fn osv_crates(
 
 pub fn lint(rest: &[String]) -> Result<(), String> {
     let (rest, flags) = crate::take_flags(rest, &["--network", "--cve"])?;
-    let (pos, opts) = crate::options(&rest, &["--cargo-lock"])?;
+    let (pos, opts) = crate::options(&rest, &["--cargo-lock", "--baseline"])?;
+    // Known open CVEs (one ID per line, `#` comments): notes, not errors,
+    // so a scheduled check fails only on new ones.
+    let baseline: std::collections::BTreeSet<String> = match opts.get("--baseline") {
+        Some(file) => ruix_common::cve_ids(
+            &std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?,
+        ),
+        None => Default::default(),
+    };
     if pos.is_empty() && !opts.contains_key("--cargo-lock") {
         return Err(crate::usage().into());
     }
@@ -92,9 +102,28 @@ pub fn lint(rest: &[String]) -> Result<(), String> {
     let mut crates = Vec::new();
     let mut other = 0usize;
     let mut sources = BTreeMap::new();
+    let mut identities = BTreeMap::new();
     for module in &pos {
         let plan =
             ruix_evaluator::evaluate_file(Path::new(module)).map_err(|e| format!("lint: {e}"))?;
+        let names: BTreeMap<String, String> = plan
+            .derivations
+            .iter()
+            .filter_map(|d| Some((d.id().ok()?, d.name.clone())))
+            .collect();
+        for r in &plan.replacements {
+            findings.push(Finding {
+                level: "note",
+                source: names.get(&r.old.id).cloned().unwrap_or_default(),
+                message: format!(
+                    "replaced by {} (its dependants are grafted)",
+                    names.get(&r.new.id).cloned().unwrap_or_default()
+                ),
+            });
+        }
+        for identity in plan.identities.into_values() {
+            identities.insert(identity.package.clone(), identity);
+        }
         sources.extend(plan.sources);
     }
     for (name, source) in &sources {
@@ -184,6 +213,35 @@ pub fn lint(rest: &[String]) -> Result<(), String> {
             });
         }
     }
+    let mut open_cves = 0;
+    if flags.contains("--cve") {
+        let list: Vec<_> = identities.values().cloned().collect();
+        for (identity, report) in crate::cve::check_all(&list)? {
+            for cve in &report.open {
+                let known = baseline.contains(&cve.id);
+                if !known {
+                    open_cves += 1;
+                }
+                findings.push(Finding {
+                    level: if known { "note" } else { "error" },
+                    source: identity.package.clone(),
+                    message: format!(
+                        "{}{}: {}",
+                        cve.id,
+                        if known { " (in the baseline)" } else { "" },
+                        cve.summary
+                    ),
+                });
+            }
+            if !report.patched.is_empty() {
+                findings.push(Finding {
+                    level: "note",
+                    source: identity.package.clone(),
+                    message: format!("fixed by vendored patches: {}", report.patched.join(", ")),
+                });
+            }
+        }
+    }
     for f in &findings {
         println!("{}: {}: {}", f.level, f.source, f.message);
     }
@@ -194,8 +252,9 @@ pub fn lint(rest: &[String]) -> Result<(), String> {
         findings.len(),
         if flags.contains("--cve") {
             format!(
-                "; CVE check: {} crate(s), {vulnerable} with vulnerabilities, {other} other source(s) unchecked",
-                crates.len()
+                "; CVE check: {} crate(s), {vulnerable} with vulnerabilities; {} package(s) checked against NVD, {open_cves} open CVE(s) not in the baseline; {other} other source(s) without a crate identity",
+                crates.len(),
+                identities.len()
             )
         } else {
             String::new()

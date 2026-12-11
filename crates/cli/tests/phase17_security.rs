@@ -246,3 +246,115 @@ fn a_replacement_reaches_dependants_without_naming_them() {
     ]));
     assert_eq!(profile_line(opted_out), plain);
 }
+
+/// `ruix build --check` rebuilds a root bit for bit; `ruix challenge`
+/// reports a substitute, signed by a trusted key, whose content differs
+/// from the local build.
+#[test]
+fn check_rebuilds_and_challenge_reports_a_tampered_substitute() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    let seed = d.join("seed");
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/seed.rs");
+    assert!(
+        Command::new("rustc")
+            .args([
+                "--edition=2024",
+                "-C",
+                "target-feature=+crt-static",
+                "-C",
+                "opt-level=2",
+                "-C",
+                "strip=symbols"
+            ])
+            .arg(src)
+            .arg("-o")
+            .arg(&seed)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let hash = ruix_common::sha256(&fs::read(&seed).unwrap());
+    let store = d.join("store");
+    let s = store.to_str().unwrap();
+    ok(ruix(&[
+        "import-seed",
+        seed.to_str().unwrap(),
+        &hash,
+        "fixture",
+        "--store",
+        s,
+    ]));
+    let module = d.join("graph.scm");
+    fs::write(
+        &module,
+        format!(
+            r#"(module (origin "fixture" "{hash}")
+                 (text-file "a" "{SYS}" "fixture" "hello")
+                 (copy-file "b" "{SYS}" "fixture" "a")
+                 (root "b" "out"))"#
+        ),
+    )
+    .unwrap();
+    let m = module.to_str().unwrap();
+    let out = ruix(&["build", m, "--store", s, "--check"]);
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    let b = ok(out).trim().to_owned();
+    assert!(stderr.contains("b is reproducible"), "{stderr}");
+
+    // Publish b, signed by a key the challenge trusts.
+    let public = ok(ruix(&[
+        "substitute-key",
+        "generate",
+        "test-1",
+        "--secret-out",
+        d.join("key").to_str().unwrap(),
+    ]));
+    fs::write(d.join("trusted"), &public).unwrap();
+    let served = d.join("served");
+    ok(ruix(&[
+        "publish",
+        &b,
+        "--secret-key",
+        d.join("key").to_str().unwrap(),
+        "--to",
+        served.to_str().unwrap(),
+        "--store",
+        s,
+    ]));
+    let url = format!("file://{}", served.display());
+    let challenge = |what: &str| {
+        ruix(&[
+            "challenge",
+            what,
+            "--store",
+            s,
+            "--substitute-urls",
+            &url,
+            "--trusted-keys",
+            d.join("trusted").to_str().unwrap(),
+        ])
+    };
+    let same = ok(challenge(&b));
+    assert!(same.starts_with(&format!("same {b}")), "{same}");
+    assert!(ok(challenge(m)).starts_with(&format!("same {b}")));
+
+    // A builder (or an attacker holding the key) signs different content.
+    let info_file = served.join(format!("{}.info", b.trim_start_matches("/ruix/store/")));
+    let mut info =
+        ruix_substitute::info::Info::parse(&fs::read_to_string(&info_file).unwrap()).unwrap();
+    info.content_hash = "f".repeat(64);
+    info.signatures.clear();
+    let key = ruix_substitute::keys::SecretKey::parse(&fs::read_to_string(d.join("key")).unwrap())
+        .unwrap();
+    info.sign(&key).unwrap();
+    fs::write(&info_file, info.to_text().unwrap()).unwrap();
+    let out = challenge(&b);
+    assert!(!out.status.success());
+    let report = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(report.starts_with(&format!("differs {b}")), "{report}");
+    assert!(
+        report.contains(&format!("{}: {}", url, "f".repeat(64))),
+        "{report}"
+    );
+}

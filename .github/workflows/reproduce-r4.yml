@@ -5,7 +5,9 @@
 # seed closure of r4-1.98.1.scm (which must be fetched source only) and the
 # seed inventory as the `record-r4` artifact. Two dispatches, which may run
 # at the same time on different runners, are two independent builds: their
-# outputs.txt must be identical (docs/phase7-records/r4/). On demand only.
+# outputs.txt must be identical (docs/phase7-records/r4/). Every run is
+# also compared with the committed record (Phase 17). On demand, and
+# monthly.
 #
 # With `source_tools` (Phase 7 R5), every stage is built by the source-built
 # ruix and Bubblewrap of scheme/chains/r5.scm, substituted from the signed
@@ -15,6 +17,8 @@
 name: reproduce-r4
 
 on:
+  schedule:
+    - cron: "17 3 9 * *"
   workflow_dispatch:
     inputs:
       source_tools:
@@ -261,7 +265,29 @@ jobs:
               sys.exit(f"FAIL: closure is not purely fetched source: {bad} {doc['external_inputs']}")
           print(f"ok: seed closure is {len(doc['seeds'])} fetched source archive(s), no external inputs")
           PY
+      - name: Compare with the recorded outputs
+        # The same store path is the same derivation, so its content must
+        # match the committed record (Phase 17). Paths only in one record
+        # come from changed recipes and are listed, not failed.
+        run: |
+          python3 -I - docs/phase7-records/r4/gate/outputs.txt "$WORK/record/outputs.txt" <<'PY'
+          import sys
+          def load(f):
+              return dict(line.rstrip("\n").split("|", 1) for line in open(f) if "|" in line)
+          recorded, built = load(sys.argv[1]), load(sys.argv[2])
+          common = sorted(set(recorded) & set(built))
+          differ = [p for p in common if recorded[p] != built[p]]
+          for p in differ:
+              print(f"DIFFERS {p}: recorded {recorded[p]}, built {built[p]}")
+          for p in sorted(set(built) - set(recorded)):
+              print(f"new (not in the record): {p}")
+          for p in sorted(set(recorded) - set(built)):
+              print(f"not built (recipe changed): {p}")
+          print(f"{len(common)} output(s) in both records, {len(differ)} differ")
+          sys.exit(1 if differ else 0)
+          PY
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: record-r4${{ inputs.source_tools && '-source-tools' || '' }}
           path: /mnt/ruix/record

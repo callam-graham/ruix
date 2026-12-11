@@ -1362,7 +1362,8 @@ pub fn install(rest: &[String]) -> Result<(), String> {
 /// `ruix system describe <generation> [--store DIR]`: a generation's
 /// packages, profile, kernel and the grafts in its closure.
 pub fn describe(rest: &[String]) -> Result<(), String> {
-    let (pos, opts) = crate::options(rest, &["--store"])?;
+    let (rest, flags) = crate::take_flags(rest, &["--cve"])?;
+    let (pos, opts) = crate::options(&rest, &["--store"])?;
     let [id] = pos.as_slice() else {
         return Err(crate::usage().into());
     };
@@ -1411,5 +1412,62 @@ pub fn describe(rest: &[String]) -> Result<(), String> {
         }
     }
     println!("  closure {} object(s), {grafts} graft(s)", closure.len());
+    // Replaced packages the closure still holds (a dependant that could not
+    // be grafted, or a build with --no-grafts).
+    let in_closure = |basename: &str| closure.iter().any(|p| p.ends_with(&format!("/{basename}")));
+    let mut warnings = 0;
+    for (key, new) in &generation.manifest.provenance {
+        if let Some(old) = key.strip_prefix("replaced:")
+            && in_closure(old)
+        {
+            warnings += 1;
+            println!("  warning: the closure still holds {old}, replaced by {new}");
+        }
+    }
+    if flags.contains("--cve") {
+        let identities: Vec<ruix_common::SecurityIdentity> = generation
+            .manifest
+            .provenance
+            .iter()
+            .filter_map(|(key, value)| {
+                let basename = key.strip_prefix("security:")?;
+                in_closure(basename).then_some(())?;
+                let mut words = value.split_whitespace();
+                Some(ruix_common::SecurityIdentity {
+                    package: basename.to_owned(),
+                    cpe: words.next()?.to_owned(),
+                    fixed: words.map(str::to_owned).collect(),
+                })
+            })
+            .collect();
+        let mut open = 0;
+        for (identity, report) in crate::cve::check_all(&identities)? {
+            for cve in &report.open {
+                open += 1;
+                println!(
+                    "  vulnerable {}: {}: {}",
+                    identity.package, cve.id, cve.summary
+                );
+            }
+            if !report.patched.is_empty() {
+                println!(
+                    "  patched {}: {}",
+                    identity.package,
+                    report.patched.join(", ")
+                );
+            }
+        }
+        println!(
+            "  CVE check: {} package(s) with a security identity, {open} open CVE(s)",
+            identities.len()
+        );
+        warnings += open;
+    }
+    if warnings > 0 {
+        eprintln!(
+            "ruix: {warnings} warning(s) for generation {}",
+            generation.id
+        );
+    }
     Ok(())
 }

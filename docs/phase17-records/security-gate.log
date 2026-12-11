@@ -1,0 +1,14 @@
+== 1. CVEs in R2.12's packages (NVD)
+note: busybox-1.38.0: fixed by vendored patches: CVE-2026-38753, CVE-2026-38754, CVE-2026-38755
+open CVEs by package:
+    372  linux-6.12.121
+ruix lint: 57 source(s), 386 finding(s), 372 error(s); CVE check: 0 crate(s), 0 with vulnerabilities; 6 package(s) checked against NVD, 372 open CVE(s) not in the baseline; 57 other source(s) without a crate identity
+ruix: lint found 372 error(s)
+== the same BusyBox without its patch
+error: busybox-1.38.0: CVE-2026-38753: A use-after-free in the awk_sub() function (editors/awk.c) of Busybox v1.38.0 allows attackers to cause a Denial of Service (DoS) via supplying a crafted AWK sc
+error: busybox-1.38.0: CVE-2026-38754: A heap overflow in the ifsbreakup() function (shell/ash.c) of Busybox v1.38.0 allows attackers to cause a Denial of Service (DoS) via supplying a crafted input.
+error: busybox-1.38.0: CVE-2026-38755: A heap overflow in the evalcommand() function (shell/ash.c) of Busybox v1.38.0 allows attackers to cause a Denial of Service (DoS) via supplying a crafted input
+reported: 3 open CVE(s) in the unpatched BusyBox
+== 2, 3. Grafts reaching dependants; build --check; challenge
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.69s
+Phase 17 security gate passed

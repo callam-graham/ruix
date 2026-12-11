@@ -141,3 +141,11 @@ cost.
 
 **NTP without authentication** (decided 2026-12-11).
 - BusyBox `ntpd`, as its own account with only `CAP_SYS_TIME`. It has no NTS, so a network attacker can shift the clock; there is no asymmetric cryptography to make post-quantum. An NTS client is a candidate for later.
+
+**Vulnerability matching is done by ruix, against NVD** (decided 2026-12-11).
+- *Guix:* `guix lint -c cve` matches package names and versions against NVD's feeds.
+- *ruix:* packages declare a CPE name (`security-identity`); NVD's API returns every CVE for the product, and ruix matches each CVE's versions and ranges itself. CVEs named by a vendored patch count as fixed. Known open ones live in `security/cve-baseline.txt`, so the weekly check fails only on new ones.
+
+**Test suites run in separate derivations** (decided 2026-12-11).
+- *Guix and NixOS:* the check phase runs inside the package's build.
+- *Why:* adding a check phase to the shared templates would change every recorded bootstrap output. A `<name>-check` derivation reruns the build with the tests and leaves the package's output unchanged. New package templates may run tests in the build itself.
