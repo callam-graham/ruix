@@ -153,23 +153,29 @@ pub fn build_specs(specs: &[Spec], backend: &mut Backend) -> Result<Vec<Package>
             plan.restrict_to_roots(chosen)
                 .map_err(|e| format!("{}: {e}", spec.module))?;
         }
-        let (built, substituted, reused) = backend
+        let ((built, substituted, reused), grafted) = backend
             .build(&plan)
             .map_err(|e| format!("build {}: {e}", spec.module))?;
         eprintln!(
             "ruix: {}: built {built}, substituted {substituted}, reused {reused} derivation(s)",
             spec.module,
         );
-        for root in &plan.roots {
+        // Replacement outputs are roots only so that they are built.
+        for root in plan
+            .roots
+            .iter()
+            .filter(|r| !plan.replacements.iter().any(|p| p.new == **r))
+        {
             let meta = backend
                 .store()
                 .output_metadata(&root.id, &root.output)
                 .map_err(|e| e.to_string())?
                 .ok_or("missing root output")?;
+            let path = grafted.get(&meta.path).cloned().unwrap_or(meta.path);
             packages.push(Package {
                 name: name_of(&root.id),
                 output: root.output.clone(),
-                path: meta.path,
+                path,
                 module: spec.module.clone(),
                 channel: spec.channel.clone(),
             });
@@ -447,11 +453,12 @@ impl Backend {
         }
     }
 
-    /// Build `plan`: (built, substituted, reused) derivation counts.
+    /// Build `plan`: (built, substituted, reused) derivation counts, and
+    /// the grafted path of every root its replacements reach (Phase 17).
     pub fn build(
         &mut self,
         plan: &ruix_common::BuildPlan,
-    ) -> Result<(usize, usize, usize), String> {
+    ) -> Result<((usize, usize, usize), BTreeMap<String, String>), String> {
         match self {
             Backend::Local {
                 store,
@@ -466,21 +473,50 @@ impl Backend {
                 let report = store
                     .build_with(plan, bwrap, substituter.as_ref())
                     .map_err(|e| e.to_string())?;
+                if let Some((_, error)) = report.failed.first() {
+                    return Err(format!("build: {error}"));
+                }
+                let mut roots = Vec::new();
+                for root in plan
+                    .roots
+                    .iter()
+                    .filter(|r| !plan.replacements.iter().any(|p| p.new == **r))
+                {
+                    if let Some(meta) = store
+                        .output_metadata(&root.id, &root.output)
+                        .map_err(|e| e.to_string())?
+                    {
+                        roots.push(meta.path);
+                    }
+                }
+                let grafted = store
+                    .apply_replacements(plan, &roots, bwrap)
+                    .map_err(|e| format!("graft: {e}"))?;
                 Ok((
-                    report.built.len(),
-                    report.substituted.len(),
-                    report.reused.len(),
+                    (
+                        report.built.len(),
+                        report.substituted.len(),
+                        report.reused.len(),
+                    ),
+                    grafted,
                 ))
             }
             Backend::Daemon { client, .. } => {
-                let response = client.request(serde_json::json!({"op": "build", "plan": plan}))?;
+                let response = client.request(serde_json::json!({
+                    "op": "build", "plan": plan, "grafts": true,
+                }))?;
                 if let Some(failed) = response["failed"].as_array().filter(|f| !f.is_empty()) {
                     let errors: Vec<&str> =
                         failed.iter().filter_map(|f| f["error"].as_str()).collect();
                     return Err(format!("build: {}", errors.join("; ")));
                 }
                 let count = |k: &str| response[k].as_u64().unwrap_or(0) as usize;
-                Ok((count("built"), count("substituted"), count("reused")))
+                let grafted =
+                    serde_json::from_value(response["grafted"].clone()).unwrap_or_default();
+                Ok((
+                    (count("built"), count("substituted"), count("reused")),
+                    grafted,
+                ))
             }
         }
     }

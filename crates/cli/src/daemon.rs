@@ -384,15 +384,44 @@ fn handle(
                         built.push(meta.path);
                     }
                 }
-                Ok::<_, String>((report, built))
+                // Phase 17 replacements, applied here (the daemon's
+                // account owns the store): every root but the
+                // replacements themselves, grafted where its closure holds
+                // a replaced output. Graft derivations are computed from
+                // registered outputs, so a client cannot choose their
+                // contents.
+                let mut grafted = BTreeMap::new();
+                if request.get("grafts").and_then(|v| v.as_bool()) == Some(true)
+                    && report.failed.is_empty()
+                {
+                    let mut targets = Vec::new();
+                    for root in plan
+                        .roots
+                        .iter()
+                        .filter(|r| !plan.replacements.iter().any(|p| p.new == **r))
+                    {
+                        if let Some(meta) = store
+                            .output_metadata(&root.id, &root.output)
+                            .map_err(|e| e.to_string())?
+                        {
+                            targets.push(meta.path);
+                        }
+                    }
+                    grafted = store
+                        .apply_replacements(&plan, &targets, &shared.bwrap)
+                        .map_err(|e| format!("graft: {e}"))?;
+                    built.extend(grafted.values().cloned());
+                }
+                Ok::<_, String>((report, built, grafted))
             })();
             done.store(true, Ordering::Relaxed);
-            let (report, built) = result?;
+            let (report, built, grafted) = result?;
             let mut sessions = shared.sessions.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(s) = sessions.get_mut(&session) {
                 s.temp_roots.extend(built);
             }
             Ok(serde_json::json!({
+                "grafted": grafted,
                 "built": report.built.len(),
                 "substituted": report.substituted.len(),
                 "reused": report.reused.len(),

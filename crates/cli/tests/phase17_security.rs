@@ -245,6 +245,67 @@ fn a_replacement_reaches_dependants_without_naming_them() {
         "--no-grafts",
     ]));
     assert_eq!(profile_line(opted_out), plain);
+
+    // Through the shared daemon store: a user's profile gets the same
+    // graft (graft derivations are deterministic), made by the daemon.
+    let shared = d.join("shared");
+    fs::create_dir_all(&shared).unwrap();
+    let socket = shared.join("daemon.sock");
+    let mut daemon = Command::new(env!("CARGO_BIN_EXE_ruix"))
+        .args(["daemon", "--store"])
+        .arg(shared.join("system"))
+        .arg("--socket")
+        .arg(&socket)
+        .env("NO_PROXY", "127.0.0.1")
+        .env_remove("http_proxy")
+        .env_remove("HTTP_PROXY")
+        .spawn()
+        .unwrap();
+    for _ in 0..500 {
+        if socket.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    // The fixture's packages refer to each other only through their
+    // contents (no build inputs), so build them in order, as above.
+    let install = |module: &str, profile: &str| {
+        Command::new(env!("CARGO_BIN_EXE_ruix"))
+            .args([
+                "install",
+                &d.join(module).to_string_lossy(),
+                "--profile",
+                profile,
+            ])
+            .env("RUIX_DAEMON_SOCKET", &socket)
+            .env("RUIX_STATE_DIR", shared.join("alice/state"))
+            .env("RUIX_CONFIG_DIR", shared.join("alice/config"))
+            .output()
+            .unwrap()
+    };
+    let steps = [
+        install("libs.scm:libgreet-1.0", "libs"),
+        install("app.scm", "app"),
+        install("fixed.scm", "fixed"),
+    ];
+    let _ = daemon.kill();
+    let _ = daemon.wait();
+    let [libs_out, app_out, installed] = steps;
+    ok(libs_out);
+    ok(app_out);
+    let out = ok(installed);
+    let path = out
+        .lines()
+        .find(|l| l.trim_start().starts_with("profile\t"))
+        .and_then(|l| l.split('\t').nth(2))
+        .unwrap_or_else(|| panic!("{out}"))
+        .to_owned();
+    assert_eq!(path, fixed, "the daemon's profile is the graft");
+    assert!(
+        backing(&shared.join("system"), &fixed)
+            .join("etc/app-path")
+            .exists()
+    );
 }
 
 /// `ruix build --check` rebuilds a root bit for bit; `ruix challenge`

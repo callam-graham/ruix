@@ -1152,45 +1152,16 @@ fn challenge(rest: &[String]) -> Result<(), String> {
 }
 
 /// Apply `plan`'s replacements (Phase 17) to `roots` (store paths) in
-/// `store`: each root's final path, grafted if its run-time closure holds
-/// a replaced output.
+/// `store`: each root's final path.
 fn apply_grafts(
     store: &mut ruix_store::Store,
     plan: &ruix_common::BuildPlan,
     roots: &[String],
     bwrap: &Path,
 ) -> Result<std::collections::BTreeMap<String, String>, String> {
-    let path = |store: &ruix_store::Store, r: &ruix_common::OutputRef| -> Result<String, String> {
-        Ok(store
-            .output_metadata(&r.id, &r.output)
-            .map_err(|e| e.to_string())?
-            .ok_or("missing replacement output")?
-            .path)
-    };
-    let mut replacements = std::collections::BTreeMap::new();
-    for r in &plan.replacements {
-        // A replaced output that was never built is in no closure.
-        if store
-            .output_metadata(&r.old.id, &r.old.output)
-            .map_err(|e| e.to_string())?
-            .is_none()
-        {
-            continue;
-        }
-        replacements.insert(path(store, &r.old)?, path(store, &r.new)?);
-    }
-    if replacements.is_empty() {
-        return Ok(roots.iter().map(|r| (r.clone(), r.clone())).collect());
-    }
-    let finals = store
-        .graft_closure(roots, &replacements, bwrap)
-        .map_err(|e| format!("graft: {e}"))?;
-    for (root, grafted) in &finals {
-        if root != grafted {
-            eprintln!("ruix: grafted {root} -> {grafted}");
-        }
-    }
-    Ok(finals)
+    store
+        .apply_replacements(plan, roots, bwrap)
+        .map_err(|e| format!("graft: {e}"))
 }
 /// `ruix build`'s options: [`BUILD_OPTIONS`] and the build settings.
 const BUILD_COMMAND_OPTIONS: &[&str] = &[
@@ -1326,17 +1297,20 @@ fn system_build(rest: &[String]) -> Result<(), String> {
     }
     let path = opts.get("--store").map(String::as_str).unwrap_or(".ruix");
     if let Some(client) = store_daemon(path) {
-        if !os.plan.replacements.is_empty() && !flags.contains("--no-grafts") {
-            return Err(
-                "this system has replacements, and grafting through the daemon is not supported yet; build it in a store of your own, or with --no-grafts"
-                    .into(),
-            );
-        }
-        // The daemon builds with its own substitutes and sandbox.
-        let response = client.request(serde_json::json!({"op": "build", "plan": os.plan}))?;
+        // The daemon builds with its own substitutes and sandbox, and
+        // grafts the roots onto the system's replacements.
+        let grafts = !flags.contains("--no-grafts");
+        let response = client.request(serde_json::json!({
+            "op": "build", "plan": os.plan, "grafts": grafts,
+        }))?;
         if let Some(failed) = response["failed"].as_array().filter(|f| !f.is_empty()) {
             let errors: Vec<&str> = failed.iter().filter_map(|f| f["error"].as_str()).collect();
             return Err(format!("build: {}", errors.join("; ")));
+        }
+        if grafts {
+            let finals: std::collections::BTreeMap<String, String> =
+                serde_json::from_value(response["grafted"].clone()).unwrap_or_default();
+            graft_manifest(&mut os, &finals)?;
         }
     } else {
         let mut store = build_plan(&os.plan, &opts, &flags)?;

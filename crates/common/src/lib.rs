@@ -1599,7 +1599,27 @@ impl Input {
 impl BuildPlan {
     /// Keep only `roots`, the derivations they need and those
     /// derivations' sources, so a plan can build a subset of its roots.
-    pub fn restrict_to_roots(&mut self, roots: Vec<OutputRef>) -> Result<()> {
+    pub fn restrict_to_roots(&mut self, mut roots: Vec<OutputRef>) -> Result<()> {
+        // Replacements whose old output the restricted plan still holds
+        // stay, with their new outputs as roots.
+        if !self.replacements.is_empty() {
+            let mut probe = self.clone();
+            probe.replacements.clear();
+            probe.identities.clear();
+            probe.restrict_to_roots(roots.clone())?;
+            let kept: BTreeSet<String> = probe
+                .derivations
+                .iter()
+                .map(|d| d.id())
+                .collect::<Result<_>>()?;
+            for r in &self.replacements {
+                if kept.contains(&r.old.id) && !roots.contains(&r.new) {
+                    roots.push(r.new.clone());
+                }
+            }
+            roots.sort();
+            roots.dedup();
+        }
         let by_id: BTreeMap<String, &Derivation> = self
             .derivations
             .iter()

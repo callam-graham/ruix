@@ -51,9 +51,11 @@ name and output, so its store path is as long as the original's.
   `operating-system` records them in its provenance, and `ruix system
   describe` warns when a generation's closure still holds a replaced
   package.
-- Grafting through the daemon is not supported yet: `ruix system build`
-  on a daemon's store refuses a system with replacements (use
-  `--no-grafts`, or build in your own store).
+- Profiles (`ruix install`, `upgrade`) are grafted too, and so are builds
+  through the shared daemon (`ruix daemon`): the daemon applies the
+  replacements after building, as the store's owner, and the graft
+  derivations follow from registered outputs, so a client cannot choose
+  their contents.
 
 **Limit.** ruix's system packages are statically linked, so a graft can
 only fix what a package refers to at run time: configuration, data,
@@ -304,8 +306,7 @@ Steel.
 
 - **Updaters for non-crate sources**, as Guix's `refresh` has.
 - **Importers beyond crates.io.**
-- **Grafting through the daemon** and in profiles (`ruix install`).
-- **Test suites for more packages:** only zlib's runs so far.
+- **Test suites for more packages:** zlib, GNU Hello and GNU time run theirs so far.
 - **A second architecture (aarch64):** this needs the bootstrap chain on
   that architecture first.
 - **CVE identities for the bootstrap toolchain** (GCC, binutils, Perl,

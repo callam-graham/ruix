@@ -385,6 +385,7 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **2026-12-11, grafts through the daemon:** `Store::apply_replacements` is shared by `ruix build`, `ruix system build`, profiles and `ruix daemon`, whose `build` request takes `"grafts": true` and returns each root's grafted path (kept as a temporary root). `ruix system build` on a daemon's store no longer refuses replacements, and profiles (local or daemon) are grafted; `restrict_to_roots` keeps the replacements that still apply. Test: `phase17_security` installs the replaced profile through a daemon and gets the same graft as a local build.
 - **Phase 18 — 2026-12-11 (documentation):**
   - **The manual** (`docs/manual`, mdBook): introduction, getting started, concepts, a cookbook, writing packages, the guide for agents, and the existing references (operating systems, deployment, security, profiles, channels, the recipe language, design decisions) included as chapters. Published to GitHub Pages by `docs.yml` (mdBook pinned by version and SHA-256).
   - **Command reference** generated from one table (`crates/cli/src/help.rs`): `ruix help [--markdown]`; `docs.yml` fails on a stale `docs/manual/src/reference/commands.md`.

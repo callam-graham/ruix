@@ -36,6 +36,38 @@ impl Store {
         .transpose()
     }
 
+    /// Apply `plan`'s replacements to `roots` (store paths of its built
+    /// outputs): each root's final path, grafted when its run-time closure
+    /// holds a replaced output. Replacements whose old output was never
+    /// built here are skipped (it is in no closure).
+    pub fn apply_replacements(
+        &mut self,
+        plan: &BuildPlan,
+        roots: &[String],
+        bwrap: &Path,
+    ) -> Result<BTreeMap<String, String>> {
+        let mut replacements = BTreeMap::new();
+        for r in &plan.replacements {
+            let Some(old) = self.output_metadata(&r.old.id, &r.old.output)? else {
+                continue;
+            };
+            let new = self
+                .output_metadata(&r.new.id, &r.new.output)?
+                .ok_or_else(|| Error::Build(format!("replacement of {} is not built", old.path)))?;
+            replacements.insert(old.path, new.path);
+        }
+        if replacements.is_empty() {
+            return Ok(roots.iter().map(|r| (r.clone(), r.clone())).collect());
+        }
+        let finals = self.graft_closure(roots, &replacements, bwrap)?;
+        for (root, grafted) in &finals {
+            if root != grafted {
+                eprintln!("ruix: grafted {root} -> {grafted}");
+            }
+        }
+        Ok(finals)
+    }
+
     /// Graft every root (a store path) whose run-time closure holds a
     /// replaced path. `replacements` maps replaced paths to their
     /// replacements, which must be built. Returns each root's final path
