@@ -412,9 +412,10 @@ promise or expand an earlier phase.
     - `mdev -s` in the initramfs left `/dev/null` at mode 0660, unusable by every non-root process; fixed in the initramfs.
     - The sandbox probe assumed `/bin/true`.
     - Mirrors are now tried before upstream retry delays.
+  - **R2.12 re-recorded:** with the new kernel config (`reproduce.yml` 48671836602), and verified bit-identical by a second run from hex0 (48705369759: 107 outputs). Only the kernel and its config changed.
+  - **Store artifact:** `chain.yml` no longer saves a store that was not restored whole. A truncated artifact download had replaced the last good store.
   - **Next:**
-    - re-record R2.12 (kernel config changed) and verify it;
-    - R5 on the chain;
+    - R5 (`e9b7efd`) on the chain;
     - then Phase 15.
 - **Phase 13 review — 2026-12-10 (gate passed):** the maintainer reviewed
   the comparison. Decisions:
