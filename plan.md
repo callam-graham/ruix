@@ -385,7 +385,7 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
-- **Phase 14 — 2026-12-10 (gate passed; R2.12 re-record and R5 on the chain pending):**
+- **Phase 14 — 2026-12-10/11 (complete):**
   - **Rename and daemon:**
     - `ruix-init` is now `steelman`.
     - `ruix daemon` hands the store to `ruix-daemon` and serves as that account; a root helper only makes per-user directories.
@@ -414,9 +414,10 @@ promise or expand an earlier phase.
     - Mirrors are now tried before upstream retry delays.
   - **R2.12 re-recorded:** with the new kernel config (`reproduce.yml` 48671836602), and verified bit-identical by a second run from hex0 (48705369759: 107 outputs). Only the kernel and its config changed.
   - **Store artifact:** `chain.yml` no longer saves a store that was not restored whole. A truncated artifact download had replaced the last good store.
-  - **Next:**
-    - R5 (`e9b7efd`) on the chain;
-    - then Phase 15.
+  - **Chain:** `chain.yml` run 48705537027 passed every stage.
+    - R5 built `ruix` and `steelman` from `e9b7efd`, aws-lc included.
+    - R5 publishes substitutes signed by `ruix-github-2`; they build into a fresh store with only that key trusted.
+  - **Next:** Phase 15.
 - **Phase 13 review — 2026-12-10 (gate passed):** the maintainer reviewed
   the comparison. Decisions:
   - security comes first, with post-quantum asymmetric cryptography throughout;
