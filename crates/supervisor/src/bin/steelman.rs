@@ -1,12 +1,20 @@
 //! Rust PID 1. As PID 1 this process must never exit: the kernel panics when
 //! init dies. Every error after startup is logged and supervision continues;
-//! a fatal configuration error leaves init idling (still reaping orphans), and
-//! a completed SIGTERM shutdown powers the machine (or PID namespace) off.
+//! a fatal configuration error leaves init idling (still reaping orphans).
+//!
+//! At boot it mounts a tmpfs `/run` and the RAM-only `/run/secrets`, sets
+//! the host name, mounts the manifest's file systems and swap, writes the
+//! static files, runs activation and starts the services. A stop request
+//! (the control socket's `poweroff`, `reboot` or `halt`, or BusyBox's
+//! signals: SIGTERM reboots, SIGUSR2 powers off, SIGUSR1 halts, SIGINT
+//! from Ctrl-Alt-Del reboots) stops the services in reverse dependency
+//! order, then every other process, unmounts, remounts `/` read-only and
+//! stops the machine.
 
 use ruix_common::SystemManifest;
 use ruix_supervisor::{
     Supervisor, SupervisorConfig, apply_static_files, install_pid1_signal_handlers, serve_control,
-    shutdown_requested,
+    system,
 };
 use std::{
     env, fs,
@@ -14,7 +22,7 @@ use std::{
     process::ExitCode,
     sync::{Arc, Mutex, MutexGuard},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 struct Options {
@@ -59,62 +67,22 @@ fn is_pid1() -> bool {
     std::process::id() == 1
 }
 
-/// Reap every exited child without blocking.
-fn reap_all() {
+/// PID 1 cannot exit. Keep reaping orphans until a stop is requested.
+fn idle_forever(manifest: &SystemManifest) -> ! {
     loop {
-        let mut status = 0;
-        let pid = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
-        if pid <= 0 {
-            if pid < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
-                continue;
-            }
-            return;
-        }
-    }
-}
-
-/// PID 1 cannot exit. Keep reaping orphans; honour SIGTERM by powering off
-/// when allowed.
-fn idle_forever(allow_poweroff: bool) -> ! {
-    loop {
-        reap_all();
-        if allow_poweroff && shutdown_requested() {
-            power_off();
+        system::reap_all();
+        if let Some(halt) = system::requested() {
+            system::finish(manifest, halt);
         }
         thread::sleep(Duration::from_millis(200));
     }
-}
-
-/// Terminate every remaining process, flush filesystems, and power off. In a
-/// PID namespace this terminates the namespace.
-fn power_off() -> ! {
-    unsafe { libc::kill(-1, libc::SIGTERM) };
-    let until = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < until {
-        reap_all();
-        if unsafe { libc::kill(-1, 0) } == -1 {
-            break;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-    unsafe { libc::kill(-1, libc::SIGKILL) };
-    reap_all();
-    unsafe {
-        libc::sync();
-        libc::reboot(libc::RB_POWER_OFF);
-    }
-    eprintln!(
-        "steelman: power off failed: {}; halting",
-        std::io::Error::last_os_error()
-    );
-    idle_forever(false)
 }
 
 fn fatal(pid1: bool, message: String) -> ExitCode {
     eprintln!("steelman: {message}");
     if pid1 {
         eprintln!("steelman: cannot continue booting; idling as PID 1");
-        idle_forever(true)
+        idle_forever(&SystemManifest::default())
     }
     ExitCode::FAILURE
 }
@@ -139,7 +107,20 @@ fn main() -> ExitCode {
         Ok(manifest) => manifest,
         Err(error) => return fatal(pid1, error),
     };
+    // Machine setup needs to be PID 1 (and root).
+    if pid1 && unsafe { libc::geteuid() } == 0 {
+        for error in system::boot(&manifest) {
+            eprintln!("steelman: {error}");
+        }
+    }
     for error in apply_static_files(Path::new("/"), &manifest.static_files) {
+        eprintln!("steelman: {error}");
+    }
+    for error in system::activate(
+        Path::new("/"),
+        &manifest,
+        &options.logs.join("activation.log"),
+    ) {
         eprintln!("steelman: {error}");
     }
     eprintln!(
@@ -178,20 +159,24 @@ fn main() -> ExitCode {
         eprintln!("steelman: start control socket: {error}");
     }
 
-    while !shutdown_requested() {
+    let halt = loop {
+        if let Some(halt) = system::requested() {
+            break halt;
+        }
         thread::sleep(Duration::from_millis(20));
         for pid in lock(&supervisor).tick().adopted {
             eprintln!("steelman: reaped adopted child {pid}");
         }
-    }
-    eprintln!("steelman: shutting down services");
-    if let Err(error) = lock(&supervisor).shutdown() {
+    };
+    eprintln!("steelman: stopping services ({halt:?})");
+    let mut supervisor = lock(&supervisor);
+    if let Err(error) = supervisor.shutdown() {
         eprintln!("steelman: shutdown: {error}");
     }
     let _ = fs::remove_file(&options.socket);
     if pid1 {
-        power_off();
+        system::finish(supervisor.manifest(), halt);
     }
-    lock(&supervisor).tick();
+    supervisor.tick();
     ExitCode::SUCCESS
 }

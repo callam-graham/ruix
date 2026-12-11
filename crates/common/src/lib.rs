@@ -225,7 +225,7 @@ pub struct OutputRef {
 
 /// Provisional Phase 4 system description. Collections whose order has no
 /// semantic meaning use BTreeMap/BTreeSet for canonical, reproducible encoding.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct SystemManifest {
     pub ir_version: u32,
@@ -236,16 +236,131 @@ pub struct SystemManifest {
     pub activation: Vec<ActivationAction>,
     pub services: BTreeMap<String, ServiceSpec>,
     pub provenance: BTreeMap<String, String>,
+    // Version 2 (`operating-system`) fields. They are absent from version 1
+    // manifests, so those keep their encodings and IDs.
+    /// The machine's host name, set by `steelman` at boot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_name: Option<String>,
+    /// Extra kernel command-line arguments for this generation's boot entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kernel_arguments: Vec<String>,
+    /// Groups by name. With groups declared, every account's `gid` must be
+    /// one of them (or 0, root's).
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "unique_map"
+    )]
+    pub groups: BTreeMap<String, GroupSpec>,
+    /// File systems `steelman` mounts at boot (in mount-point order) and
+    /// unmounts at shutdown. `/` is mounted by the initramfs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_systems: Vec<FileSystemSpec>,
+    /// Swap devices or files `steelman` enables at boot.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub swap_devices: Vec<String>,
+    /// Secrets by path (under `/run/secrets/`): only their owner and mode;
+    /// their contents never enter the store or the manifest.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "unique_map"
+    )]
+    pub secrets: BTreeMap<String, SecretSpec>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct AccountSpec {
     pub uid: u32,
     pub gid: u32,
     pub home: String,
     pub shell: String,
+    /// Names of further groups (version 2), which must be declared.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub supplementary_groups: BTreeSet<String>,
 }
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GroupSpec {
+    pub gid: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct FileSystemSpec {
+    /// `/dev/...`, `LABEL=<ext2/3/4 label>`, or a name for virtual file
+    /// systems (`tmpfs`, `none`).
+    pub device: String,
+    pub mount_point: String,
+    #[serde(rename = "type")]
+    pub fs_type: String,
+    /// Mount options (`ro`, `nosuid`, `size=64m`, ...).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<String>,
+    /// Create the mount point if it is missing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub create_mount_point: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SecretSpec {
+    /// Owning account and group (names).
+    pub owner: String,
+    pub group: String,
+    /// File mode; never readable or writable by other accounts.
+    pub mode: u32,
+}
+
+/// Where secrets live on a running machine: a RAM-only file system.
+pub const SECRETS_DIR: &str = "/run/secrets";
+
+/// Linux capability names (without `CAP_`, lower case), by number.
+pub const CAPABILITIES: [&str; 41] = [
+    "chown",
+    "dac_override",
+    "dac_read_search",
+    "fowner",
+    "fsetid",
+    "kill",
+    "setgid",
+    "setuid",
+    "setpcap",
+    "linux_immutable",
+    "net_bind_service",
+    "net_broadcast",
+    "net_admin",
+    "net_raw",
+    "ipc_lock",
+    "ipc_owner",
+    "sys_module",
+    "sys_rawio",
+    "sys_chroot",
+    "sys_ptrace",
+    "sys_pacct",
+    "sys_admin",
+    "sys_boot",
+    "sys_nice",
+    "sys_resource",
+    "sys_time",
+    "sys_tty_config",
+    "mknod",
+    "lease",
+    "audit_write",
+    "audit_control",
+    "setfcap",
+    "mac_override",
+    "mac_admin",
+    "syslog",
+    "wake_alarm",
+    "block_suspend",
+    "audit_read",
+    "perfmon",
+    "bpf",
+    "checkpoint_restore",
+];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
@@ -253,6 +368,11 @@ pub enum ActivationAction {
     CreateDirectory {
         path: String,
         mode: u32,
+        /// Owning account and group (version 2); root's by default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<String>,
     },
     Link {
         source: String,
@@ -268,7 +388,7 @@ pub enum ActivationAction {
 
 /// Lowered runtime service. Its `requires` graph is separate from service
 /// composition, which produces the manifest containing this map.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ServiceSpec {
     pub command: Vec<String>,
@@ -283,12 +403,275 @@ pub struct ServiceSpec {
     pub user: String,
     pub group: String,
     pub restart_limit: u32,
+    // Version 2 fields.
+    /// Run in a sandbox: a private mount namespace with a read-only root
+    /// file system (except `writable`), a private `/tmp`, no new
+    /// privileges and no capabilities but `capabilities`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub isolated: bool,
+    /// Paths the sandboxed service may write.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub writable: BTreeSet<String>,
+    /// Capabilities the service keeps (names from [`CAPABILITIES`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub capabilities: BTreeSet<String>,
+    /// Secrets (manifest `secrets` paths) that must be present before the
+    /// service starts.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub secrets: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_directory: Option<String>,
+    /// Named actions (`ruix ctl action <service> <name>`): commands run
+    /// with the service's account and sandbox.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "unique_map"
+    )]
+    pub actions: BTreeMap<String, Vec<String>>,
+}
+
+impl ServiceSpec {
+    fn uses_v2(&self) -> bool {
+        self.isolated
+            || !self.writable.is_empty()
+            || !self.capabilities.is_empty()
+            || !self.secrets.is_empty()
+            || self.working_directory.is_some()
+            || !self.actions.is_empty()
+    }
+}
+
+/// A valid host name: dot-separated labels of letters, digits and inner
+/// hyphens.
+pub fn host_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 253
+        && s.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
 }
 
 impl SystemManifest {
+    fn uses_v2(&self) -> bool {
+        self.host_name.is_some()
+            || !self.kernel_arguments.is_empty()
+            || !self.groups.is_empty()
+            || !self.file_systems.is_empty()
+            || !self.swap_devices.is_empty()
+            || !self.secrets.is_empty()
+            || self
+                .accounts
+                .values()
+                .any(|a| !a.supplementary_groups.is_empty())
+            || self.activation.iter().any(|a| {
+                matches!(a, ActivationAction::CreateDirectory { owner, group, .. }
+                    if owner.is_some() || group.is_some())
+            })
+            || self.services.values().any(ServiceSpec::uses_v2)
+    }
+
+    /// The uid of an account name (`root` is always 0).
+    pub fn account_uid(&self, account: &str) -> Option<u32> {
+        match self.accounts.get(account) {
+            Some(spec) => Some(spec.uid),
+            None => (account == "root").then_some(0),
+        }
+    }
+
+    /// The gid of a group name: a declared group, `root` (0), or, in a
+    /// manifest without declared groups, an account's name for its own
+    /// primary group.
+    pub fn group_gid(&self, group: &str) -> Option<u32> {
+        if let Some(spec) = self.groups.get(group) {
+            return Some(spec.gid);
+        }
+        if group == "root" {
+            return Some(0);
+        }
+        if self.groups.is_empty() {
+            return self.accounts.get(group).map(|a| a.gid);
+        }
+        None
+    }
+
+    fn validate_v2(&self) -> Result<()> {
+        if let Some(host) = &self.host_name
+            && !host_name(host)
+        {
+            return Err(Error(format!("invalid host name {host:?}")));
+        }
+        for argument in &self.kernel_arguments {
+            if argument.is_empty()
+                || argument
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control())
+                || argument.starts_with("ruix_generation=")
+            {
+                return Err(Error(format!("invalid kernel argument {argument:?}")));
+            }
+        }
+        let mut gids = BTreeSet::new();
+        for (group, spec) in &self.groups {
+            if !name(group) || group == "root" || spec.gid == 0 {
+                return Err(Error(format!("invalid group {group}")));
+            }
+            if !gids.insert(spec.gid) {
+                return Err(Error(format!("duplicate group gid {}", spec.gid)));
+            }
+        }
+        for (account, spec) in &self.accounts {
+            if !self.groups.is_empty() && spec.gid != 0 && !gids.contains(&spec.gid) {
+                return Err(Error(format!(
+                    "account {account}: primary gid {} is not a declared group",
+                    spec.gid
+                )));
+            }
+            if let Some(group) = spec
+                .supplementary_groups
+                .iter()
+                .find(|g| !self.groups.contains_key(*g) && *g != "root")
+            {
+                return Err(Error(format!(
+                    "account {account}: undeclared group {group}"
+                )));
+            }
+        }
+        let mut mount_points = BTreeSet::new();
+        for fs in &self.file_systems {
+            let ok = (fs.mount_point == "/" || root_path(&fs.mount_point))
+                && !fs.device.is_empty()
+                && !fs
+                    .device
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control())
+                && name(&fs.fs_type)
+                && fs
+                    .options
+                    .iter()
+                    .all(|o| !o.is_empty() && !o.contains(',') && !o.chars().any(char::is_control));
+            if !ok {
+                return Err(Error(format!("invalid file system {}", fs.mount_point)));
+            }
+            if !mount_points.insert(fs.mount_point.as_str()) {
+                return Err(Error(format!(
+                    "file system {} listed twice",
+                    fs.mount_point
+                )));
+            }
+        }
+        for swap in &self.swap_devices {
+            if !(root_path(swap) || swap.starts_with("LABEL="))
+                || swap.contains(char::is_whitespace)
+            {
+                return Err(Error(format!("invalid swap device {swap}")));
+            }
+        }
+        for (path, secret) in &self.secrets {
+            let under = path
+                .strip_prefix(SECRETS_DIR)
+                .is_some_and(|rest| rest.starts_with('/'));
+            if !under || !root_path(path) {
+                return Err(Error(format!("secret {path} is not under {SECRETS_DIR}/")));
+            }
+            if self.account_uid(&secret.owner).is_none() || self.group_gid(&secret.group).is_none()
+            {
+                return Err(Error(format!(
+                    "secret {path}: unknown owner {} or group {}",
+                    secret.owner, secret.group
+                )));
+            }
+            if secret.mode > 0o777 || secret.mode & 0o007 != 0 {
+                return Err(Error(format!(
+                    "secret {path}: mode {:o} gives other accounts access",
+                    secret.mode
+                )));
+            }
+        }
+        for action in &self.activation {
+            if let ActivationAction::CreateDirectory {
+                path, owner, group, ..
+            } = action
+                && (owner
+                    .as_ref()
+                    .is_some_and(|o| self.account_uid(o).is_none())
+                    || group.as_ref().is_some_and(|g| self.group_gid(g).is_none()))
+            {
+                return Err(Error(format!(
+                    "create-directory {path}: unknown owner or group"
+                )));
+            }
+        }
+        for (id, service) in &self.services {
+            if self.account_uid(&service.user).is_none() {
+                return Err(Error(format!(
+                    "service {id}: user {} is not an account",
+                    service.user
+                )));
+            }
+            if self.group_gid(&service.group).is_none() {
+                return Err(Error(format!(
+                    "service {id}: group {} is not a group",
+                    service.group
+                )));
+            }
+            if let Some(path) = service.writable.iter().find(|p| !root_path(p)) {
+                return Err(Error(format!("service {id}: invalid writable path {path}")));
+            }
+            if !service.capabilities.is_empty() && !service.isolated {
+                return Err(Error(format!(
+                    "service {id}: capabilities are only kept by an isolated service"
+                )));
+            }
+            if let Some(cap) = service
+                .capabilities
+                .iter()
+                .find(|c| !CAPABILITIES.contains(&c.as_str()))
+            {
+                return Err(Error(format!("service {id}: unknown capability {cap}")));
+            }
+            if let Some(secret) = service
+                .secrets
+                .iter()
+                .find(|s| !self.secrets.contains_key(*s))
+            {
+                return Err(Error(format!("service {id}: undeclared secret {secret}")));
+            }
+            if service
+                .working_directory
+                .as_ref()
+                .is_some_and(|d| d != "/" && !root_path(d))
+            {
+                return Err(Error(format!("service {id}: invalid working directory")));
+            }
+            for (action, argv) in &service.actions {
+                if !name(action)
+                    || argv.is_empty()
+                    || argv.iter().any(|a| a.is_empty() || a.contains('\0'))
+                {
+                    return Err(Error(format!("service {id}: invalid action {action}")));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<()> {
-        if self.ir_version != 1 {
-            return Err(Error("unsupported system manifest IR version".into()));
+        match self.ir_version {
+            1 if self.uses_v2() => {
+                return Err(Error(
+                    "system manifest IR version 1 cannot use version 2 fields".into(),
+                ));
+            }
+            1 => {}
+            2 => self.validate_v2()?,
+            _ => return Err(Error("unsupported system manifest IR version".into())),
         }
         if !name(&self.name) {
             return Err(Error("invalid system name".into()));
@@ -361,7 +744,7 @@ impl SystemManifest {
         }
         for action in &self.activation {
             match action {
-                ActivationAction::CreateDirectory { path, mode } => {
+                ActivationAction::CreateDirectory { path, mode, .. } => {
                     if !root_path(path) || *mode > 0o7777 {
                         return Err(Error(format!("invalid create-directory action {path}")));
                     }
@@ -459,6 +842,7 @@ impl SystemManifest {
             gid: 0,
             home: "/root".into(),
             shell: "/bin/sh".into(),
+            supplementary_groups: BTreeSet::new(),
         };
         if !self.accounts.contains_key("root") && !self.accounts.values().any(|a| a.uid == 0) {
             users.push(("root", &root));
@@ -468,6 +852,13 @@ impl SystemManifest {
         let mut used = BTreeSet::from(["root".to_string()]);
         let mut gids: BTreeSet<u32> = users.iter().map(|(_, a)| a.gid).collect();
         gids.remove(&0);
+        if !self.groups.is_empty() {
+            // Declared groups (version 2), with supplementary members.
+            for (group, spec) in &self.groups {
+                names.insert(spec.gid, group.clone());
+            }
+            gids.clear();
+        }
         for gid in gids {
             let owner = users
                 .iter()
@@ -497,7 +888,14 @@ impl SystemManifest {
         }
         let group = names
             .iter()
-            .map(|(gid, n)| format!("{n}:x:{gid}:\n"))
+            .map(|(gid, n)| {
+                let members: Vec<&str> = users
+                    .iter()
+                    .filter(|(_, a)| a.supplementary_groups.contains(n))
+                    .map(|(user, _)| *user)
+                    .collect();
+                format!("{n}:x:{gid}:{}\n", members.join(","))
+            })
             .collect();
         AccountDatabases {
             passwd,
@@ -1287,9 +1685,11 @@ mod tests {
                     user: "root".into(),
                     group: "root".into(),
                     restart_limit: 3,
+                    ..Default::default()
                 },
             )]),
             provenance: BTreeMap::from([("source".into(), "rev-a".into())]),
+            ..Default::default()
         }
     }
     #[test]
@@ -1321,6 +1721,7 @@ mod tests {
                     gid: 1000,
                     home: home.into(),
                     shell: "/bin/sh".into(),
+                    ..Default::default()
                 },
             );
             assert!(m.validate().is_err(), "accepted home {home:?}");
@@ -1361,10 +1762,14 @@ mod tests {
             ActivationAction::CreateDirectory {
                 path: "/var/../x".into(),
                 mode: 0o755,
+                owner: None,
+                group: None,
             },
             ActivationAction::CreateDirectory {
                 path: "/var/x".into(),
                 mode: 0o17777,
+                owner: None,
+                group: None,
             },
             ActivationAction::Link {
                 source: "/etc/x".into(),
@@ -1397,6 +1802,164 @@ mod tests {
         });
         assert!(m.validate().is_ok());
     }
+    fn v2_manifest() -> SystemManifest {
+        let mut m = sample_manifest();
+        m.ir_version = 2;
+        m.host_name = Some("homelab".into());
+        m.groups.insert("cyhm".into(), GroupSpec { gid: 950 });
+        m.groups.insert("media".into(), GroupSpec { gid: 960 });
+        m.accounts.insert(
+            "cyhm".into(),
+            AccountSpec {
+                uid: 950,
+                gid: 950,
+                home: "/var/lib/cyhm".into(),
+                shell: "/bin/false".into(),
+                supplementary_groups: BTreeSet::from(["media".into()]),
+            },
+        );
+        m.secrets.insert(
+            "/run/secrets/cyhm/token".into(),
+            SecretSpec {
+                owner: "cyhm".into(),
+                group: "cyhm".into(),
+                mode: 0o400,
+            },
+        );
+        m.services.insert(
+            "cyhm".into(),
+            ServiceSpec {
+                command: vec!["/bin/cyhm".into()],
+                user: "cyhm".into(),
+                group: "cyhm".into(),
+                restart_limit: 3,
+                isolated: true,
+                writable: BTreeSet::from(["/var/lib/cyhm".into()]),
+                capabilities: BTreeSet::from(["net_bind_service".into()]),
+                secrets: BTreeSet::from(["/run/secrets/cyhm/token".into()]),
+                actions: BTreeMap::from([(
+                    "check".into(),
+                    vec!["/bin/cyhm".into(), "check".into()],
+                )]),
+                ..Default::default()
+            },
+        );
+        m
+    }
+    #[test]
+    fn version_1_manifests_keep_their_encoding_and_refuse_version_2_fields() {
+        let v1 = sample_manifest();
+        let bytes = String::from_utf8(v1.canonical_bytes().unwrap()).unwrap();
+        for field in ["host_name", "groups", "secrets", "isolated", "file_systems"] {
+            assert!(!bytes.contains(field), "{bytes}");
+        }
+        let mut m = v1.clone();
+        m.host_name = Some("x".into());
+        assert!(m.validate().unwrap_err().to_string().contains("version 2"));
+        let mut m = v1;
+        m.services.get_mut("daemon").unwrap().isolated = true;
+        assert!(m.validate().is_err());
+        let v2 = v2_manifest();
+        v2.validate().unwrap();
+        let back: SystemManifest = serde_json::from_slice(&v2.canonical_bytes().unwrap()).unwrap();
+        assert_eq!(back, v2);
+    }
+    #[test]
+    fn version_2_checks_accounts_secrets_and_sandboxes() {
+        let ok = v2_manifest();
+        type Change = Box<dyn Fn(&mut SystemManifest)>;
+        let cases: Vec<(&str, Change)> = vec![
+            (
+                "is not an account",
+                Box::new(|m| m.services.get_mut("cyhm").unwrap().user = "nobody".into()),
+            ),
+            (
+                "is not a group",
+                Box::new(|m| m.services.get_mut("cyhm").unwrap().group = "wheel".into()),
+            ),
+            (
+                "unknown capability",
+                Box::new(|m| {
+                    m.services
+                        .get_mut("cyhm")
+                        .unwrap()
+                        .capabilities
+                        .insert("cap_everything".into());
+                }),
+            ),
+            (
+                "undeclared secret",
+                Box::new(|m| {
+                    m.services
+                        .get_mut("cyhm")
+                        .unwrap()
+                        .secrets
+                        .insert("/run/secrets/other".into());
+                }),
+            ),
+            (
+                "other accounts",
+                Box::new(|m| {
+                    m.secrets.get_mut("/run/secrets/cyhm/token").unwrap().mode = 0o404;
+                }),
+            ),
+            (
+                "not under",
+                Box::new(|m| {
+                    let s = m.secrets.remove("/run/secrets/cyhm/token").unwrap();
+                    m.secrets.insert("/etc/token".into(), s);
+                    m.services.get_mut("cyhm").unwrap().secrets.clear();
+                }),
+            ),
+            (
+                "undeclared group",
+                Box::new(|m| {
+                    m.accounts
+                        .get_mut("cyhm")
+                        .unwrap()
+                        .supplementary_groups
+                        .insert("wheel".into());
+                }),
+            ),
+            (
+                "not a declared group",
+                Box::new(|m| m.accounts.get_mut("cyhm").unwrap().gid = 1234),
+            ),
+            (
+                "invalid host name",
+                Box::new(|m| m.host_name = Some("-bad".into())),
+            ),
+            (
+                "invalid kernel argument",
+                Box::new(|m| m.kernel_arguments.push("ruix_generation=x".into())),
+            ),
+            (
+                "listed twice",
+                Box::new(|m| {
+                    let fs = FileSystemSpec {
+                        device: "tmpfs".into(),
+                        mount_point: "/var/cache".into(),
+                        fs_type: "tmpfs".into(),
+                        options: vec![],
+                        create_mount_point: true,
+                    };
+                    m.file_systems.push(fs.clone());
+                    m.file_systems.push(fs);
+                }),
+            ),
+        ];
+        for (expected, change) in cases {
+            let mut m = ok.clone();
+            change(&mut m);
+            let err = m.validate().unwrap_err().to_string();
+            assert!(err.contains(expected), "{expected}: {err}");
+        }
+    }
+    #[test]
+    fn declared_groups_list_their_members() {
+        let db = v2_manifest().account_databases();
+        assert_eq!(db.group, "root:x:0:\ncyhm:x:950:\nmedia:x:960:cyhm\n");
+    }
     #[test]
     fn account_databases_name_groups_and_lock_passwords() {
         let mut m = sample_manifest();
@@ -1408,6 +1971,7 @@ mod tests {
                     gid,
                     home: format!("/home/{n}"),
                     shell: "/bin/sh".into(),
+                    ..Default::default()
                 },
             );
         }

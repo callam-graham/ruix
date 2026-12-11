@@ -19,6 +19,7 @@ fn spec(command: &[&str], requires: &[&str], restart_limit: u32) -> ServiceSpec 
         user: "root".into(),
         group: "root".into(),
         restart_limit,
+        ..Default::default()
     }
 }
 
@@ -39,6 +40,7 @@ fn manifest(services: &[(&str, ServiceSpec)]) -> SystemManifest {
             .map(|(id, s)| ((*id).to_string(), s.clone()))
             .collect(),
         provenance: BTreeMap::new(),
+        ..Default::default()
     }
 }
 
@@ -264,6 +266,7 @@ impl ProcessSpawner for Recorder {
         &mut self,
         id: &str,
         _: &ServiceSpec,
+        _: &crate::Credentials,
         _: &Path,
     ) -> io::Result<Box<dyn ManagedProcess>> {
         Ok(Box::new(Fake {
@@ -721,4 +724,161 @@ fn the_control_socket_reloads_a_manifest() {
     let missing = control(&socket, "reload /nonexistent/system.json").unwrap();
     assert!(missing.starts_with("error: read /nonexistent"), "{missing}");
     shared.lock().unwrap().shutdown().unwrap();
+}
+
+/// A directory outside /tmp: a sandboxed service gets its own /tmp.
+fn outside_tmp() -> tempfile::TempDir {
+    tempfile::Builder::new()
+        .prefix("sandbox-test-")
+        .tempdir_in(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target"))
+        .unwrap()
+}
+
+fn user_namespaces() -> bool {
+    let ok = Command::new("unshare")
+        .args(["-Ur", "true"])
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !ok {
+        eprintln!("skipped: this host does not allow unprivileged user namespaces");
+    }
+    ok
+}
+
+fn v2(services: &[(&str, ServiceSpec)]) -> SystemManifest {
+    SystemManifest {
+        ir_version: 2,
+        ..manifest(services)
+    }
+}
+
+#[test]
+fn isolated_services_get_a_read_only_system_private_tmp_and_no_privileges() {
+    if !user_namespaces() {
+        return;
+    }
+    let dir = outside_tmp();
+    let base = fs::canonicalize(dir.path()).unwrap();
+    let state = base.join("state");
+    let other = base.join("other");
+    fs::create_dir_all(&state).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    let mut service = sh(
+        &format!(
+            "r={s}/report
+             echo hi > /tmp/private && echo tmp-ok >> $r
+             if echo x > {o}/forbidden 2>/dev/null; then echo other-writable >> $r; else echo other-read-only >> $r; fi
+             grep '^NoNewPrivs:' /proc/self/status >> $r
+             grep '^CapBnd:' /proc/self/status >> $r
+             grep '^CapAmb:' /proc/self/status >> $r
+             echo done >> $r
+             sleep 30",
+            s = state.display(),
+            o = other.display()
+        ),
+        &[],
+        0,
+    );
+    service.isolated = true;
+    service.writable.insert(state.display().to_string());
+    service.capabilities.insert("net_bind_service".into());
+    let manifest = v2(&[("svc", service)]);
+    manifest.validate().unwrap();
+    let mut sup = Supervisor::from_manifest(&manifest, dir.path().join("logs"))
+        .unwrap()
+        .with_config(fast());
+    sup.start_all().into_result().unwrap();
+    let report = state.join("report");
+    for _ in 0..400 {
+        if fs::read_to_string(&report).is_ok_and(|r| r.contains("done")) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    let report = fs::read_to_string(&report).unwrap();
+    sup.shutdown().unwrap();
+    assert!(report.contains("tmp-ok"), "{report}");
+    assert!(report.contains("other-read-only"), "{report}");
+    assert!(!other.join("forbidden").exists());
+    assert!(report.contains("NoNewPrivs:\t1"), "{report}");
+    // Only CAP_NET_BIND_SERVICE (bit 10) is left.
+    assert!(report.contains("CapBnd:\t0000000000000400"), "{report}");
+    assert!(report.contains("CapAmb:\t0000000000000400"), "{report}");
+}
+
+#[test]
+fn a_service_waits_for_its_secrets() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = sh("sleep 30", &[], 0);
+    service.secrets.insert("/run/secrets/svc/token".into());
+    let mut manifest = v2(&[("svc", service), ("after", sh("sleep 30", &["svc"], 0))]);
+    manifest.secrets.insert(
+        "/run/secrets/svc/token".into(),
+        ruix_common::SecretSpec {
+            owner: "root".into(),
+            group: "root".into(),
+            mode: 0o400,
+        },
+    );
+    manifest.validate().unwrap();
+    let mut sup = Supervisor::from_manifest(&manifest, dir.path().join("logs"))
+        .unwrap()
+        .with_config(fast())
+        .with_static_root(dir.path());
+    let report = sup.start_all();
+    assert!(
+        report.failed[0]
+            .1
+            .contains("secret /run/secrets/svc/token is missing"),
+        "{report:?}"
+    );
+    assert_eq!(report.skipped[0].0, "after");
+    fs::create_dir_all(dir.path().join("run/secrets")).unwrap();
+    crate::system::install_secret(
+        dir.path(),
+        "/run/secrets/svc/token",
+        unsafe { libc::geteuid() },
+        unsafe { libc::getegid() },
+        0o400,
+        b"t",
+    )
+    .unwrap();
+    sup.start("svc").unwrap();
+    assert!(matches!(
+        sup.snapshot()["after"].state,
+        ServiceState::Running
+    ));
+    sup.shutdown().unwrap();
+}
+
+#[test]
+fn actions_run_with_the_service_environment_and_restart_restarts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut service = sh("sleep 30", &[], 0);
+    service
+        .environment
+        .insert("GREETING".into(), "hello".into());
+    service.actions.insert(
+        "greet".into(),
+        vec![
+            "/bin/sh".into(),
+            "-c".into(),
+            "echo $GREETING; exit 4".into(),
+        ],
+    );
+    let manifest = v2(&[("svc", service)]);
+    let mut sup = Supervisor::from_manifest(&manifest, dir.path().join("logs"))
+        .unwrap()
+        .with_config(fast());
+    sup.start_all().into_result().unwrap();
+    let output = sup.run_action("svc", "greet").unwrap();
+    assert!(output.starts_with("exit status: 4\nhello\n"), "{output:?}");
+    assert!(sup.run_action("svc", "missing").is_err());
+    let before = pid_of(&sup, "svc").unwrap();
+    sup.restart("svc").unwrap();
+    let after = pid_of(&sup, "svc").unwrap();
+    assert_ne!(before, after);
+    assert_not_running(before);
+    sup.shutdown().unwrap();
 }

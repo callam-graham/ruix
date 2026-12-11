@@ -1491,6 +1491,7 @@ mod tests {
             provenance: profile
                 .map(|p| BTreeMap::from([("profile".to_string(), p.to_string())]))
                 .unwrap_or_default(),
+            ..Default::default()
         }
     }
 
@@ -1549,6 +1550,7 @@ mod tests {
                     gid: uid,
                     home: format!("/home/{user}"),
                     shell: "/bin/sh".into(),
+                    ..Default::default()
                 },
             );
             m.static_files

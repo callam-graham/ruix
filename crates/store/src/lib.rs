@@ -687,6 +687,7 @@ mod tests {
             activation: vec![],
             services: BTreeMap::<String, ServiceSpec>::new(),
             provenance: BTreeMap::from([("revision".into(), label.into())]),
+            ..Default::default()
         }
     }
     #[test]

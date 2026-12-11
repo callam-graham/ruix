@@ -348,7 +348,7 @@ pub fn activate(
     }
 
     for action in &manifest.activation {
-        if let ActivationAction::CreateDirectory { path, mode } = action {
+        if let ActivationAction::CreateDirectory { path, mode, .. } = action {
             let rel = relative(path)?;
             ensure_parents(root, &rel).map_err(step(format!("create parent for {path}")))?;
             let dir = root.join(&rel);
@@ -534,6 +534,7 @@ mod tests {
                     gid: 1000,
                     home: "/home/alice".into(),
                     shell: "/bin/sh".into(),
+                    ..Default::default()
                 },
             )]),
             static_files: BTreeMap::from([
@@ -548,10 +549,13 @@ mod tests {
                 ActivationAction::CreateDirectory {
                     path: "/var/lib/app".into(),
                     mode: 0o750,
+                    owner: None,
+                    group: None,
                 },
             ],
             services: BTreeMap::new(),
             provenance: BTreeMap::new(),
+            ..Default::default()
         }
     }
 

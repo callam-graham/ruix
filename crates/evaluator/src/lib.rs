@@ -784,6 +784,7 @@ fn evaluate_system_inner(
                 gid,
                 home: string(&x[4])?.into(),
                 shell: string(&x[5])?.into(),
+                ..Default::default()
             },
             "account name",
         )?;
@@ -887,6 +888,7 @@ fn evaluate_system_inner(
                 user: "root".into(),
                 group: "root".into(),
                 restart_limit: 0,
+                ..Default::default()
             },
             "service name",
         )?;
@@ -900,6 +902,7 @@ fn evaluate_system_inner(
         activation,
         services,
         provenance,
+        ..Default::default()
     };
     if !defer_dependencies {
         manifest.validate().map_err(|e| Error(e.to_string()))?;

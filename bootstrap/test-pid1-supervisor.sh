@@ -77,11 +77,12 @@ grep -q 'app Running ' <<<"$s"
 ns_init=$(cat "/proc/$pid/task/$pid/children")
 [[ -n "$ns_init" ]] || { echo "cannot identify namespace PID 1" >&2; exit 1; }
 kill -TERM "$ns_init"
-# After shutdown, namespace PID 1 powers off with reboot(RB_POWER_OFF), which
-# terminates the PID namespace's init as if by SIGINT; unshare reports 130.
+# SIGTERM asks PID 1 to reboot (BusyBox's convention). In a PID namespace,
+# reboot(2) ends the namespace's init as if by a signal: SIGHUP for a
+# reboot (unshare reports 129), SIGINT for a power-off (130).
 status=0
 wait "$pid" || status=$?
 pid=
-[[ $status -eq 0 || $status -eq 130 ]] || { echo "steelman exited with status $status" >&2; exit 1; }
+[[ $status -eq 0 || $status -eq 129 || $status -eq 130 ]] || { echo "steelman exited with status $status" >&2; exit 1; }
 [[ $(tail -n 2 "$tmp/order" | tr '\n' ' ') == "app-stop base-stop " ]]
 echo "PID 1 namespace supervisor demonstration passed"
