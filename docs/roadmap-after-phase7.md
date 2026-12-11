@@ -421,45 +421,53 @@ The agent gate passed 2026-12-11 (`docs/phase18-records/agent-gate.md`:
 GNU time 1.10). The manual builds in `docs.yml`, which also checks the
 command reference and publishes to GitHub Pages.
 
-### Phases 19–24 (agreed 2026-12-11, before the homelab review)
+### Phases 19–26 (agreed 2026-12-11, before the homelab review)
 
 The order the maintainer and Claude agreed after Phase 18. Each phase gets
-its scope and gate written out when it starts.
+its scope and gate written out when it starts. The long-term direction (ruix
+as an orchestrator of WebAssembly services, optional) is in
+`docs/design-decisions.md`, "Direction".
 
-- **Phase 19: tests in builds.** Test suites run inside the package's
-  build, as Guix's build systems do: a failing test fails the package. Not
-  running them takes an explicit reason. The recorded bootstrap packages
-  keep their separate `-check` derivations.
-- **Phase 20: glibc, dynamic linking and build systems.** Decided: glibc
-  and dynamic linking for packages, as Guix does (glibc built from source
-  on the bootstrap chain, RUNPATHs to store paths, checked at build time);
-  static pure-Rust builds for ruix's own programs; a linkage report
-  (static or dynamic, and against which libraries) for every output. Then
-  the CMake, Meson, Python, Go and Cargo build systems, each with its
-  language's test convention. Node is deliberately left out for now (its
-  dependency ecosystem's security record).
-- **Phase 21: service isolation as lightweight containers.** Strengthen
+- **Phase 19: tests in builds** (done 2026-12-11). Test suites run inside
+  the package's build, as Guix's build systems do: a failing test fails
+  the package. Not running them takes an explicit reason. The recorded
+  bootstrap packages keep their separate `-check` derivations.
+- **Phase 20: glibc and dynamic linking.** Decided: glibc and dynamic
+  linking for packages, as Guix does: glibc built from source on the
+  bootstrap chain, a GCC targeting it, library paths fixed to store paths
+  (RUNPATH) and checked at build time; static pure-Rust builds for ruix's
+  own programs; a linkage report (static or dynamic, and against which
+  libraries) for every output; `gnu-package` builds against glibc.
+- **Phase 21: build systems.** CMake, Meson, Python, Go and Cargo, each
+  with its language's test convention. Node is deliberately left out for
+  now (its dependency ecosystem's security record).
+- **Phase 22: service isolation as lightweight containers.** Strengthen
   the per-service sandbox towards what `guix shell --container` and
   Guix's least-authority wrappers give, as strictly as practical: PID,
   network, IPC and UTS namespaces, only the service's closure visible,
   cgroup resource limits, seccomp filters; services declared in the system
   and composed as containers. A reverse proxy service (Rust, with
-  post-quantum TLS) in front of them, with ACME DNS-01 certificates for a
-  LAN domain. WebAssembly services are a later option.
-- **Phase 22: network security.** A declarative nftables firewall service;
-  WireGuard with Rosenpass (post-quantum key exchange, in Rust); innernet
-  as a candidate mesh manager. Yggdrasil is set aside (classical-only
-  cryptography).
-- **Phase 23: local infrastructure.** A local substitute server and
-  builder for the homelab; a hardware-support check of the maintainer's
-  machines against ruix's kernel configuration
-  (`bootstrap/hardware-report.py`; its reports stay private and out of
-  the repository), and kernel support for what they need.
-- **Phase 24: CI.** Faster CI (evaluation, caching), and the design of a
+  post-quantum TLS) in front of them, with certificates from a separate
+  ACME DNS-01 client service (the proxy never holds DNS credentials).
+- **Phase 23: WebAssembly services.** Wasmtime packaged; a service type
+  for WebAssembly components, granted only declared files, sockets and
+  secrets, running inside a Phase 22 container.
+- **Phase 24: network security.** A declarative nftables firewall service;
+  WireGuard with Rosenpass (post-quantum key exchange, in Rust); mesh
+  coordination reviewed then (innernet, or declared peers). Yggdrasil is
+  set aside (classical-only cryptography).
+- **Phase 25: local infrastructure and hardware.** A local substitute
+  server and builder for the homelab; the hardware-support check of the
+  maintainer's machines (`bootstrap/hardware-report.py`; its reports stay
+  private and out of the repository); firmware packages (blobs allowed);
+  kernel modules as a separate output (loadable for desktops, locked
+  after boot on servers); kernel support for what the machines need.
+- **Phase 26: CI.** Faster CI (evaluation, caching), and the design of a
   ruix-specific CI service in Rust (as Cuirass is for Guix).
 
 Then: a review of the maintainer's homelab, deciding what is rewritten in
-Rust and what is packaged.
+Rust and what is packaged. No hypervisor: services run directly on one or
+a few ruix machines behind a reverse proxy.
 
 ### Later
 

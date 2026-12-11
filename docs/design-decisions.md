@@ -154,3 +154,25 @@ cost.
 - *Guix:* glibc, dynamic linking, each binary's library paths fixed to store paths (RUNPATH), checked at build time.
 - *ruix:* the same for packages, so library fixes can be grafted and software written for glibc (including, later, desktop applications) works. Until Phase 20 everything was static against musl, which stays for the bootstrap. ruix's own programs and the maintainer's Rust services avoid C dependencies where they can and link their (CVE-checked) Rust crates statically. A linkage report says which store outputs are static and which load libraries at run time.
 - Over the long run, memory-safe libraries are the aim; no Rust C library is mature enough to replace glibc yet.
+
+**Firmware blobs are allowed** (decided 2026-12-11).
+- *Guix:* only free software; firmware blobs are refused (the linux-libre kernel strips them; the separate nonguix channel provides them).
+- *ruix:* firmware blobs are packaged (as binary sources, which `ruix seeds` and `ruix lint` report as such), so ruix runs on common hardware: Wi-Fi, GPUs, CPU microcode.
+
+**Kernel modules: built in for servers, loadable for desktops** (decided 2026-12-11).
+- The kernel's modules are a separate output, loaded only from the read-only store. Servers build in what they need and can turn module loading off after boot (`kernel.modules_disabled`); desktops load modules on demand. Modules are not signed for now: a signing key in the build would break bit-for-bit reproducibility (Guix does not sign them either).
+
+**No hypervisor layer** (decided 2026-12-11).
+- The homelab runs its services directly on one or a few ruix machines, isolated as ruix service containers behind a reverse proxy, instead of virtual machines under Proxmox.
+
+## Direction
+
+**ruix as an orchestrator of WebAssembly services** (the maintainer's long-term aim, recorded 2026-12-11).
+For maximum security, ruix should grow into a system that runs as many
+services as possible as WebAssembly components: each one a memory-safe
+sandbox that can reach only the files, sockets and secrets its declaration
+grants, inside a ruix service container (defence in depth), run by a
+WebAssembly runtime written in Rust (Wasmtime). It stays optional: native
+services, containers and WebAssembly components are declared the same way
+and mix freely in one system. It favours services written for it (mostly
+the maintainer's own, in Rust), so packaged software keeps running natively.
