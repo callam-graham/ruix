@@ -11,6 +11,7 @@
 # Machines
 
 - [Operating systems and services](systems.md)
+- [Service isolation: containers and WebAssembly](isolation.md)
 - [Live systems and deployment](deployment.md)
 - [Security updates](security.md)
 

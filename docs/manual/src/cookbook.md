@@ -67,6 +67,43 @@ with `(user-group "backup" 970)` and `(user-account "backup" 970 "backup"
 "/var/cache/backup")` contributed to `account-service-type`, and a
 `create-directory` activation for its directory.
 
+## Serve a web application behind the proxy
+
+Run the application in a container listening on a Unix socket, and route
+a host name to it; certificates come from Let's Encrypt by DNS-01 through
+Cloudflare (send the token with `ruix deploy --secrets`):
+
+```scheme
+(service acme-service-type
+         (acme-configuration "admin@example.org"
+                             (list (acme-certificate "web" (list "example.org" "*.example.org")))))
+(service reverse-proxy-service-type
+         (reverse-proxy-configuration
+          (list (proxy-route "app.example.org" (unix-backend "/run/app" "http.sock")))))
+```
+
+The application's service has `(writable-paths "/run/app")` and
+`(container)`: with no network it is reachable only through the proxy.
+`scheme/systems/web.scm` is a complete machine.
+
+## Run a WebAssembly service
+
+Package the component with `wasm-component-package`, then declare it with
+its grants and route to it:
+
+```scheme
+(service wasm-service-type
+         (wasm-service-configuration "hello" 980
+           (file-append "hello-http-0.1.0" "/lib/wasm/hello_http.wasm")
+           (wasm-directories (list "/var/lib/hello" "/data"))))
+(service reverse-proxy-service-type
+         (reverse-proxy-configuration
+          (list (proxy-route "hello.example.org" (unix-backend "/run/hello" "http.sock")))))
+```
+
+[Service isolation](isolation.md) explains what the component can reach,
+how to write one, and how to find out why something is refused.
+
 ## Give a service a secret
 
 Declare it, with the service's account as owner:

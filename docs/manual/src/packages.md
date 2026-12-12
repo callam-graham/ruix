@@ -129,6 +129,12 @@ general options (`patches`, `prepare-commands`, `post-install-commands`,
   against go.sum's `h1:` hash; the build arranges them as a local module
   proxy, so Go checks them again. Programs are static (cgo off); `go
   test` runs in the build.
+- **WebAssembly** (`wasm-component-package`,
+  `scheme/lib/wasm-build-system.scm`, `scheme/packages/hello-http.scm`): a
+  Rust crate built for `wasm32-wasip2` by ruix's own WebAssembly toolchain
+  (`scheme/lib/wasm-toolchain.scm`), offline against its pinned crates; its
+  tests run under `ruix-wasm`; components go to `lib/wasm/`. Run them with
+  `wasm-service-type` (see [Service isolation](isolation.md)).
 
 ## A package with its own build script
 

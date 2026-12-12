@@ -20,7 +20,10 @@ architecture, in Rust, with package and system definitions written in
   kernel, file systems, accounts and services. Each build of it is a
   *generation*; switching to a new one is atomic, and rolling back is one
   command or a boot-menu choice.
-- **Security first.** Services run as their own accounts in sandboxes;
+- **Security first.** Services run as their own accounts in sandboxes or
+  containers (only their own store closure visible, cgroup limits, a
+  system call filter), and WebAssembly components get only what they are
+  granted; a reverse proxy with post-quantum TLS sits in front of them;
   secrets never enter the store; all signatures and key exchanges are
   post-quantum (ML-DSA and ML-KEM hybrids); channels are authenticated Git
   repositories; vulnerability checks and grafts deliver fixes quickly.

@@ -91,8 +91,12 @@ kernel, file systems, accounts, and **services**. A service type says what
 it contributes to the system (a supervised process, accounts, `/etc` files,
 directories, secrets) and can be extended by other services; the whole is
 folded into the generation's manifest. `steelman`, ruix's PID 1, runs each
-service as its own account in a sandbox. See
-[Operating systems and services](systems.md).
+service as its own account in a sandbox; a service may instead be a
+**container** (its own namespaces, a root holding only its store closure,
+cgroup limits, a system call filter), and a **WebAssembly component** runs
+in a container with only the files, addresses and hosts it is granted. See
+[Operating systems and services](systems.md) and
+[Service isolation](isolation.md).
 
 ## Secrets
 
