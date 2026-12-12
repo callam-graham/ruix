@@ -281,8 +281,9 @@ HTTP component (the `wasi:http/proxy` world) is served on
 `/run/<name>/http.sock`, with a fresh instance for every request, and the
 proxy reaches it there, so its container has no network at all. With
 `(wasm-command "arg" ...)` a command component (`wasi:cli/command`) runs
-once instead, as a one-shot service; WASI 0.2 reports only success or
-failure, so any nonzero exit is status 1.
+once instead, as a one-shot service. Its exit status is passed on when
+the component reports one (WASI's `exit-with-code`, which recent Rust
+uses); otherwise any failure is status 1.
 
 | Grant | |
 |---|---|

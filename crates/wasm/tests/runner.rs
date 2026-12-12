@@ -73,8 +73,9 @@ fn a_command_component_sees_only_its_grants() {
         &["--dir-ro", &data, "--env", "GREETING=hi"],
         &["/data/note", "x"],
     );
-    // WASI 0.2 reports only success or failure: exit(3) is 1.
-    assert_eq!(code, Some(1), "{out}");
+    // exit(3) is 3 where the component's Rust uses WASI's exit-with-code
+    // (recent toolchains), else only "failure" reaches the host: 1.
+    assert!(matches!(code, Some(3) | Some(1)), "{code:?} {out}");
     assert!(out.contains("args=/data/note,x\n"), "{out}");
     assert!(out.contains("GREETING=hi\n"), "{out}");
     assert!(out.contains("read: granted\n"), "{out}");
