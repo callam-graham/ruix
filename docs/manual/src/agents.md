@@ -8,7 +8,8 @@ longer explanation is [Writing packages](packages.md).
 
 A package is a recipe in Steel (a Scheme) that pins the upstream source
 archive by SHA-256 and says how to build it. Builds run offline in a
-sandbox with GCC 13.4.0 and link statically against musl. You are done
+sandbox with GCC 13.4.0 and link dynamically against glibc (libraries are
+found through RUNPATHs to store paths). You are done
 when the recipe passes, in order, `ruix eval`, `ruix check-recipes`, `ruix
 lint` and `ruix build`, and the built program runs.
 
@@ -129,9 +130,11 @@ Options (all optional, after the URLs):
 The build has: `make`, `bash`, `sed`, `grep`, `gawk`, coreutils,
 findutils, `diffutils`, `patch`, `tar`, `gzip`, `xz`, `bzip2`, `m4`,
 `bison`, `flex`, `bc` and `perl`. It has no Python, no `pkg-config`
-database for system libraries, no X11, and no shared libraries:
-everything links statically. Available libraries: `zlib-1.4`,
-`openssl-3.5.10`. A package needing other libraries needs them packaged
+database for system libraries and no X11. Programs link dynamically
+against glibc 2.44; `(static-musl)` links statically against musl instead
+(for self-contained tools). Available libraries: `zlib-1.4`,
+`openssl-3.5.10` (static). `ruix linkage <recipe>` shows how a built
+package is linked. A package needing other libraries needs them packaged
 first (same template), then listed in `build-inputs`.
 
 ## Template B: a custom build script

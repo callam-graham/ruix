@@ -1,10 +1,11 @@
-;; The GNU build system for new packages (Phases 18-19): one form for a
-;; configure && make && make check && make install package, built by
-;; R2.12's native GCC 13.4.0 and linked statically against musl. It is
-;; x86-step with its own script (bash/gnu-build.sh; the recorded
-;; bootstrap's gnu-x86_64.sh is unchanged), with named options instead of
-;; positional arguments. The test suite runs in the build, as Guix's check
-;; phase does: a failing test fails the package.
+;; The GNU build system for new packages (Phases 18-20): one form for a
+;; configure && make && make check && make install package. By default it
+;; is built by the glibc GCC (glibc.scm) and linked dynamically against
+;; glibc, as Guix's packages are: every library is found through RUNPATHs
+;; to store paths. `(static-musl)` builds it with R2.12's GCC, statically
+;; against musl, instead. The script is bash/gnu-build.sh (the recorded
+;; bootstrap's gnu-x86_64.sh is unchanged). The test suite runs in the
+;; build, as Guix's check phase does: a failing test fails the package.
 ;;
 ;;   (import "channel:ruix/scheme/lib/build-system.scm")
 ;;   (define hello
@@ -27,13 +28,15 @@
 ;;                                         reason is required (tests that
 ;;                                         need the network, say)
 ;;   (runs-configure-as-root)              FORCE_UNSAFE_CONFIGURE=1 (coreutils, tar)
+;;   (static-musl)                         link statically against musl (R2.12's
+;;                                         GCC) instead of dynamically against glibc
 ;;
 ;; The archive must be .tar, .tar.gz or .tar.xz (the orchestrator's
-;; unpacker). Programs are static: an output needs nothing at run time but
-;; its own files.
+;; unpacker). `ruix linkage` reports how an output is linked.
 
 (import "tools-x86_64.scm")
 (import "system-x86_64.scm")
+(import "glibc.scm")
 
 (include-text gnu-build-sh "bash/gnu-build.sh")
 
@@ -49,6 +52,31 @@
       (error "without-tests needs a reason")
       (%option "without-tests" reason)))
 (define (runs-configure-as-root) (%option "as-root" 1))
+(define (static-musl) (%option "static-musl" 1))
+
+;; One package step, like x86-step but with the compiler settings in `env`
+;; (x86-step's are R2.12's static musl ones).
+(define (%gnu-step name archive kind dir tools env)
+  (declarations
+   (unpack (string-append name "-source") ruix-system archive kind)
+   (live-bootstrap-shell-step
+    "bash-5.2.15" name "" "ruix.sh" (list) (list (generated-file "step/ruix.sh" gnu-build-sh))
+    (append tools x86-base-tools)
+    (append (list (environment "SRC_DIR" dir)) env)
+    (list (list "src-tree" (string-append name "-source")))
+    (list (copy-tree "src-tree" dir (string-append "src/" dir) "writable"))
+    (list))))
+
+;; The compiler settings: the glibc GCC, or R2.12's static musl GCC.
+(define (%compiler-env static)
+  (if static
+      (append (list (environment "TRIPLET" "x86_64-unknown-linux-musl")) x86-cc-env)
+      (append depstyle-env
+              (list (environment "TRIPLET" "x86_64-unknown-linux-gnu")
+                    (environment "CC" "x86_64-unknown-linux-gnu-gcc")
+                    (environment "CXX" "x86_64-unknown-linux-gnu-g++")
+                    (environment "CFLAGS" "-O2")
+                    (environment "CXXFLAGS" "-O2")))))
 
 (define (%ends-with text suffix)
   (let ((n (string-length text)) (m (string-length suffix)))
@@ -74,6 +102,7 @@
          (inputs (%get opts "build-inputs" (list)))
          (dir (%get opts "source-directory" name))
          (kind (%archive-kind archive))
+         (static (equal? (%get opts "static-musl" 0) 1))
          (target (if (equal? (%get opts "without-tests" "") "")
                      (%get opts "test-target" "check")
                      ""))
@@ -84,13 +113,21 @@
                      (environment "MAKE_FLAGS" (%flags (%get opts "make-flags" (list))))
                      (environment "PREPARE" (%get opts "prepare" ""))
                      (environment "CPPFLAGS" (%input-paths inputs "include" "-I"))
-                     (environment "LDFLAGS" (%input-paths inputs "lib" "-L")))
+                     (environment "LDFLAGS"
+                                  (if static
+                                      (%input-paths inputs "lib" "-L")
+                                      ;; Dynamic: libraries found at run time by store path.
+                                      (string-append (%input-paths inputs "lib" "-L") " "
+                                                     (%input-paths inputs "lib" "-Wl,-rpath,")))))
+               (%compiler-env static)
                (if (equal? (%get opts "as-root" 0) 1) (list run-as-root-env) (list))
                (%get opts "build-environment" (list))))
          ;; x86-step adds the compiler and the base tools itself.
          (defaults (append (list "perl-5.42.3" "bc-1.08.1" "flex-2.6.4" "bison-3.8.2") x86-new-tools))
-         (tools (append inputs (filter (lambda (t) (not (member t inputs))) defaults))))
+         (compilers (if static (list) (list gnu-gcc glibc-package "shrink-runpath")))
+         (tools (append compilers inputs
+                        (filter (lambda (t) (not (member t inputs))) defaults))))
     (declarations
-     system-x86_64
+     glibc-toolchain
      (source archive sha256 urls "source")
-     (x86-step name archive kind dir gnu-build-sh tools env))))
+     (%gnu-step name archive kind dir tools env))))

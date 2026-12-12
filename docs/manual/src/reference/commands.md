@@ -341,6 +341,14 @@ ruix root add <name> <store-path> | remove <name> | list [--store <directory>]
 
 Manage named GC roots.
 
+### `ruix linkage`
+
+```text
+ruix linkage <store-path | module.scm>... [--closure] [--files] [--store <directory>]
+```
+
+Report whether outputs are statically linked or load libraries at run time, and against which C library (glibc or musl); --closure covers their whole run-time closure, --files lists every ELF file.
+
 ### `ruix closure`
 
 ```text

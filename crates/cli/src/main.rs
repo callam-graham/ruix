@@ -4,6 +4,7 @@ mod daemon;
 mod help;
 mod image;
 mod import;
+mod linkage;
 mod lint;
 mod pack;
 mod profile;
@@ -589,6 +590,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
         "store" if rest.first().is_some_and(|arg| arg == "verify") => store_verify(&rest[1..])?,
         "deploy" => system::deploy(rest)?,
         "challenge" => challenge(rest)?,
+        "linkage" => linkage::linkage(rest)?,
         "help" | "--help" | "-h" => match rest {
             [] => println!("{}", usage()),
             [flag] if flag == "--markdown" => print!("{}", help::markdown()),

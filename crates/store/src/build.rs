@@ -781,7 +781,11 @@ fn audit_output_elf(
         let meta = fs::symlink_metadata(path)?;
         if meta.file_type().is_symlink() {
             if let Ok(target) = fs::canonicalize(path) {
-                files.push(target);
+                // A link to a directory (lib64 -> lib) adds nothing: the
+                // directory's files are audited where they are.
+                if target.is_file() {
+                    files.push(target);
+                }
             } else if let Ok(target) = fs::read_link(path)
                 && let Some(target) = target.to_str()
                 && let Some((logical, host)) = inputs
@@ -1284,6 +1288,33 @@ fn graft_tree(source: &Path, destination: &Path, replacements: &[(String, String
 mod tests {
     use super::*;
     use std::os::unix::fs::MetadataExt;
+
+    /// glibc's output links lib64 to lib: a link to a directory is not a
+    /// file to audit.
+    #[test]
+    fn the_output_audit_skips_links_to_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("out");
+        fs::create_dir_all(output.join("lib")).unwrap();
+        fs::write(output.join("lib/notes.txt"), "not ELF").unwrap();
+        std::os::unix::fs::symlink("lib", output.join("lib64")).unwrap();
+        let derivation = Derivation {
+            network: false,
+            name: "t".into(),
+            system: "x86_64-unknown-linux-gnu".into(),
+            builder: ruix_common::BuilderRef {
+                input: "tool".into(),
+                path: "bin/tool".into(),
+            },
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            inputs: BTreeMap::new(),
+            outputs: BTreeMap::new(),
+            mounts: BTreeMap::new(),
+            phases: Vec::new(),
+        };
+        audit_output_elf(&output, &BTreeMap::new(), &BTreeMap::new(), &derivation).unwrap();
+    }
 
     #[test]
     fn grafting_rewrites_contents_and_symlink_targets() {

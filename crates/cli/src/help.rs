@@ -286,6 +286,13 @@ pub const GROUPS: &[Group] = &[
                 summary: "Manage named GC roots.",
             },
             CommandDoc {
+                name: "linkage",
+                synopsis: &[
+                    "linkage <store-path | module.scm>... [--closure] [--files] [--store <directory>]",
+                ],
+                summary: "Report whether outputs are statically linked or load libraries at run time, and against which C library (glibc or musl); --closure covers their whole run-time closure, --files lists every ELF file.",
+            },
+            CommandDoc {
                 name: "closure",
                 synopsis: &["closure <store-path>... [--store <directory>]"],
                 summary: "Print the run-time closure of store paths.",

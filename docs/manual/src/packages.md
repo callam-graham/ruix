@@ -42,8 +42,13 @@ Build it:
 ruix build scheme/packages/hello.scm --store ~/ruix-store
 ```
 
-The program is linked statically against musl, so its output needs
-nothing else at run time.
+The program is linked dynamically against glibc 2.44, as Guix's packages
+are: every library it loads is found through RUNPATHs naming store paths,
+so the output needs exactly its run-time closure (`ruix closure`) and
+nothing from `/lib`. After installation, `shrink-runpath` drops every
+RUNPATH directory a file loads nothing from, so a C program's closure is
+itself and glibc (a C++ program's also includes GCC, for `libstdc++`). `(static-musl)` builds it statically against musl
+instead. `ruix linkage scheme/packages/hello.scm` reports which it is.
 
 ### Getting the hash
 
@@ -72,6 +77,7 @@ hash differs, so a wrong hash fails the build rather than producing it.
 | `(test-target "test")` | the test suite's `make` target, when it is not `check` |
 | `(without-tests "needs the network")` | do not run the test suite (the reason is required) |
 | `(runs-configure-as-root)` | builds run as uid 0 in their namespace; some `configure` scripts need this to agree |
+| `(static-musl)` | link statically against musl (R2.12's GCC) instead of dynamically against glibc |
 
 Libraries available to build against include `zlib-1.4` and
 `openssl-3.5.10` (static `libz.a`, `libcrypto.a`, `libssl.a`).
@@ -119,7 +125,7 @@ extra tool packages, environment variables and mounts. In the build:
 | `PREFIX` | the output directory: install here |
 | `DISTFILES` | the archives |
 | `base_dir` | the step directory (patches and files you added) |
-| `CC`, `CXX`, `CFLAGS` | GCC 13.4.0, static against musl |
+| `CC`, `CXX`, `CFLAGS` | GCC 13.4.0: here R2.12's, static against musl (`gnu-package` uses the glibc GCC unless `(static-musl)`) |
 | `RUIX_BUILD_CORES` | the cores to use (`make -j"${RUIX_BUILD_CORES:-1}"`) |
 | `PATH` | the declared tools only (coreutils, sed, grep, make, perl, ...) |
 

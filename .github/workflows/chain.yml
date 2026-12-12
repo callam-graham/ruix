@@ -367,3 +367,25 @@ jobs:
       - *mirror
       - *save
       - *upload
+
+  glibc:
+    env:
+      STAGE: glibc
+    needs: r6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build glibc 2.44 and the GCC targeting it (Phase 20)
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/glibc.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - *publish
+      - *mirror
+      - *save
+      - *upload

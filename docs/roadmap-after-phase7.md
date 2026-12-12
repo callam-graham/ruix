@@ -438,6 +438,11 @@ as an orchestrator of WebAssembly services, optional) is in
   (RUNPATH) and checked at build time; static pure-Rust builds for ruix's
   own programs; a linkage report (static or dynamic, and against which
   libraries) for every output; `gnu-package` builds against glibc.
+  *Gate:* the `glibc` chain stage (`scheme/chains/glibc.scm`) builds glibc
+  2.44 and a GCC 13.4.0 for it from R2.12 and R3, and its C and C++ check
+  program runs; Hello and time build with `gnu-package`, pass their test
+  suites, are reported dynamic against glibc by `ruix linkage`, run from
+  the store, and have closures of themselves and glibc alone.
 - **Phase 21: build systems.** CMake, Meson, Python, Go and Cargo, each
   with its language's test convention. Node is deliberately left out for
   now (its dependency ecosystem's security record).

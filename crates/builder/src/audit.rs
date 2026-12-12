@@ -307,6 +307,10 @@ fn audit(path: &Path, runtime_roots: &[PathBuf], scripts: bool) -> Result<(), Er
     };
     let mut pending = vec![(path.to_path_buf(), initial_logical)];
     let mut visited = BTreeSet::new();
+    // glibc's loader searches its own library directory by default (its
+    // slibdir, here the glibc output's lib/): once a program names a glibc
+    // loader, that directory resolves its libraries and theirs.
+    let mut loader_dirs: Vec<String> = Vec::new();
     while let Some((current, logical)) = pending.pop() {
         let key = fs::canonicalize(&current).unwrap_or_else(|_| current.clone());
         if !visited.insert(key) {
@@ -340,15 +344,32 @@ fn audit(path: &Path, runtime_roots: &[PathBuf], scripts: bool) -> Result<(), Er
                 )));
             }
             pending.push(resolve(interpreter, "ELF interpreter")?);
+            if let Some((dir, name)) = interpreter.rsplit_once('/')
+                && name.starts_with("ld-linux")
+                && !loader_dirs.iter().any(|d| d == dir)
+            {
+                loader_dirs.push(dir.to_owned());
+            }
         }
         let origin = logical
             .as_deref()
             .and_then(|l| l.rsplit_once('/').map(|(dir, _)| dir.to_owned()))
             .map(|dir| if dir.is_empty() { "/".to_owned() } else { dir });
+        // A library of glibc itself, beside its loader.
+        if req.interpreter.is_none()
+            && let Some(dir) = &origin
+            && !loader_dirs.iter().any(|d| d == dir)
+            && view
+                .resolve(&format!("{dir}/ld-linux-x86-64.so.2"))?
+                .is_some()
+        {
+            loader_dirs.push(dir.clone());
+        }
         let mut dirs = Vec::new();
         for entry in &req.search_paths {
             dirs.push(expand_search_path(entry, origin.as_deref(), &current)?);
         }
+        dirs.extend(loader_dirs.iter().cloned());
         dirs.extend(DEFAULT_LIBRARY_DIRS.iter().map(|d| (*d).to_owned()));
         for needed in &req.needed {
             if needed.contains('/') {

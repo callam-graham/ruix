@@ -153,6 +153,7 @@ cost.
 **glibc and dynamic linking for packages; pure Rust, statically linked, for ruix's own programs** (decided 2026-12-11; Phase 20).
 - *Guix:* glibc, dynamic linking, each binary's library paths fixed to store paths (RUNPATH), checked at build time.
 - *ruix:* the same for packages, so library fixes can be grafted and software written for glibc (including, later, desktop applications) works. Until Phase 20 everything was static against musl, which stays for the bootstrap. ruix's own programs and the maintainer's Rust services avoid C dependencies where they can and link their (CVE-checked) Rust crates statically. A linkage report says which store outputs are static and which load libraries at run time.
+- Library paths are trimmed after installation to the directories a file actually loads from (as Nix's `patchelf --shrink-rpath`), so a C program's closure is itself and glibc, not the compiler.
 - Over the long run, memory-safe libraries are the aim; no Rust C library is mature enough to replace glibc yet.
 
 **Firmware blobs are allowed** (decided 2026-12-11).

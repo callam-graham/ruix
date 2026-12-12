@@ -880,3 +880,60 @@ fn a_sandboxed_tool_sees_only_its_inputs_and_output() {
     let closure = host_runtime_closure(Path::new("/usr/bin/cp")).unwrap();
     assert!(closure.len() > 1, "{closure:?}");
 }
+
+/// glibc's libraries carry no RUNPATH: its loader searches its own lib/.
+/// A library beside a glibc loader resolves its siblings there; without
+/// the loader, it does not.
+#[test]
+fn elf_audit_resolves_glibc_libraries_through_their_loaders_directory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("inner.c"), "int inner(void){return 1;}\n").unwrap();
+    fs::write(
+        src.join("outer.c"),
+        "int inner(void); int outer(void){return inner();}\n",
+    )
+    .unwrap();
+    let object = tmp
+        .path()
+        .join(format!("{}-glibc-2.44-out", "b".repeat(52)));
+    let lib = object.join("lib");
+    fs::create_dir_all(&lib).unwrap();
+    if !compile(
+        &[
+            "-shared",
+            "-fPIC",
+            "-nostdlib",
+            "-Wl,-soname,libinner.so.1",
+            "-o",
+            lib.join("libinner.so.1").to_str().unwrap(),
+            "inner.c",
+        ],
+        &src,
+    ) {
+        return;
+    }
+    assert!(compile(
+        &[
+            "-shared",
+            "-fPIC",
+            "-nostdlib",
+            "-o",
+            lib.join("libouter.so.1").to_str().unwrap(),
+            "outer.c",
+            lib.join("libinner.so.1").to_str().unwrap()
+        ],
+        &src,
+    ));
+    let outer = lib.join("libouter.so.1");
+    let error = audit_elf(&outer, &[]).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("unresolved DT_NEEDED libinner.so.1"),
+        "{error}"
+    );
+    fs::write(lib.join("ld-linux-x86-64.so.2"), b"loader").unwrap();
+    audit_elf(&outer, &[]).unwrap();
+}

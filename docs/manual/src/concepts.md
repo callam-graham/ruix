@@ -39,7 +39,11 @@ read-only. Builds never have network access.
 **Builds** run in a Bubblewrap sandbox: a private file system holding only
 the declared inputs, no network, a fixed environment, and supervision
 (logs under `ruix log`, a watchdog for silent or overlong builds). Most
-packages build with R2.12's GCC 13.4.0 and link statically against musl.
+packages are built by GCC 13.4.0 and link dynamically against glibc 2.44,
+as Guix's do: each binary names its libraries' store paths (RUNPATH), and
+the build checks that every library it needs is among its declared
+inputs. The bootstrap itself is static against musl, and ruix's own
+programs are static Rust. `ruix linkage` reports how any output is linked.
 
 The `ruix` repository's `scheme/` holds the recipes: `lib/` (libraries),
 `chains/` (the bootstrap, stage by stage), `packages/` (individual
@@ -108,7 +112,8 @@ own packages and machines belong in a channel of your own. See
 A **graft** delivers a fix without rebuilding everything that depends on
 it: `(replacement "openssl-3.5.10" "openssl-3.5.11")` makes every output
 that refers to the old package at run time refer to the new one instead,
-by rewriting the references (paths have equal lengths). Because ruix links
-statically, a graft reaches what is loaded at run time (configuration,
-scripts, profiles, shared data); code compiled into a binary needs a
+by rewriting the references (paths have equal lengths). A graft reaches
+whatever is loaded at run time: shared libraries of dynamically linked
+packages, configuration, scripts, profiles and data. Code compiled into a
+statically linked binary (the bootstrap, ruix's own programs) needs a
 rebuild. See [Security updates](security.md).

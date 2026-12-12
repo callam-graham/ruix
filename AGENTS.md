@@ -167,7 +167,11 @@ old new)` with automatic grafting of dependants (`crates/store/src/graft.rs`,
 `reproduce-r4.yml`. Next: Phase 18, documentation for people and agents
 (GitHub Pages). Phase 18 (2026-12-11): the manual (`docs/manual`), the generated
 command reference, `gnu-package`, and the agent guide, whose gate (a fresh
-agent packaging GNU time from the guide alone) passed. Asymmetric cryptography must be
+agent packaging GNU time from the guide alone) passed. Phase 20 (2026-12-11): packages link dynamically against glibc 2.44
+(`scheme/lib/glibc.scm`, chain `scheme/chains/glibc.scm`, CI stage
+`glibc`); `gnu-package` uses the glibc GCC unless `(static-musl)`, and
+`shrink-runpath` trims each output's RUNPATHs; `ruix linkage` reports how
+outputs are linked. Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
 deliberately differs from Guix and NixOS; add an entry with each such
