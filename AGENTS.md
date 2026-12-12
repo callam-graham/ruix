@@ -171,7 +171,14 @@ agent packaging GNU time from the guide alone) passed. Phase 20 (2026-12-11): pa
 (`scheme/lib/glibc.scm`, chain `scheme/chains/glibc.scm`, CI stage
 `glibc`); `gnu-package` uses the glibc GCC unless `(static-musl)`, and
 `shrink-runpath` trims each output's RUNPATHs; `ruix linkage` reports how
-outputs are linked. Asymmetric cryptography must be
+outputs are linked. Phase 21 (2026-12-12): `cmake-package`,
+`meson-package`, `cargo-package` (`scheme/lib/build-system.scm`),
+`python-package` (`python-build-system.scm`, pytest chain in
+`python-bootstrap.scm`) and `go-package` (`go-build-system.scm`, Go
+bootstrapped from 1.4; `ruix import go-modules`), worked examples in
+`scheme/packages/` (CI stage `build-systems`); builds see their inputs'
+run-time closures, and `RUIX_SANDBOX_ETC=1` gives a build a minimal
+`/etc`. Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
 deliberately differs from Guix and NixOS; add an entry with each such

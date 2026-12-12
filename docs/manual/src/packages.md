@@ -79,8 +79,56 @@ hash differs, so a wrong hash fails the build rather than producing it.
 | `(runs-configure-as-root)` | builds run as uid 0 in their namespace; some `configure` scripts need this to agree |
 | `(static-musl)` | link statically against musl (R2.12's GCC) instead of dynamically against glibc |
 
-Libraries available to build against include `zlib-1.4` and
-`openssl-3.5.10` (static `libz.a`, `libcrypto.a`, `libssl.a`).
+| `(configure-command "./Configure ...")` | run instead of `./configure`, for non-Autoconf scripts (`":"` for none) |
+| `(patches text ...)` | patches applied with `patch -p1`, read with `include-text` |
+| `(post-install-commands "...")` | shell run on the installed tree (`"${PREFIX}"`) |
+
+Libraries built against glibc are in `scheme/lib/libraries.scm`:
+`zlib-1.4-gnu`, `xz-5.8.5-gnu`, `bzip2-1.0.8-gnu`, `libffi-3.8.3`,
+`sqlite-3.55.0` and `openssl-3.5.10-gnu` (names ending `-gnu` mark the
+glibc build of a package the static bootstrap also has).
+
+Debug information is stripped from installed programs and libraries (as
+Guix's strip phase does). Interpreter lines such as `#!/usr/bin/env python3` are rewritten to the
+interpreter's store path, in the source before configuring and in the
+output after installing (Guix's patch-shebangs), since builds and ruix
+systems have no `/usr/bin/env`.
+
+## Other build systems
+
+Each runs the project's own test suite in the build and takes the same
+general options (`patches`, `prepare-commands`, `post-install-commands`,
+`build-environment`, `source-directory`, `without-tests`).
+
+- **CMake** (`cmake-package`, `scheme/packages/json-c.scm`): `cmake`
+  with Unix Makefiles, `ctest`, `cmake --install`; `configure-flags` are
+  `-D` options. CMake 3.31.10 from the bootstrap.
+- **Meson** (`meson-package`, `scheme/packages/fribidi.scm`): `meson
+  setup`, `meson compile`, `meson test`, `meson install`, with Meson
+  1.12.1 and Ninja 1.13.2 (`scheme/lib/meson-ninja.scm`); subproject
+  downloads are off.
+- **Rust** (`cargo-package`, `scheme/packages/ripgrep.scm`): the
+  source-built Cargo, offline against the crates `ruix import crates`
+  pinned, statically linked against musl, debug information stripped;
+  `cargo test` then `cargo install`. Check the lock file with `ruix lint
+  --cve --cargo-lock` first; ripgrep's recipe shows moving a vulnerable
+  crate to a fixed version with a lock-file patch.
+- **Python** (`python-package`, `scheme/lib/python-build-system.scm`,
+  `scheme/packages/python-idna.scm`): Python 3.13.18 built against glibc.
+  The package's PEP 517 backend builds a wheel, which ruix unpacks
+  itself (no pip), and pytest runs against the installed package. Run-time
+  dependencies (`python-inputs`) are recorded in the package's
+  `ruix-<name>.pth`, so its scripts find them; the build backends and
+  pytest are in `scheme/lib/python-bootstrap.scm`. Packages are named
+  `python-<name>-<version>`. To use installed packages from a profile, set
+  `RUIX_PYTHONPATH` to their `site-packages` directories.
+- **Go** (`go-package`, `scheme/lib/go-build-system.scm`,
+  `scheme/packages/age.scm`): Go 1.27.5, bootstrapped from Go 1.4 (the
+  last Go written in C) through each release that builds the next.
+  `ruix import go-modules go.sum` pins every module file, checking each
+  against go.sum's `h1:` hash; the build arranges them as a local module
+  proxy, so Go checks them again. Programs are static (cgo off); `go
+  test` runs in the build.
 
 ## A package with its own build script
 

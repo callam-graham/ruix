@@ -32,7 +32,7 @@ fn crate_of(url: &str) -> Option<(String, String)> {
     Some((name.to_owned(), version.to_owned()))
 }
 
-fn client() -> Result<reqwest::blocking::Client, String> {
+pub(crate) fn client() -> Result<reqwest::blocking::Client, String> {
     ruix_store::http_client_builder()
         .timeout(std::time::Duration::from_secs(30))
         .user_agent("ruix-lint")

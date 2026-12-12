@@ -48,9 +48,10 @@ lint` and `ruix build`, and the built program runs.
    stable release unless told otherwise (for GNU packages, list
    `https://mirrors.kernel.org/gnu/<name>/`).
 4. **No network in builds.** Everything a build needs is a declared source
-   or package. A build that tries to download (a submodule, a `go mod`,
-   `npm install`, a test needing the internet) must be changed to not do
-   so.
+   or package. Rust crates and Go modules are pinned with `ruix import
+   crates` and `ruix import go-modules`; anything else that downloads (a
+   submodule, `npm install`, a test needing the internet) must be changed
+   to not do so.
 5. **No literal store paths** (`/ruix/store/...`) and no derivation IDs in
    recipes; `ruix check-recipes` rejects them. Refer to packages by name.
 6. **Only `https://` URLs**, preferably two or more (mirrors).
@@ -76,9 +77,33 @@ lint` and `ruix build`, and the built program runs.
 ## Where to put it
 
 In the ruix repository, for a self-contained package: one file,
-`scheme/packages/<name>.scm`, importing `"../lib/build-system.scm"` and
-ending with `(module ...)`. (In another channel, import
+`scheme/packages/<name>.scm`, importing `"../lib/build-system.scm"` (or
+`python-build-system.scm`, `go-build-system.scm`) and ending with
+`(module ...)`. Patches go in `scheme/packages/patches/`, generated crate
+and module lists in `scheme/lib/<name>-crates.scm` or
+`<name>-go-modules.scm`. (In another channel, import
 `"channel:ruix/scheme/lib/build-system.scm"` instead.)
+
+## Choosing the build system
+
+Look at the source's top directory:
+
+| The project has | Use | Worked example |
+|---|---|---|
+| `configure` (Autoconf) | `gnu-package` (Template A) | `scheme/packages/hello.scm` |
+| `CMakeLists.txt` | `cmake-package` | `scheme/packages/json-c.scm` |
+| `meson.build` | `meson-package` | `scheme/packages/fribidi.scm` |
+| `Cargo.toml` and `Cargo.lock` | `cargo-package` | `scheme/packages/ripgrep.scm` |
+| `pyproject.toml` or `setup.py` | `python-package` | `scheme/packages/python-idna.scm` |
+| `go.mod` and `go.sum` | `go-package` | `scheme/packages/age.scm` |
+| only a `Makefile` | `gnu-package` with `(configure-command ":")` | `bzip2-gnu` in `scheme/lib/libraries.scm` |
+| anything else | Template B | `scheme/lib/image-tools.scm` |
+
+Every build system runs the project's test suite in the build (`make
+check`, `ctest`, `meson test`, `cargo test`, `pytest`, `go test`), and
+takes the options `patches`, `prepare-commands`, `post-install-commands`,
+`build-environment`, `source-directory` and `without-tests`. Copy the
+worked example closest to your package.
 
 ## Template A: a GNU-style package (`./configure && make && make install`)
 
@@ -126,16 +151,91 @@ Options (all optional, after the URLs):
 | `(test-target "test")` | the test suite's `make` target, when it is not `check` |
 | `(without-tests "needs the network")` | do not run the test suite; the reason is required and recorded |
 | `(runs-configure-as-root)` | `configure` says it refuses to run as root |
+| `(configure-command "./Configure --prefix=\"${PREFIX}\"")` | the `configure` script is not Autoconf's (zlib, OpenSSL), or `":"` when there is none |
+| `(patches foo-fix-patch)` | patches (`patch -p1`), read with `(include-text foo-fix-patch "patches/foo-1.0-fix.patch")` |
+| `(post-install-commands "<shell>")` | adjust the installed tree (`"${PREFIX}"`) |
 
 The build has: `make`, `bash`, `sed`, `grep`, `gawk`, coreutils,
 findutils, `diffutils`, `patch`, `tar`, `gzip`, `xz`, `bzip2`, `m4`,
-`bison`, `flex`, `bc` and `perl`. It has no Python, no `pkg-config`
-database for system libraries and no X11. Programs link dynamically
-against glibc 2.44; `(static-musl)` links statically against musl instead
-(for self-contained tools). Available libraries: `zlib-1.4`,
-`openssl-3.5.10` (static). `ruix linkage <recipe>` shows how a built
-package is linked. A package needing other libraries needs them packaged
-first (same template), then listed in `build-inputs`.
+`bison`, `flex`, `bc` and `perl` (and CMake, Meson, Ninja and Python for
+those build systems). It has no `pkg-config` database for system
+libraries, no X11, and no `/usr/bin/env`: interpreter lines
+(`#!/usr/bin/env python3`) are rewritten to the store before configuring
+and after installing. Programs link dynamically against glibc 2.44;
+`(static-musl)` links statically against musl instead (for
+self-contained tools). Libraries built against glibc (load them with
+`(import "../lib/libraries.scm")` and add `libraries` to the module's
+declarations): `zlib-1.4-gnu`, `xz-5.8.5-gnu`, `bzip2-1.0.8-gnu`,
+`libffi-3.8.3`, `sqlite-3.55.0`, `openssl-3.5.10-gnu`. `ruix linkage
+<recipe>` shows how a built package is linked. A package needing other
+libraries needs them packaged first (same template), then listed in
+`build-inputs`.
+
+## Templates C-F: CMake, Meson, Rust, Python and Go
+
+**CMake and Meson** take the same arguments and options as `gnu-package`
+(Template A), except `make-flags`, `test-target` and `configure-command`;
+`configure-flags` are `-D` options:
+
+```scheme
+(cmake-package "json-c-0.19" "json-c-0.19.tar.gz" "<sha256>"
+               (list "https://.../json-c-0.19.tar.gz")
+               (configure-flags "-DBUILD_STATIC_LIBS=OFF"))
+(meson-package "fribidi-1.0.18" "fribidi-1.0.18.tar.xz" "<sha256>"
+               (list "https://.../fribidi-1.0.18.tar.xz")
+               (configure-flags "-Ddocs=false"))
+```
+
+**Rust** (`cargo-package`): statically linked against musl. First check
+and pin the lock file:
+
+```sh
+ruix lint --cve --cargo-lock foo-1.0/Cargo.lock      # must report no vulnerable crates
+ruix import crates foo-1.0/Cargo.lock --name foo-crates --origin "foo 1.0" > scheme/lib/foo-crates.scm
+```
+
+If `lint` reports a vulnerable crate, move it to a fixed version
+(`cargo update -p <crate> --precise <version>` on a copy), import that
+lock file, and ship the lock-file change as a patch, as
+`scheme/packages/ripgrep.scm` does. Then:
+`(cargo-package "foo-1.0" "foo-1.0.tar.gz" "<sha256>" (list "<url>")
+foo-crates)` after `(import "../lib/foo-crates.scm")`. Options:
+`(cargo-flags "--features" "x")`, `(cargo-test-flags "--workspace")`,
+`(cargo-install-paths "crates/foo-cli")`.
+
+**Python** (`python-package`, `(import "../lib/python-bootstrap.scm")`):
+name it `python-<name>-<version>`, use the sdist from PyPI (its SHA-256 is
+on the project's PyPI page; check your download against it), and name the
+build backend from `pyproject.toml`'s `[build-system] requires`:
+
+```scheme
+(python-package "python-idna-3.22" "idna-3.22.tar.gz" "<sha256>"
+                (pypi-url "idna" "idna-3.22.tar.gz")
+                (source-directory "idna-3.22")
+                (python-build-inputs python-flit-core-name)   ; the backend
+                (python-inputs python-packaging-name)          ; run-time dependencies
+                (python-test-inputs python-pytest-name))
+```
+
+The module must declare the bootstrap packages too:
+`(module (declarations python-bootstrap python-foo) (root ...))`.
+Available backends: `python-flit-core-name`, `python-setuptools-name`
+(with `python-setuptools-scm-name`), `python-hatchling-name`,
+`python-poetry-core-name`; dependencies must be packaged the same way
+first. Tests run as `python3 -m pytest` against the installed package;
+`(test-command "...")` changes that.
+
+**Go** (`go-package`, `(import "../lib/go-build-system.scm")`): statically
+linked, cgo off. Pin the modules first:
+
+```sh
+ruix import go-modules foo-1.0/go.sum --name foo-go-modules --origin "foo 1.0" > scheme/lib/foo-go-modules.scm
+```
+
+then `(go-package "foo-1.0" "foo-1.0.tar.gz" "<sha256>" (list "<url>")
+foo-go-modules (go-packages "./cmd/foo"))`. Options: `(go-packages ...)`
+(default `./...`), `(go-test-packages ...)`, `(go-ldflags "-X
+main.Version=1.0")`.
 
 ## Template B: a custom build script
 
@@ -211,6 +311,10 @@ message names the derivation.
 | `cannot find -lfoo` or `foo.h: No such file` | a missing library | package it, add it to `build-inputs` |
 | `undefined reference to` (static link) | link order or a missing static library | add the library to `build-inputs`; pass `LIBS=...` in `configure-flags` |
 | `no output for 3600s` | the build hung (often waiting for input or network) | find the step in `ruix log`; make it non-interactive and offline |
+| `<tool>: command not found` in a test | the test uses a tool ruix lacks (`xxd`, `git`) | patch the test to use what the build has (`scheme/packages/patches/json-c-0.19-no-xxd.patch`) |
+| `ruix lint --cve --cargo-lock`: `RUSTSEC-...` | a vulnerable crate in `Cargo.lock` | move it to a fixed version and patch the lock file (Template D) |
+| `verifying ...: checksum mismatch` (Go) | the module list does not match `go.sum` | re-run `ruix import go-modules` on the same `go.sum` |
+| `No module named <backend>` (Python) | the build backend is not in `python-build-inputs` | add the backend `pyproject.toml` names |
 | `FAIL: ...` then `phase build failed` | a test failed | read the test's log; if it is the sandbox (network, `/etc/passwd` users, a terminal), disable that one test in `prepare-commands`; `(without-tests "<why>")` only if the whole suite cannot run |
 
 ## Before you finish

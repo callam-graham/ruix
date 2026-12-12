@@ -573,6 +573,23 @@ impl Store {
             mounts.insert(logical.clone(), host);
             labels.insert(label.clone(), logical);
         }
+        // A built input's run-time references come with it, as in Guix and
+        // Nix: a Python linked against zlib needs zlib to run, wherever it
+        // is used. They are mounted read-only, without labels.
+        let built: Vec<String> = d
+            .inputs
+            .iter()
+            .filter(|(_, input)| matches!(input, Input::Derivation { .. }))
+            .filter_map(|(label, _)| labels.get(label).cloned())
+            .collect();
+        if !d.is_builtin() && !built.is_empty() {
+            for path in self.closure(&built)? {
+                if !mounts.contains_key(&path) {
+                    let host = self.backing_path(&path)?;
+                    mounts.insert(path, host);
+                }
+            }
+        }
         if d.is_builtin() {
             run_builtin(d, &mounts, &labels, &scratch, bwrap, &self.settings)
                 .map_err(|e| Error::Build(format!("{} ({id}): {e}", d.name)))?;

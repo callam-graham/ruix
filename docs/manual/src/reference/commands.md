@@ -104,6 +104,14 @@ ruix import crates <Cargo.lock> --name <list> [--origin <text>]
 
 Write a recipe library pinning a Cargo.lock's crates.io packages.
 
+### `ruix import go-modules`
+
+```text
+ruix import go-modules <go.sum> --name <list> [--origin <text>] [--proxy <url>]
+```
+
+Write a recipe library pinning a go.sum's modules, each checked against its h1: hash.
+
 ### `ruix seeds`
 
 ```text

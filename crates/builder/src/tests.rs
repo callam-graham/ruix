@@ -937,3 +937,78 @@ fn elf_audit_resolves_glibc_libraries_through_their_loaders_directory() {
     fs::write(lib.join("ld-linux-x86-64.so.2"), b"loader").unwrap();
     audit_elf(&outer, &[]).unwrap();
 }
+
+#[test]
+fn phases_get_sandbox_etc_files_only_when_they_declare_them() {
+    if !bwrap_available() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let src = tmp.path().join("probe.c");
+    fs::write(
+        &src,
+        r#"#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static int has(const char *path, const char *text) {
+    char buf[4096] = {0}; FILE *f = fopen(path, "r"); if (!f) return 0;
+    size_t n = fread(buf, 1, sizeof buf - 1, f); fclose(f); buf[n] = 0;
+    return strstr(buf, text) != NULL;
+}
+int main(void) {
+    const char *want = getenv("RUIX_SANDBOX_ETC");
+    int expected = want && strcmp(want, "1") == 0;
+    if (has("/etc/hosts", "127.0.0.1 localhost") != expected) return 10;
+    if (has("/etc/passwd", "root:x:0:0:") != expected) return 11;
+    if (has("/etc/group", "root:x:0:") != expected) return 12;
+    return 0;
+}
+"#,
+    )
+    .unwrap();
+    let probe = tmp.path().join("probe");
+    if !compile(
+        &[
+            "-static",
+            "-o",
+            probe.to_str().unwrap(),
+            src.to_str().unwrap(),
+        ],
+        tmp.path(),
+    ) {
+        return;
+    }
+    for declared in [true, false] {
+        let mut d = derivation(
+            Input::Seed {
+                sha256: "c".repeat(64),
+                name: "probe".into(),
+            },
+            "self",
+        );
+        let mut env = BTreeMap::new();
+        if declared {
+            env.insert(crate::SANDBOX_ETC.to_string(), "1".to_string());
+        }
+        d.phases = vec![BuildPhase {
+            name: "probe".into(),
+            argv: vec!["@input:tool/self".into()],
+            env,
+            inputs: vec!["tool".into()],
+            outputs: vec!["out".into()],
+            input_paths: vec![],
+            installs: vec![],
+            configure_options: Default::default(),
+            working_directory: None,
+            generated_files: vec![],
+            derived_env: vec![],
+            operations: vec![],
+        }];
+        let inputs = BTreeMap::from([("/ruix/store/tool".to_string(), probe.clone())]);
+        let labels = BTreeMap::from([("tool".to_string(), "/ruix/store/tool".to_string())]);
+        let scratch = tmp.path().join(format!("scratch-{declared}"));
+        fs::create_dir(&scratch).unwrap();
+        run(&d, &inputs, &labels, &scratch, Path::new(BWRAP))
+            .unwrap_or_else(|e| panic!("declared {declared}: {e}"));
+    }
+}

@@ -389,3 +389,31 @@ jobs:
       - *mirror
       - *save
       - *upload
+
+  build-systems:
+    env:
+      STAGE: build-systems
+    needs: glibc
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build the build systems' examples (Phase 21)
+        timeout-minutes: 310
+        # Each example brings its toolchain: Ninja and Meson, the Go
+        # ladder, Python with its libraries and pytest, Cargo.
+        run: |
+          : > "$WORK/roots.txt"
+          for p in hello json-c fribidi ripgrep python-idna age; do
+            "$RUIX" build "scheme/packages/$p.scm" --store "$WORK/store" >> "$WORK/roots.txt"
+          done
+      - *publish
+      - *mirror
+      - *save
+      - *upload

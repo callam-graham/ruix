@@ -82,6 +82,13 @@ pub const GROUPS: &[Group] = &[
                 summary: "Write a recipe library pinning a Cargo.lock's crates.io packages.",
             },
             CommandDoc {
+                name: "import go-modules",
+                synopsis: &[
+                    "import go-modules <go.sum> --name <list> [--origin <text>] [--proxy <url>]",
+                ],
+                summary: "Write a recipe library pinning a go.sum's modules, each checked against its h1: hash.",
+            },
+            CommandDoc {
                 name: "seeds",
                 synopsis: &[
                     "seeds [--json] <module.scm> [--store <directory>]",

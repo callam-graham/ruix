@@ -27,6 +27,7 @@ fn run() -> io::Result<()> {
         Some("copy-in") if args.len() == 2 => fs::copy(env::var_os("RUIX_INPUT_61").ok_or_else(|| io::Error::other("missing input a"))?, env::var_os("RUIX_OUTPUT_6F7574").ok_or_else(|| io::Error::other("missing out"))?).map(|_| ()),
         Some("overwrite-in") if args.len() == 2 => fs::write(env::var_os("RUIX_INPUT_61").ok_or_else(|| io::Error::other("missing input a"))?, b"forbidden"),
         Some("write") if args.len() == 4 => fs::write(&args[2], args[3].as_encoded_bytes()),
+        Some("copy-out") if args.len() == 3 => fs::copy(&args[2], env::var_os("RUIX_OUTPUT_6F7574").ok_or_else(|| io::Error::other("missing out"))?).map(|_| ()),
         Some("copy") if args.len() == 4 => fs::copy(&args[2], &args[3]).map(|_| ()),
         Some("read") if args.len() == 3 => fs::read(&args[2]).map(|_| ()),
         Some("connect") if args.len() == 3 => {

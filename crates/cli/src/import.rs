@@ -4,6 +4,10 @@
 //! sha256), the SHA-256 of its `.crate` archive (Cargo.lock's checksum),
 //! for Cargo builds on the source-built Rust (`cargo-musl.sh`). It replaces
 //! `bootstrap/gen-crate-sources.py` and writes the same text.
+//! `ruix import go-modules <go.sum> --name <list>` (Phase 21) downloads
+//! every go.mod and source zip a go.sum names from the module proxy,
+//! checks each against its `h1:` hash, and writes their SHA-256s for
+//! go-package.
 
 const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
 
@@ -71,10 +75,10 @@ pub fn import(rest: &[String]) -> Result<(), String> {
     let Some((kind, tail)) = rest.split_first() else {
         return Err(crate::usage().into());
     };
-    if kind != "crates" {
-        return Err(format!("unknown importer {kind}: only crates"));
+    if kind != "crates" && kind != "go-modules" {
+        return Err(format!("unknown importer {kind}: crates or go-modules"));
     }
-    let (pos, opts) = crate::options(tail, &["--name", "--origin"])?;
+    let (pos, opts) = crate::options(tail, &["--name", "--origin", "--proxy"])?;
     let [lock] = pos.as_slice() else {
         return Err(crate::usage().into());
     };
@@ -85,11 +89,22 @@ pub fn import(rest: &[String]) -> Result<(), String> {
         return Err(format!("invalid list name {name}"));
     }
     let text = std::fs::read_to_string(lock).map_err(|e| format!("{lock}: {e}"))?;
-    let crates = lock_crates(&text).map_err(|e| format!("{lock}: {e}"))?;
     let origin = opts
         .get("--origin")
         .cloned()
         .unwrap_or_else(|| lock.clone());
+    if kind == "go-modules" {
+        let proxy = opts
+            .get("--proxy")
+            .map(String::as_str)
+            .unwrap_or("https://proxy.golang.org");
+        print!(
+            "{}",
+            import_go(name, &origin, &text, proxy).map_err(|e| format!("{lock}: {e}"))?
+        );
+        return Ok(());
+    }
+    let crates = lock_crates(&text).map_err(|e| format!("{lock}: {e}"))?;
     print!("{}", crates_scheme(name, &origin, &crates));
     Ok(())
 }
@@ -97,6 +112,84 @@ pub fn import(rest: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stored (uncompressed) zip of the given files.
+    fn stored_zip(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let (mut out, mut central) = (Vec::new(), Vec::new());
+        for (name, data) in files {
+            let offset = out.len() as u32;
+            let crc = 0u32; // not checked by the reader
+            out.extend_from_slice(b"PK\x03\x04");
+            out.extend_from_slice(&[20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            out.extend_from_slice(&crc.to_le_bytes());
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            out.extend_from_slice(&0u16.to_le_bytes());
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(data);
+            central.extend_from_slice(b"PK\x01\x02");
+            central.extend_from_slice(&[20, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            central.extend_from_slice(&crc.to_le_bytes());
+            central.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            central.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            central.extend_from_slice(&(name.len() as u16).to_le_bytes());
+            central.extend_from_slice(&[0; 12]);
+            central.extend_from_slice(&offset.to_le_bytes());
+            central.extend_from_slice(name.as_bytes());
+        }
+        let start = out.len() as u32;
+        out.extend_from_slice(&central);
+        out.extend_from_slice(b"PK\x05\x06\0\0\0\0");
+        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(files.len() as u16).to_le_bytes());
+        out.extend_from_slice(&(central.len() as u32).to_le_bytes());
+        out.extend_from_slice(&start.to_le_bytes());
+        out.extend_from_slice(&[0, 0]);
+        out
+    }
+
+    #[test]
+    fn go_sums_name_module_files_checked_by_their_h1_hashes() {
+        let sum = "filippo.io/edwards25519 v1.2.0 h1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=\n\
+                   filippo.io/edwards25519 v1.2.0/go.mod h1:xzAOLCNug/yB62zG1bQ8uziwrIqIuxhctzJT18Q77mc=\n\
+                   c2sp.org/CCTV/age v0.0.0-1 h1:abc=\n";
+        let files = go_sum_files(sum).unwrap();
+        assert_eq!(files.len(), 3);
+        assert_eq!(
+            (files[0].module.as_str(), files[0].ext),
+            ("c2sp.org/CCTV/age", "zip")
+        );
+        assert_eq!((files[1].ext, files[2].ext), ("mod", "zip"));
+        assert_eq!(go_escape("c2sp.org/CCTV/age"), "c2sp.org/!c!c!t!v/age");
+        // go.sum's hash of filippo.io/edwards25519 v1.2.0's go.mod, as the
+        // module proxy serves it.
+        let go_mod = b"module filippo.io/edwards25519\n\ngo 1.24.0\n".to_vec();
+        assert_eq!(
+            go_h1(&mut [("go.mod".to_string(), go_mod)]),
+            "xzAOLCNug/yB62zG1bQ8uziwrIqIuxhctzJT18Q77mc="
+        );
+        // A zip's hash covers its files, in name order, not archive order.
+        let zip = stored_zip(&[("m@v1/b.go", b"package b\n"), ("m@v1/a.go", b"package a\n")]);
+        let mut entries = zip_files(&zip).unwrap();
+        assert_eq!(entries[0].0, "m@v1/b.go");
+        let mut sorted = vec![
+            ("m@v1/a.go".to_string(), b"package a\n".to_vec()),
+            ("m@v1/b.go".to_string(), b"package b\n".to_vec()),
+        ];
+        assert_eq!(go_h1(&mut entries), go_h1(&mut sorted));
+        assert!(
+            go_sum_files("x v1 sha256:00\n")
+                .unwrap_err()
+                .contains("unsupported hash")
+        );
+        assert!(
+            go_sum_files("../x v1 h1:a=\n")
+                .unwrap_err()
+                .contains("invalid module")
+        );
+        assert!(zip_files(b"not a zip").is_err());
+    }
 
     #[test]
     fn lock_files_become_pinned_crate_lists() {
@@ -138,4 +231,214 @@ checksum = "2222222222222222222222222222222222222222222222222222222222222222"
                 .contains("unsupported source")
         );
     }
+}
+
+// ---- Go modules (Phase 21) ----
+
+/// A module file the build needs: its go.mod (`ext` "mod") for the module
+/// graph, or its source zip ("zip").
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct GoFile {
+    pub module: String,
+    pub version: String,
+    pub ext: &'static str,
+    /// go.sum's `h1:` hash of the file.
+    pub h1: String,
+}
+
+/// The files of every module in a go.sum: `<module> <version>/go.mod h1:`
+/// lines name go.mod files, `<module> <version> h1:` lines source zips.
+pub fn go_sum_files(text: &str) -> Result<Vec<GoFile>, String> {
+    let mut files = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.is_empty() {
+            continue;
+        }
+        let [module, version, hash] = fields.as_slice() else {
+            return Err(format!(
+                "line {}: expected <module> <version> h1:<hash>",
+                n + 1
+            ));
+        };
+        let Some(h1) = hash.strip_prefix("h1:") else {
+            return Err(format!("line {}: unsupported hash {hash}", n + 1));
+        };
+        let (version, ext) = match version.strip_suffix("/go.mod") {
+            Some(v) => (v, "mod"),
+            None => (*version, "zip"),
+        };
+        if !go_path_ok(module) || !go_path_ok(version) {
+            return Err(format!("line {}: invalid module or version", n + 1));
+        }
+        files.push(GoFile {
+            module: (*module).into(),
+            version: version.into(),
+            ext,
+            h1: h1.into(),
+        });
+    }
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+fn go_path_ok(s: &str) -> bool {
+    !s.is_empty()
+        && !s.starts_with('/')
+        && !s.split('/').any(|p| p.is_empty() || p == "." || p == "..")
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~+/".contains(&b))
+}
+
+/// The module proxy's case encoding: each capital letter becomes `!` and
+/// its lower case.
+pub fn go_escape(path: &str) -> String {
+    let mut out = String::new();
+    for c in path.chars() {
+        if c.is_ascii_uppercase() {
+            out.push('!');
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Go's dirhash `h1:` of (name, content) pairs: SHA-256 of the sorted
+/// lines "<sha256 hex>  <name>\n", in standard base64.
+pub fn go_h1(files: &mut [(String, Vec<u8>)]) -> String {
+    use base64::Engine;
+    use sha2::{Digest, Sha256};
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut summary = String::new();
+    for (name, content) in files.iter() {
+        summary.push_str(&format!("{:x}  {name}\n", Sha256::digest(content)));
+    }
+    base64::engine::general_purpose::STANDARD.encode(Sha256::digest(summary.as_bytes()))
+}
+
+/// The files of a zip archive (stored or deflated), by its central
+/// directory.
+pub fn zip_files(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, String> {
+    use std::io::Read;
+    let u16_at = |o: usize| -> Result<usize, String> {
+        data.get(o..o + 2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]) as usize)
+            .ok_or_else(|| "truncated zip".to_string())
+    };
+    let u32_at = |o: usize| -> Result<usize, String> {
+        data.get(o..o + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+            .ok_or_else(|| "truncated zip".to_string())
+    };
+    let eocd = (0..data.len().saturating_sub(21))
+        .rev()
+        .find(|&o| data[o..].starts_with(b"PK\x05\x06"))
+        .ok_or("no zip end-of-central-directory record")?;
+    let count = u16_at(eocd + 10)?;
+    let mut at = u32_at(eocd + 16)?;
+    let mut files = Vec::new();
+    for _ in 0..count {
+        if !data.get(at..).is_some_and(|d| d.starts_with(b"PK\x01\x02")) {
+            return Err("bad zip central directory".into());
+        }
+        let method = u16_at(at + 10)?;
+        let compressed = u32_at(at + 20)?;
+        let size = u32_at(at + 24)?;
+        let (name_len, extra_len, comment_len) =
+            (u16_at(at + 28)?, u16_at(at + 30)?, u16_at(at + 32)?);
+        let local = u32_at(at + 42)?;
+        let name = String::from_utf8(
+            data.get(at + 46..at + 46 + name_len)
+                .ok_or("truncated zip")?
+                .to_vec(),
+        )
+        .map_err(|_| "a zip file name is not UTF-8")?;
+        at += 46 + name_len + extra_len + comment_len;
+        if name.ends_with('/') {
+            continue;
+        }
+        if !data
+            .get(local..)
+            .is_some_and(|d| d.starts_with(b"PK\x03\x04"))
+        {
+            return Err(format!("{name}: bad zip local header"));
+        }
+        let start = local + 30 + u16_at(local + 26)? + u16_at(local + 28)?;
+        let raw = data.get(start..start + compressed).ok_or("truncated zip")?;
+        let content = match method {
+            0 => raw.to_vec(),
+            8 => {
+                let mut out = Vec::with_capacity(size);
+                flate2::read::DeflateDecoder::new(raw)
+                    .read_to_end(&mut out)
+                    .map_err(|e| format!("{name}: {e}"))?;
+                out
+            }
+            m => return Err(format!("{name}: unsupported zip method {m}")),
+        };
+        if content.len() != size {
+            return Err(format!("{name}: size mismatch"));
+        }
+        files.push((name, content));
+    }
+    Ok(files)
+}
+
+/// Downloads every file of a go.sum from the module proxy, checks it
+/// against its `h1:` hash, and writes the Steel list of
+/// (module escaped-module version ext sha256).
+fn import_go(name: &str, origin: &str, sum: &str, proxy: &str) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let files = go_sum_files(sum)?;
+    let client = crate::lint::client()?;
+    let mut out = String::new();
+    out.push_str(";; Generated by `ruix import go-modules` from the go.sum of\n");
+    out.push_str(&format!(
+        ";; {origin}: (module escaped-module version file sha256) of every\n"
+    ));
+    out.push_str(";; go.mod (\"mod\") and source zip (\"zip\") the build needs, each checked\n");
+    out.push_str(";; against go.sum's h1: hash on import. Do not edit.\n");
+    out.push_str(&format!("(define {name}\n  (list\n"));
+    for file in &files {
+        let escaped = go_escape(&file.module);
+        let url = format!(
+            "{}/{escaped}/@v/{}.{}",
+            proxy.trim_end_matches('/'),
+            go_escape(&file.version),
+            file.ext
+        );
+        let bytes = client
+            .get(&url)
+            .send()
+            .and_then(|r| r.error_for_status())
+            .and_then(|r| r.bytes())
+            .map_err(|e| format!("{url}: {e}"))?;
+        let h1 = if file.ext == "mod" {
+            go_h1(&mut [("go.mod".to_string(), bytes.to_vec())])
+        } else {
+            go_h1(&mut zip_files(&bytes).map_err(|e| format!("{url}: {e}"))?)
+        };
+        if h1 != file.h1 {
+            return Err(format!(
+                "{url}: h1:{h1} differs from go.sum's h1:{}",
+                file.h1
+            ));
+        }
+        eprintln!(
+            "ruix: {} {} {}: h1 matches go.sum",
+            file.module, file.version, file.ext
+        );
+        out.push_str(&format!(
+            "   (list \"{}\" \"{escaped}\" \"{}\" \"{}\" \"{:x}\")\n",
+            file.module,
+            file.version,
+            file.ext,
+            Sha256::digest(&bytes)
+        ));
+    }
+    out.push_str("   ))\n");
+    Ok(out)
 }

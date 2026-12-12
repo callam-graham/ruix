@@ -111,3 +111,46 @@ fn keep_going_builds_what_does_not_depend_on_a_failure() {
     strict.import_seed(&file, &hash, "fixture").unwrap();
     assert!(strict.build(&p, bwrap).is_err());
 }
+
+/// A build sees its inputs' run-time closures, as in Guix and Nix: here
+/// `user` reads `c` through `a`, which refers to it, without declaring it.
+#[test]
+fn builds_see_the_run_time_closure_of_their_inputs() {
+    let (_fixture, hash, file) = seed();
+    let seed = Input::Seed {
+        sha256: hash.clone(),
+        name: "fixture".into(),
+    };
+    let c = drv(&seed, "c", &["write-out", "library"], None);
+    let a = drv(&seed, "a", &["write-ref"], Some(&c));
+    let c_path = c.output_path("out").unwrap();
+    let user = drv(&seed, "user", &["copy-out", &c_path], Some(&a));
+    let unrelated = drv(&seed, "unrelated", &["copy-out", &c_path], None);
+    let temp = tempfile::tempdir().unwrap();
+    let mut store = Store::open(temp.path().join("s")).unwrap();
+    store.import_seed(&file, &hash, "fixture").unwrap();
+    let bwrap = Path::new("/usr/bin/bwrap");
+    store
+        .build(&plan(&[&c, &a, &user], &[&user]), bwrap)
+        .unwrap();
+    let user_out = store
+        .output_metadata(&user.id().unwrap(), "out")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        fs::read(store.backing_path(&user_out.path).unwrap()).unwrap(),
+        b"library"
+    );
+    // `a` refers to `c`, so `c` is in its closure.
+    let a_out = store
+        .output_metadata(&a.id().unwrap(), "out")
+        .unwrap()
+        .unwrap();
+    assert!(store.closure(&[a_out.path]).unwrap().contains(&c_path));
+    // Without an input referring to it, `c` stays invisible.
+    assert!(
+        store
+            .build(&plan(&[&c, &unrelated], &[&unrelated]), bwrap)
+            .is_err()
+    );
+}

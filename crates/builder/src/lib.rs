@@ -121,6 +121,25 @@ pub fn build_cores(host_setting: Option<&str>) -> usize {
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
+/// The phase environment variable that asks for [`sandbox_etc`]'s files.
+pub const SANDBOX_ETC: &str = "RUIX_SANDBOX_ETC";
+
+/// The build sandbox's /etc files: the build user (root in its user
+/// namespace), its group, and localhost.
+fn sandbox_etc() -> std::io::Result<tempfile::TempDir> {
+    let dir = tempfile::tempdir()?;
+    std::fs::write(
+        dir.path().join("passwd"),
+        "root:x:0:0:ruix build user:/tmp:/bin/sh\nnobody:x:65534:65534:nobody:/nonexistent:/bin/false\n",
+    )?;
+    std::fs::write(dir.path().join("group"), "root:x:0:\nnogroup:x:65534:\n")?;
+    std::fs::write(
+        dir.path().join("hosts"),
+        "127.0.0.1 localhost\n::1 localhost\n",
+    )?;
+    Ok(dir)
+}
+
 /// Bubblewrap invocation shared by every sandboxed command. Network isolation
 /// is added by callers because fixed-output fetches may need the network.
 fn sandbox_command(bwrap: &Path) -> Command {
@@ -825,8 +844,15 @@ fn run_phases(
         cmd.args(["--unshare-net", "--dir", "/ruix/store", "--bind"])
             .arg(tree.path())
             .arg("/tmp");
-        // Only the phase's declared inputs are visible. Runtime mounts bind
-        // their validated sources independently of the input list.
+        // Only the phase's declared inputs are visible, with the run-time
+        // closure of the derivation's inputs (unlabelled inputs). Runtime
+        // mounts bind their validated sources independently of the input list.
+        let labelled: BTreeSet<&String> = labels.values().collect();
+        for (logical, host) in inputs {
+            if !labelled.contains(logical) {
+                cmd.arg("--ro-bind").arg(host).arg(logical);
+            }
+        }
         for label in &phase.inputs {
             let logical = labels
                 .get(label)
@@ -841,6 +867,22 @@ fn run_phases(
                 .arg(&mount.source)
                 .arg(&mount.destination);
         }
+        // Derivations that declare RUIX_SANDBOX_ETC=1 get a minimal
+        // /etc/passwd, /etc/group and /etc/hosts, as Guix's and Nix's
+        // builds do, for test suites that look up the build user or
+        // resolve localhost. It is opt-in so the recorded bootstrap's
+        // outputs stay unchanged.
+        let _etc = if env.get(SANDBOX_ETC).map(String::as_str) == Some("1") {
+            let etc = sandbox_etc()?;
+            for name in ["passwd", "group", "hosts"] {
+                cmd.arg("--ro-bind")
+                    .arg(etc.path().join(name))
+                    .arg(format!("/etc/{name}"));
+            }
+            Some(etc)
+        } else {
+            None
+        };
         // Declared phase outputs are writable; the others stay read-only.
         for (name, host) in &outputs {
             let flag = if phase_outputs.contains(name.as_str()) {

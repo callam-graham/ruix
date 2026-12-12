@@ -1,11 +1,20 @@
-;; The GNU build system for new packages (Phases 18-20): one form for a
-;; configure && make && make check && make install package. By default it
-;; is built by the glibc GCC (glibc.scm) and linked dynamically against
-;; glibc, as Guix's packages are: every library is found through RUNPATHs
-;; to store paths. `(static-musl)` builds it with R2.12's GCC, statically
-;; against musl, instead. The script is bash/gnu-build.sh (the recorded
-;; bootstrap's gnu-x86_64.sh is unchanged). The test suite runs in the
-;; build, as Guix's check phase does: a failing test fails the package.
+;; Build systems for new packages (Phases 18-21), after Guix's: one form
+;; per kind of build, each running the package's test suite in the build
+;; (a failing test fails the package, as Guix's check phase does).
+;;
+;;   gnu-package    ./configure, make, make check, make install
+;;   cmake-package  cmake, make, ctest, cmake --install
+;;   meson-package  meson setup, meson compile, meson test, meson install
+;;   cargo-package  cargo build, cargo test, cargo install (Rust)
+;;
+;; Python and Go packages have their own libraries (python-build-system.scm,
+;; go-build-system.scm). C and C++ are built by the glibc GCC (glibc.scm)
+;; and linked dynamically against glibc, as Guix's packages are: every
+;; library is found through RUNPATHs to store paths, trimmed after
+;; installation to the directories each file loads from (shrink-runpath).
+;; `(static-musl)` builds with R2.12's GCC, statically against musl,
+;; instead. Rust is linked statically against musl. `ruix linkage` reports
+;; how an output is linked.
 ;;
 ;;   (import "channel:ruix/scheme/lib/build-system.scm")
 ;;   (define hello
@@ -13,36 +22,59 @@
 ;;                  "5a9a996dc292cc24dcf411cee87e92f6aae5b8d13bd9c6819b4c7a9dce0818ab"
 ;;                  (gnu-mirror "hello/hello-2.12.2.tar.gz")))
 ;;
-;; Options, after the URLs:
-;;   (configure-flags "--without-x" ...)   further ./configure arguments
-;;   (make-flags "MAKEINFO=true" ...)      further arguments to both make runs
-;;   (prepare-commands "sed -i ... Makefile.in")  shell run before configure
+;; Options, after the URLs (cargo-package: after the crate list):
+;;   (patches text ...)                    patches (include-text) applied with
+;;                                         patch -p1 in the source tree, in order
+;;   (prepare-commands "sed -i ... Makefile.in")  shell run before configuring
+;;   (post-install-commands "...")         shell run after installing (in the
+;;                                         installed tree: "${PREFIX}")
 ;;   (build-inputs "zlib-1.4" ...)         more packages: on PATH, and their
 ;;                                         include/ and lib/ in CPPFLAGS/LDFLAGS
 ;;   (build-environment (environment "K" "V") ...)
 ;;   (source-directory "hello-2.12.2")     the archive's top directory
 ;;                                         (default: the package name)
-;;   (test-target "test")                  the test suite's make target
-;;                                         (default "check")
 ;;   (without-tests "reason")              do not run the test suite; the
 ;;                                         reason is required (tests that
 ;;                                         need the network, say)
+;;   (configure-flags "--without-x" ...)   further configure arguments: ./configure,
+;;                                         cmake (-D...) or meson setup (-D...)
+;;   (static-musl)                         link statically against musl
+;; gnu-package only:
+;;   (make-flags "MAKEINFO=true" ...)      further arguments to every make run
+;;   (test-target "test")                  the test suite's make target ("check")
 ;;   (runs-configure-as-root)              FORCE_UNSAFE_CONFIGURE=1 (coreutils, tar)
-;;   (static-musl)                         link statically against musl (R2.12's
-;;                                         GCC) instead of dynamically against glibc
+;;   (configure-command "./Configure --prefix=\"${PREFIX}\" ...")  shell run
+;;                                         instead of ./configure, for packages
+;;                                         whose configure is not Autoconf's
+;; cargo-package only:
+;;   (cargo-flags "--features" "pcre2")    further arguments to cargo build,
+;;                                         test and install
+;;   (cargo-test-flags "--workspace")      further arguments to cargo test
+;;   (cargo-install-paths "crates/x" ...)  the packages to install (default ".")
 ;;
 ;; The archive must be .tar, .tar.gz or .tar.xz (the orchestrator's
-;; unpacker). `ruix linkage` reports how an output is linked.
+;; unpacker).
 
 (import "tools-x86_64.scm")
 (import "system-x86_64.scm")
 (import "glibc.scm")
+(import "rust-bootstrap.scm")
+(import "ruix-self.scm")
+(import "python-cmake.scm")
+(import "meson-ninja.scm")
 
+(include-text build-common-sh "bash/build-common.sh")
 (include-text gnu-build-sh "bash/gnu-build.sh")
+(include-text cmake-build-sh "bash/cmake-build.sh")
+(include-text meson-build-sh "bash/meson-build.sh")
+(include-text cargo-build-sh "bash/cargo-build.sh")
 
+(define (patches . texts) (%option "patches" texts))
 (define (configure-flags . flags) (%option "configure-flags" flags))
 (define (make-flags . flags) (%option "make-flags" flags))
 (define (prepare-commands text) (%option "prepare" (string-field "prepare commands" text)))
+(define (post-install-commands text)
+  (%option "post-install" (string-field "post-install commands" text)))
 (define (build-inputs . packages) (%option "build-inputs" packages))
 (define (build-environment . records) (%option "build-environment" records))
 (define (source-directory dir) (%option "source-directory" (string-field "source directory" dir)))
@@ -53,30 +85,22 @@
       (%option "without-tests" reason)))
 (define (runs-configure-as-root) (%option "as-root" 1))
 (define (static-musl) (%option "static-musl" 1))
+(define (configure-command text) (%option "configure-command" (string-field "configure command" text)))
+(define (cargo-flags . flags) (%option "cargo-flags" flags))
+(define (cargo-test-flags . flags) (%option "cargo-test-flags" flags))
+(define (cargo-install-paths . paths) (%option "cargo-install-paths" paths))
 
-;; One package step, like x86-step but with the compiler settings in `env`
-;; (x86-step's are R2.12's static musl ones).
-(define (%gnu-step name archive kind dir tools env)
-  (declarations
-   (unpack (string-append name "-source") ruix-system archive kind)
-   (live-bootstrap-shell-step
-    "bash-5.2.15" name "" "ruix.sh" (list) (list (generated-file "step/ruix.sh" gnu-build-sh))
-    (append tools x86-base-tools)
-    (append (list (environment "SRC_DIR" dir)) env)
-    (list (list "src-tree" (string-append name "-source")))
-    (list (copy-tree "src-tree" dir (string-append "src/" dir) "writable"))
-    (list))))
-
-;; The compiler settings: the glibc GCC, or R2.12's static musl GCC.
-(define (%compiler-env static)
-  (if static
-      (append (list (environment "TRIPLET" "x86_64-unknown-linux-musl")) x86-cc-env)
-      (append depstyle-env
-              (list (environment "TRIPLET" "x86_64-unknown-linux-gnu")
-                    (environment "CC" "x86_64-unknown-linux-gnu-gcc")
-                    (environment "CXX" "x86_64-unknown-linux-gnu-g++")
-                    (environment "CFLAGS" "-O2")
-                    (environment "CXXFLAGS" "-O2")))))
+;; The options each build system accepts, so a misplaced one is an error
+;; rather than silently ignored.
+(define %common-options
+  (list "patches" "prepare" "post-install" "build-inputs" "build-environment" "source-directory"
+        "without-tests" "configure-flags" "static-musl"))
+(define (%check-options who opts allowed)
+  (map (lambda (o)
+         (if (member (cadr o) allowed)
+             o
+             (error (string-append who ": option " (cadr o) " does not apply here"))))
+       opts))
 
 (define (%ends-with text suffix)
   (let ((n (string-length text)) (m (string-length suffix)))
@@ -93,41 +117,146 @@
 
 (define (%flags items) (string-join items " "))
 
-;; Search paths for the build inputs (static libraries and headers).
+;; Search paths for the build inputs.
 (define (%input-paths inputs subdir flag)
   (%flags (map (lambda (p) (string-append flag "@input:" p "/" subdir)) inputs)))
 
-(define (gnu-package name archive sha256 urls . options)
-  (let* ((opts (%options (string-append "gnu-package " name) options))
+;; Patches as step/patches/NN.patch, applied in order by build-common.sh.
+(define (%patch-files texts)
+  (let loop ((rest texts) (n 1) (acc (list)))
+    (if (null? rest)
+        (reverse acc)
+        (loop (cdr rest) (+ n 1)
+              (cons (generated-file (string-append "step/patches/" (if (< n 10) "0" "")
+                                                   (number->string n) ".patch")
+                                    (car rest))
+                    acc)))))
+
+;; One package: the pinned source, unpacked by the orchestrator, and the
+;; build step running `script` under bash 5.2. `archives` are further
+;; pinned files linked into DISTFILES (crates, say); `files` are generated
+;; files of the step directory (%patch-files).
+(define (%build-step name archive sha256 urls dir script tools env archives files mounts)
+  (declarations
+   (source archive sha256 urls "source")
+   (unpack (string-append name "-source") ruix-system archive (%archive-kind archive))
+   (live-bootstrap-shell-step
+    "bash-5.2.15" name "" "ruix.sh" archives
+    (cons (generated-file "step/ruix.sh" script) files)
+    (append tools x86-base-tools)
+    ;; RUIX_SANDBOX_ETC: the build sees a minimal /etc/passwd, /etc/group
+    ;; and /etc/hosts (the build user, localhost), as Guix's builds do.
+    (append (list (environment "SRC_DIR" dir) (environment "RUIX_SANDBOX_ETC" "1")) env)
+    (list (list "src-tree" (string-append name "-source")))
+    (list (copy-tree "src-tree" dir (string-append "src/" dir) "writable"))
+    mounts)))
+
+;; The compiler settings: the glibc GCC, or R2.12's static musl GCC.
+(define (%compiler-env static)
+  (if static
+      (append (list (environment "TRIPLET" "x86_64-unknown-linux-musl")) x86-cc-env)
+      (append depstyle-env
+              (list (environment "TRIPLET" "x86_64-unknown-linux-gnu")
+                    (environment "CC" "x86_64-unknown-linux-gnu-gcc")
+                    (environment "CXX" "x86_64-unknown-linux-gnu-g++")
+                    (environment "CFLAGS" "-O2")
+                    (environment "CXXFLAGS" "-O2")))))
+
+;; The directories a dynamically linked output may load libraries from:
+;; its own lib, glibc's, GCC's (libstdc++, libgcc_s) and the inputs'.
+(define (%runpath inputs)
+  (string-join (append (list "@output:out/lib"
+                             (string-append "@input:" glibc-package "/lib")
+                             (string-append "@input:" gnu-gcc "/x86_64-unknown-linux-gnu/lib64"))
+                       (map (lambda (p) (string-append "@input:" p "/lib")) inputs))
+               ":"))
+
+;; Settings shared by the C and C++ build systems (gnu, cmake, meson).
+(define (%c-package who name archive sha256 urls options script allowed extra-env extra-tools)
+  (let* ((opts (%check-options who (%options who options) (append %common-options allowed)))
          (inputs (%get opts "build-inputs" (list)))
-         (dir (%get opts "source-directory" name))
-         (kind (%archive-kind archive))
          (static (equal? (%get opts "static-musl" 0) 1))
-         (target (if (equal? (%get opts "without-tests" "") "")
-                     (%get opts "test-target" "check")
-                     ""))
          (env (append
-               (list (environment "TEST_TARGET" target)
-                     (environment "TESTS_NOT_RUN_BECAUSE" (%get opts "without-tests" ""))
+               (list (environment "TESTS_NOT_RUN_BECAUSE" (%get opts "without-tests" ""))
                      (environment "CONFIGURE_FLAGS" (%flags (%get opts "configure-flags" (list))))
-                     (environment "MAKE_FLAGS" (%flags (%get opts "make-flags" (list))))
                      (environment "PREPARE" (%get opts "prepare" ""))
+                     (environment "POST_INSTALL" (%get opts "post-install" ""))
                      (environment "CPPFLAGS" (%input-paths inputs "include" "-I"))
                      (environment "LDFLAGS"
                                   (if static
                                       (%input-paths inputs "lib" "-L")
                                       ;; Dynamic: libraries found at run time by store path.
                                       (string-append (%input-paths inputs "lib" "-L") " "
-                                                     (%input-paths inputs "lib" "-Wl,-rpath,")))))
+                                                     (%input-paths inputs "lib" "-Wl,-rpath,")
+                                                     " -Wl,-rpath,@output:out/lib")))
+                     (environment "RUNPATH" (if static "" (%runpath inputs))))
                (%compiler-env static)
-               (if (equal? (%get opts "as-root" 0) 1) (list run-as-root-env) (list))
+               (extra-env opts)
                (%get opts "build-environment" (list))))
-         ;; x86-step adds the compiler and the base tools itself.
+         ;; The step adds R2.12's compiler and the base tools itself.
          (defaults (append (list "perl-5.42.3" "bc-1.08.1" "flex-2.6.4" "bison-3.8.2") x86-new-tools))
          (compilers (if static (list) (list gnu-gcc glibc-package "shrink-runpath")))
-         (tools (append compilers inputs
+         (tools (append compilers extra-tools inputs
                         (filter (lambda (t) (not (member t inputs))) defaults))))
     (declarations
      glibc-toolchain
-     (source archive sha256 urls "source")
-     (%gnu-step name archive kind dir tools env))))
+     (%build-step name archive sha256 urls (%get opts "source-directory" name)
+                  (string-append build-common-sh script) tools env (list)
+                  (%patch-files (%get opts "patches" (list))) (list)))))
+
+(define (gnu-package name archive sha256 urls . options)
+  (%c-package (string-append "gnu-package " name) name archive sha256 urls options gnu-build-sh
+              (list "make-flags" "test-target" "as-root" "configure-command")
+              (lambda (opts)
+                (append
+                 (list (environment "TEST_TARGET" (%get opts "test-target" "check"))
+                       (environment "MAKE_FLAGS" (%flags (%get opts "make-flags" (list))))
+                       (environment "CONFIGURE_COMMAND" (%get opts "configure-command" "")))
+                 (if (equal? (%get opts "as-root" 0) 1) (list run-as-root-env) (list))))
+              (list)))
+
+(define (cmake-package name archive sha256 urls . options)
+  (declarations
+   python-cmake
+   (%c-package (string-append "cmake-package " name) name archive sha256 urls options cmake-build-sh
+               (list) (lambda (opts) (list)) (list "cmake-3.31.10"))))
+
+(define (meson-package name archive sha256 urls . options)
+  (declarations
+   meson-ninja
+   (%c-package (string-append "meson-package " name) name archive sha256 urls options meson-build-sh
+               (list) (lambda (opts) (list))
+               (list meson-package-name ninja-package-name "python-3.13.18"))))
+
+;; A Rust package built by the source-built rustc and cargo 1.98.1,
+;; statically linked against musl. `crates` is the list `ruix import
+;; crates` writes from the package's Cargo.lock; every crate is pinned by
+;; its crates.io checksum and vendored offline.
+(define (cargo-package name archive sha256 urls crates . options)
+  (let* ((who (string-append "cargo-package " name))
+         (opts (%check-options who (%options who options)
+                               (list "patches" "prepare" "post-install" "build-environment" "source-directory"
+                                     "without-tests" "cargo-flags" "cargo-test-flags"
+                                     "cargo-install-paths"))))
+    (declarations
+     rust-bootstrap
+     (apply declarations (map crate-source crates))
+     (%build-step name archive sha256 urls (%get opts "source-directory" name)
+                  (string-append cargo-musl-sh build-common-sh cargo-build-sh)
+                  (append (list system-musl "rustc-1.98.1" "gcc-13.4.0-shared") x86-new-tools)
+                  (append
+                   (list (environment "TESTS_NOT_RUN_BECAUSE" (%get opts "without-tests" ""))
+                         (environment "PREPARE" (%get opts "prepare" ""))
+                         (environment "POST_INSTALL" (%get opts "post-install" ""))
+                         (environment "CARGO_FLAGS" (%flags (%get opts "cargo-flags" (list))))
+                         (environment "CARGO_TEST_FLAGS" (%flags (%get opts "cargo-test-flags" (list))))
+                         (environment "CARGO_INSTALL_PATHS"
+                                      (%flags (%get opts "cargo-install-paths" (list "."))))
+                         (environment "TRIPLET" "x86_64-unknown-linux-musl")
+                         (environment "RUST" "@input:rustc-1.98.1")
+                         (environment "GCC" "@input:gcc-13.4.0-shared")
+                         (environment "MUSL" (string-append "@input:" system-musl)))
+                   (%get opts "build-environment" (list)))
+                  (map crate-file crates)
+                  (%patch-files (%get opts "patches" (list)))
+                  system-musl-mounts))))

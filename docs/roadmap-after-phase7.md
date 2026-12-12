@@ -446,6 +446,14 @@ as an orchestrator of WebAssembly services, optional) is in
 - **Phase 21: build systems.** CMake, Meson, Python, Go and Cargo, each
   with its language's test convention. Node is deliberately left out for
   now (its dependency ecosystem's security record).
+  *Gate:* one worked example per build system builds from its pinned
+  sources with its test suite passing in the build, runs, and has the
+  expected closure: `json-c` (CMake), `fribidi` (Meson), `ripgrep`
+  (Cargo, static), `python-idna` (Python, pytest), `age` (Go, static, on
+  Go bootstrapped from Go 1.4); Hello still builds. Rust crates and Go
+  modules are pinned by `ruix import crates` and `ruix import
+  go-modules` (each module file checked against `go.sum`). The
+  `build-systems` CI stage builds and publishes them.
 - **Phase 22: service isolation as lightweight containers.** Strengthen
   the per-service sandbox towards what `guix shell --container` and
   Guix's least-authority wrappers give, as strictly as practical: PID,

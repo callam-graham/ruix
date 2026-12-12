@@ -37,8 +37,11 @@ ruix downloads them itself, checks the hash, and passes them into the build
 read-only. Builds never have network access.
 
 **Builds** run in a Bubblewrap sandbox: a private file system holding only
-the declared inputs, no network, a fixed environment, and supervision
-(logs under `ruix log`, a watchdog for silent or overlong builds). Most
+the declared inputs and what they refer to at run time (their closures),
+no network, a fixed environment, and supervision (logs under `ruix log`, a
+watchdog for silent or overlong builds). Package builds also get a minimal
+`/etc/passwd`, `/etc/group` and `/etc/hosts` (the build user and
+`localhost`), as Guix's do, for test suites that need them. Most
 packages are built by GCC 13.4.0 and link dynamically against glibc 2.44,
 as Guix's do: each binary names its libraries' store paths (RUNPATH), and
 the build checks that every library it needs is among its declared

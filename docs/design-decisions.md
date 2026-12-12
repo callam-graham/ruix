@@ -156,6 +156,11 @@ cost.
 - Library paths are trimmed after installation to the directories a file actually loads from (as Nix's `patchelf --shrink-rpath`), so a C program's closure is itself and glibc, not the compiler.
 - Over the long run, memory-safe libraries are the aim; no Rust C library is mature enough to replace glibc yet.
 
+**Build systems call the language tools directly, offline** (Phase 21).
+- *Guix:* one build system per language (cmake, meson, cargo, pyproject, go), each with a check phase; Python packages are built by calling the PEP 517 backend from a small script, and inputs are propagated through search paths.
+- *ruix:* the same shape. Python wheels are built by the backend and unpacked by ruix's own helper (no pip); a package's run-time dependencies are recorded in a `.pth` file in its `site-packages`, so they enter its closure and its scripts find them without wrappers. Rust crates and Go modules are pinned file by file (`ruix import crates`, `ruix import go-modules`, the latter checking every file against `go.sum`) instead of Guix's one package per crate or module; Go reads them from a local module proxy directory, so Go checks them against `go.sum` again. Rust and Go programs are statically linked; C and C++ link against glibc. Interpreter lines are rewritten to store paths, as Guix's patch-shebangs phases do. Node's ecosystem is left out for now.
+- Builds see their inputs' run-time closures (as in Guix and Nix), not only the inputs themselves. Package builds declare `RUIX_SANDBOX_ETC=1` for a minimal `/etc/passwd`, `/etc/group` and `/etc/hosts`; it is opt-in, rather than for every build as in Guix, so the recorded bootstrap's outputs cannot change. Builds still run as uid 0 in a user namespace, so test cases that take that for real root (changing ownership, setting groups) are skipped with a recorded reason, where Guix's unprivileged build users let them skip themselves.
+
 **Firmware blobs are allowed** (decided 2026-12-11).
 - *Guix:* only free software; firmware blobs are refused (the linux-libre kernel strips them; the separate nonguix channel provides them).
 - *ruix:* firmware blobs are packaged (as binary sources, which `ruix seeds` and `ruix lint` report as such), so ruix runs on common hardware: Wi-Fi, GPUs, CPU microcode.
