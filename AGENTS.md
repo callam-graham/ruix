@@ -178,7 +178,17 @@ outputs are linked. Phase 21 (2026-12-12): `cmake-package`,
 bootstrapped from 1.4; `ruix import go-modules`), worked examples in
 `scheme/packages/` (CI stage `build-systems`); builds see their inputs'
 run-time closures, and `RUIX_SANDBOX_ETC=1` gives a build a minimal
-`/etc`. Asymmetric cryptography must be
+`/etc`. Phase 22 (2026-12-12): services may run as containers
+(`(container ...)`, `crates/supervisor/src/container.rs`: namespaces, a
+root of only their recorded closure, cgroup v2 limits under
+`/sys/fs/cgroup/services`, seccomp); `ruix-proxy` and `ruix-acme`
+(`crates/proxy`, `crates/acme`; package `ruix-web-0.1.0` pinned to a ruix
+commit in `scheme/lib/ruix-web.scm`, service types in
+`scheme/lib/services/web.scm`); the server kernel
+`linux-6.12.121-server` (memory cgroups); gate
+`bootstrap/test-qemu-containers.sh`, and `cargo test -p ruix-acme --test
+pebble` with `RUIX_PEBBLE` set to a Pebble output (`scheme/packages/pebble.scm`).
+Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
 deliberately differs from Guix and NixOS; add an entry with each such

@@ -53,6 +53,8 @@
 ;;   (cargo-install-paths "crates/x" ...)  the packages to install (default ".")
 ;;   (cargo-packages "x" ...)              workspace members to build and test
 ;;                                         (default: the workspace's default members)
+;;   (unpack-in-build)                     unpack the archive in the build, not into
+;;                                         the store first (sources naming store paths)
 ;;
 ;; The archive must be .tar, .tar.gz or .tar.xz (the orchestrator's
 ;; unpacker).
@@ -92,6 +94,7 @@
 (define (cargo-test-flags . flags) (%option "cargo-test-flags" flags))
 (define (cargo-install-paths . paths) (%option "cargo-install-paths" paths))
 (define (cargo-packages . names) (%option "cargo-packages" names))
+(define (unpack-in-build) (%option "unpack-in-build" 1))
 
 ;; The options each build system accepts, so a misplaced one is an error
 ;; rather than silently ignored.
@@ -153,6 +156,34 @@
     (list (list "src-tree" (string-append name "-source")))
     (list (copy-tree "src-tree" dir (string-append "src/" dir) "writable"))
     mounts)))
+
+;; As %build-step, but the archive is unpacked inside the build rather
+;; than into a store output first (`(unpack-in-build)`): for sources that
+;; hold text looking like store paths (ruix's own repository, whose records
+;; name store paths), which an unpacked tree in the store may not.
+(define %unpack-in-build-sh
+  "
+src_unpack() {
+    dirname=\"${SRC_DIR}\"
+    case \"${SRC_ARCHIVE}\" in
+    *.tar.gz|*.tgz) gzip -dc ;;
+    *.tar.xz) xz -dc ;;
+    *.tar.bz2) bzip2 -dc ;;
+    *) cat ;;
+    esac < \"${DISTFILES}/${SRC_ARCHIVE}\" | tar --no-same-owner -xf -
+}
+")
+(define (%build-step-in-place name archive sha256 urls dir script tools env archives files mounts)
+  (declarations
+   (source archive sha256 urls "source")
+   (live-bootstrap-shell-step
+    "bash-5.2.15" name "" "ruix.sh" (cons archive archives)
+    (cons (generated-file "step/ruix.sh" (string-append script %unpack-in-build-sh)) files)
+    (append tools x86-base-tools)
+    (append (list (environment "SRC_DIR" dir) (environment "RUIX_SANDBOX_ETC" "1")
+                  (environment "SRC_ARCHIVE" archive))
+            env)
+    (list) (list) mounts)))
 
 ;; The compiler settings: the glibc GCC, or R2.12's static musl GCC.
 (define (%compiler-env static)
@@ -240,11 +271,12 @@
          (opts (%check-options who (%options who options)
                                (list "patches" "prepare" "post-install" "build-environment" "source-directory"
                                      "without-tests" "cargo-flags" "cargo-test-flags"
-                                     "cargo-install-paths" "cargo-packages"))))
+                                     "cargo-install-paths" "cargo-packages" "unpack-in-build"))))
     (declarations
      rust-bootstrap
      (apply declarations (map crate-source crates))
-     (%build-step name archive sha256 urls (%get opts "source-directory" name)
+     ((if (equal? (%get opts "unpack-in-build" 0) 1) %build-step-in-place %build-step)
+                  name archive sha256 urls (%get opts "source-directory" name)
                   (string-append cargo-musl-sh build-common-sh cargo-build-sh)
                   (append (list system-musl "rustc-1.98.1" "gcc-13.4.0-shared") x86-new-tools)
                   (append

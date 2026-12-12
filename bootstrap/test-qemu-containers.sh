@@ -185,7 +185,7 @@ server.serve_forever()
                    "\$B printf 'app.test\\\\n' > \$d/domains && "
                    "\$B chown -R acme:acme \$d && \$B chmod 750 \$d && \$B chmod 640 \$d/*"))))))
 (define gate-definitions
-  (declarations linux-server image-tools python-3.13.18-gnu ruix-web))
+  (declarations linux-server image-tools glibc-toolchain libraries python-3.13.18-gnu ruix-web))
 (define gate-services
   (append
    (list (service dhcp-client-service-type (dhcp-client "eth0"))
@@ -249,14 +249,19 @@ until_vm 120 "the probe's report" "$bb grep -q done /var/lib/probe/report"
 report=$(vm "$bb cat /var/lib/probe/report")
 echo "$report"
 grep -q "^pid=2 parent=1 uid=971$" <<<"$report" || fail "probe: not PID 2 as its account"
-grep -q "^root=dev etc lib proc ruix tmp var $" <<<"$report" || fail "probe: unexpected root"
-grep -q "^host=probe$" <<<"$report" && grep -q "^interfaces=lo$" <<<"$report" || fail "probe: namespaces"
+grep -qE "^root=dev etc lib proc ruix tmp var ?$" <<<"$report" || fail "probe: unexpected root"
+# Besides loopback, only the kernel's fallback tunnel devices (sit0 and
+# the like, down), which every network namespace gets.
+interfaces=$(sed -n 's/^interfaces=//p' <<<"$report")
+grep -q "^host=probe$" <<<"$report" && grep -qw lo <<<"$interfaces" \
+  && [[ -z $(tr ' ' '\n' <<<"$interfaces" | grep -vxE 'lo|sit0|tunl0|ip6tnl0|gre0|ip_vti0') ]] \
+  || fail "probe: namespaces ($interfaces)"
 grep -q "^Seccomp:[[:space:]]*2$" <<<"$report" && grep -q "^NoNewPrivs:[[:space:]]*1$" <<<"$report" \
   && grep -q "^CapEff:[[:space:]]*0000000000000000$" <<<"$report" || fail "probe: privileges"
 grep -q "^unshare-refused$" <<<"$report" || fail "probe: unshare was allowed"
 ! grep -qE "store-writable|other-state-visible" <<<"$report" || fail "probe: saw too much"
 store_count=$(sed -n 's/^store=//p' <<<"$report")
-echo "probe: PID 2 as uid 971, host name probe, loopback only, $store_count store path(s), seccomp, no capabilities, unshare refused"
+echo "probe: PID 2 as uid 971, host name probe, network devices: $interfaces, $store_count store path(s), seccomp, no capabilities, unshare refused"
 
 until_vm 120 "hog's OOM kill" "$bb grep -q 'oom_kill [1-9]' /sys/fs/cgroup/services/hog/memory.events"
 hog=$(vm "$bb cat /sys/fs/cgroup/services/hog/memory.max; $bb grep oom_kill /sys/fs/cgroup/services/hog/memory.events")
@@ -270,10 +275,11 @@ echo "forker: held at pids.max 8 ($(tail -n1 <<<"$forker") tasks)"
 until_vm 120 "the proxy" "$bb test -S /run/hello/http.sock && $bb netstat -ltn | $bb grep -q ':443 '"
 proxy=$(vm 'for p in /proc/[0-9]*; do
     /bin/busybox tr "\0" " " < $p/cmdline 2>/dev/null | /bin/busybox grep -q "^/ruix/store/[^ ]*/bin/ruix-proxy " \
-      && /bin/busybox grep -E "^(Uid|Groups|CapEff|Seccomp):" $p/status; done')
+      && /bin/busybox grep -E "^(Uid|Groups|CapEff|Seccomp):" $p/status; done; true')
 echo "$proxy"
 grep -q "Uid:[[:space:]]*960[[:space:]]" <<<"$proxy" && grep -q "CapEff:[[:space:]]*0000000000000400" <<<"$proxy" \
-  && grep -q "Seccomp:[[:space:]]*2" <<<"$proxy" && grep -q "Groups:.*961" <<<"$proxy" || fail "proxy: privileges"
+  && grep -q "Seccomp:[[:space:]]*2" <<<"$proxy" && grep -q "Groups:.*961" <<<"$proxy" \
+  || fail "proxy: privileges: $proxy $(vm "$bb tail -n 20 /var/log/ruix/reverse-proxy.log")"
 curl_app() { curl -sS --resolve app.test:8443:127.0.0.1 --cacert "$work/ca.pem" "$@" https://app.test:8443/page; }
 response=$(curl_app -v 2>"$work/curl.log")
 grep -q "X25519MLKEM768" "$work/curl.log" || fail "no post-quantum key exchange: $(grep -i 'SSL connection' "$work/curl.log")"

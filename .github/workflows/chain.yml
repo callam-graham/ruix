@@ -417,3 +417,29 @@ jobs:
       - *mirror
       - *save
       - *upload
+
+  services:
+    env:
+      STAGE: services
+    needs: build-systems
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build the server kernel, ruix-web and Pebble (Phase 22)
+        timeout-minutes: 310
+        run: |
+          : > "$WORK/roots.txt"
+          for m in scheme/chains/linux-server.scm scheme/chains/ruix-web.scm scheme/packages/pebble.scm; do
+            "$RUIX" build "$m" --store "$WORK/store" >> "$WORK/roots.txt"
+          done
+      - *publish
+      - *mirror
+      - *save
+      - *upload

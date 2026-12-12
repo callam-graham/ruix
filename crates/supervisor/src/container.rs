@@ -606,10 +606,10 @@ unsafe fn loopback_up() -> io::Result<()> {
         for (i, byte) in b"lo".iter().enumerate() {
             request.ifr_name[i] = *byte as libc::c_char;
         }
-        let mut rc = libc::ioctl(fd, libc::SIOCGIFFLAGS, &mut request);
+        let mut rc = libc::ioctl(fd, libc::SIOCGIFFLAGS as _, &mut request);
         if rc == 0 {
             request.ifr_ifru.ifru_flags |= libc::IFF_UP as libc::c_short;
-            rc = libc::ioctl(fd, libc::SIOCSIFFLAGS, &request);
+            rc = libc::ioctl(fd, libc::SIOCSIFFLAGS as _, &request);
         }
         let error = io::Error::last_os_error();
         libc::close(fd);

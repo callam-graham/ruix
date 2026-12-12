@@ -203,7 +203,10 @@ foo-crates)` after `(import "../lib/foo-crates.scm")`. Options:
 `(cargo-flags "--features" "x")`, `(cargo-test-flags "--workspace")`,
 `(cargo-install-paths "crates/foo-cli")`, and `(cargo-packages "foo-cli")`
 to build and test only some members of a workspace
-(`scheme/lib/ruix-web.scm` does both).
+(`scheme/lib/ruix-web.scm` does both), and `(unpack-in-build)` when the
+source tree contains text that looks like store paths (the build then
+fails with "output references an unregistered store hash" while
+unpacking).
 
 **Python** (`python-package`, `(import "../lib/python-bootstrap.scm")`):
 name it `python-<name>-<version>`, use the sdist from PyPI (its SHA-256 is
