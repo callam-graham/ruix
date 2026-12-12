@@ -4,6 +4,8 @@
 #   CARGO_FLAGS          further arguments to cargo build, test and install
 #   CARGO_TEST_FLAGS     further arguments to cargo test
 #   CARGO_INSTALL_PATHS  the packages to install (directories; ".")
+#   CARGO_PACKAGES       workspace members to build and test (-p each), or
+#                        empty for the default members
 
 src_prepare() {
     ruix_prepare
@@ -23,10 +25,14 @@ src_configure() {
 }
 
 src_compile() {
-    cargo build --release --locked --offline --target "${cargo_triple}" ${CARGO_FLAGS}
+    members=
+    for member in ${CARGO_PACKAGES}; do
+        members="${members} -p ${member}"
+    done
+    cargo build --release --locked --offline --target "${cargo_triple}" ${members} ${CARGO_FLAGS}
     if ruix_run_tests; then
         cargo test --release --locked --offline --target "${cargo_triple}" \
-            ${CARGO_FLAGS} ${CARGO_TEST_FLAGS}
+            ${members} ${CARGO_FLAGS} ${CARGO_TEST_FLAGS}
     fi
 }
 

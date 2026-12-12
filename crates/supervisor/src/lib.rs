@@ -30,8 +30,10 @@ use std::{
 };
 use thiserror::Error;
 
+pub mod container;
 pub mod sandbox;
 pub mod system;
+pub use container::prepare_cgroup;
 pub use sandbox::Credentials;
 
 static SIGCHLD_PENDING: AtomicBool = AtomicBool::new(false);
@@ -222,12 +224,16 @@ fn reset_child_signals() -> io::Result<()> {
 /// `rotation.size` bytes (`<service>.log.1` is the newest old log).
 pub struct CommandSpawner {
     pub rotation: ruix_common::LogRotation,
+    /// The cgroup (v2) directory containers' cgroups are created in, if
+    /// the machine has one (`/sys/fs/cgroup/services` under steelman).
+    pub cgroup_root: Option<PathBuf>,
 }
 
 impl Default for CommandSpawner {
     fn default() -> Self {
         Self {
             rotation: ruix_common::LogRotation::DEFAULT,
+            cgroup_root: None,
         }
     }
 }
@@ -297,7 +303,16 @@ impl ProcessSpawner for CommandSpawner {
         // Each service owns a process group. Descendants inherit the group, so
         // stop/failure cleanup cannot leave daemonized workers behind.
         cmd.process_group(0);
-        let sandbox = sandbox::Prepared::new(spec, credentials)?;
+        let cgroup = match (&spec.container, &self.cgroup_root) {
+            (Some(container), Some(root)) => Some(container::prepare_cgroup(root, _id, container)?),
+            (Some(container), None) if container.limits() => {
+                return Err(io::Error::other(
+                    "container limits need cgroup v2 (steelman mounts it at /sys/fs/cgroup)",
+                ));
+            }
+            _ => None,
+        };
+        let sandbox = sandbox::Prepared::new(_id, spec, credentials, cgroup.as_deref())?;
         unsafe {
             cmd.pre_exec(move || {
                 reset_child_signals()?;
@@ -436,6 +451,7 @@ impl Supervisor<CommandSpawner> {
             rotation: manifest
                 .log_rotation
                 .unwrap_or(ruix_common::LogRotation::DEFAULT),
+            cgroup_root: system::services_cgroup(),
         };
         Self::from_manifest_with_spawner(manifest, log_root, spawner)
     }
@@ -525,7 +541,9 @@ impl<S: ProcessSpawner> Supervisor<S> {
         limit: Duration,
     ) -> io::Result<(Option<ExitStatus>, Vec<u8>)> {
         let svc = &self.services[id];
-        let prepared = sandbox::Prepared::new(&svc.spec, &svc.credentials)?;
+        // Actions run in a container of their own, outside the service's
+        // cgroup.
+        let prepared = sandbox::Prepared::new(id, &svc.spec, &svc.credentials, None)?;
         let (mut reader, writer) = io::pipe()?;
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..])

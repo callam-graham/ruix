@@ -49,6 +49,28 @@
 (define (create-mount-point) (%option "create-mount-point" 1))
 (define (owner name) (%option "owner" (string-field "owner" name)))
 
+;; Containers (Phase 22): `(container option ...)` in a steelman-service
+;; runs it with its own namespaces, a root holding only its store closure
+;; and declared paths, cgroup limits and a system call filter. Options:
+;;   (host-network)                  the machine's network (default: only
+;;                                   loopback, reached through Unix sockets)
+;;   (readable-paths "/run/app" ...) machine paths visible read-only
+;;   (memory-limit-mib 256) (task-limit 64) (cpu-weight 100)
+;;   (allowed-system-calls "clock_adjtime" ...)  calls the filter refuses
+;;                                   by default that the service needs
+(define (host-network) (%option "network" "host"))
+(define (readable-paths . paths) (%option "readable" paths))
+(define (memory-limit-mib n) (%option "memory-mib" n))
+(define (task-limit n) (%option "tasks" n))
+(define (cpu-weight n) (%option "cpu-weight" n))
+(define (allowed-system-calls . names) (%option "system-calls" names))
+(define (container . options)
+  (let ((opts (%options "container" options)))
+    (%option "container"
+             (list "container" (%get opts "network" "none") (%get opts "readable" (list))
+                   (%get opts "memory-mib" 0) (%get opts "tasks" 0) (%get opts "cpu-weight" 0)
+                   (%get opts "system-calls" (list))))))
+
 ;; Records the root types collect.
 ;; A supervised process. It runs as its `user` (required: a service runs
 ;; as root only by saying `(user "root")`), with the user's primary group
@@ -74,7 +96,8 @@
               (%get opts "actions" (list))
               (%get opts "isolated" 1)
               (%get opts "one-shot" 0)
-              (%get opts "stop-command" (list))))))
+              (%get opts "stop-command" (list))
+              (%get opts "container" (list))))))
 (define (service-action name . argv) (list (string-field "action name" name) argv))
 (define (user-account name uid group home . options)
   (let ((opts (%options (string-append "user-account " name) options)))

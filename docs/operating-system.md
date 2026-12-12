@@ -126,12 +126,59 @@ error. Account IDs are explicit (see `docs/design-decisions.md`).
 | `(one-shot)` | runs to completion (for up to two minutes); it is up once it exits successfully, like network configuration |
 | `(stop-command argv ...)` | a one-shot service's undo, run when it is stopped |
 | `(no-sandbox)` | run without the sandbox |
+| `(container option ...)` | run as a container (below) |
 
 The sandbox: a private mount namespace in which the file system is read-only
 except the writable paths, a fresh `/tmp` and `/dev/shm`, an empty
 capability bounding set apart from the kept capabilities, and
 `no_new_privs`. Devices stay usable. The service then runs as its account
 and groups.
+
+### Containers
+
+`(container ...)` makes the sandbox a container (Phase 22), as strict as
+`guix shell --container`:
+
+- its own mount, PID, IPC, UTS (host name: the service's name) and cgroup
+  namespaces, and its own network namespace with only a loopback interface
+  unless `(host-network)`;
+- a root file system holding only the run-time closure of the store paths
+  the service names (`ruix system build` records it in the manifest), its
+  readable, writable and secret paths, a minimal `/dev` (`null`, `zero`,
+  `full`, `random`, `urandom`, `tty`), a new `/proc`, a private `/tmp` and
+  generated `/etc/passwd`, `/etc/group` and `/etc/hosts` (and the machine's
+  resolver configuration with `(host-network)`), and the machine's musl
+  loader at `/lib/ld-musl-x86_64.so.1` (the bootstrap's dynamically linked
+  musl programs, BusyBox and OpenSSH, name it by that path rather than a
+  store path); all read-only and `nosuid` but the writable paths and
+  `/tmp`;
+- its own cgroup under `/sys/fs/cgroup/services`, with its limits;
+- a seccomp filter refusing system calls that change the kernel or the
+  machine (modules, kexec, reboot, swap, clock, host name), mount file
+  systems or create namespaces, inspect other processes (`ptrace`,
+  `process_vm_*`), and large kernel interfaces services rarely need (BPF,
+  perf events, keyrings, `userfaultfd`, `io_uring`), as well as 32-bit and
+  x32 system calls; close to Docker's and systemd's defaults.
+
+The service is PID 2: PID 1 of the container is a small process of
+`steelman`'s that assembled the root, reaps orphans and exits with the
+service's status, after which the kernel ends everything left in the
+container. (A service as PID 1 would not receive the signals it has no
+handler for, such as `steelman`'s SIGTERM.)
+
+| Container option | |
+|---|---|
+| `(host-network)` | the machine's network (default: loopback only; reach the service through Unix sockets in a directory another service can read) |
+| `(readable-paths "/run/app" ...)` | machine paths visible read-only (must exist; not inside `/dev`, `/proc`, `/tmp`, `/etc` or `/ruix`, nor inside each other) |
+| `(memory-limit-mib 256)` | `memory.max` (needs memory cgroups: the server kernel, `linux-6.12.121-server`) |
+| `(task-limit 64)` | `pids.max`: processes and threads |
+| `(cpu-weight 100)` | `cpu.weight`, 1 to 10000 |
+| `(allowed-system-calls "clock_adjtime" ...)` | calls the filter would refuse that this service needs (`unshare` also allows `clone` with namespace flags) |
+
+A container with limits does not start where cgroups are unavailable
+(`steelman` mounts cgroup v2 and enables the memory, pids and cpu
+controllers for `/sys/fs/cgroup/services` at boot). Actions run in a
+container of their own, outside the service's cgroup.
 
 Version 2 systems get their network from their services: the initramfs
 configures QEMU's user-network address only for version 1 manifests.
@@ -146,11 +193,63 @@ The ruix channel's service types:
 | `syslog-service-type` | `services/base.scm` | `(syslog-configuration size-KiB keep)`: `syslogd` writing `/var/log/messages`, rotated, and `klogd` |
 | `openssh-service-type` | `services/openssh.scm` | post-quantum host key and key exchange by default |
 | `cyhm-service-type` | `services/cyhm.scm` | can-you-hear-me's server, as its own account, with its token as a secret |
+| `acme-service-type` | `services/web.scm` | `ruix-acme`: certificates by DNS-01 through Cloudflare, in a container with the token secret (below) |
+| `reverse-proxy-service-type` | `services/web.scm` | `ruix-proxy`: TLS 1.3 with post-quantum key exchange in front of the machine's web services, in a container (below) |
 
 Both networking service types are named `networking`, so services can
 `(requirement "networking")`. NTP has no authentication here (BusyBox
 `ntpd` has no NTS); it is not asymmetric cryptography, but a network
 attacker can shift the clock.
+
+### The reverse proxy and certificates
+
+The web services run as two containers, so the program holding the DNS
+token is not the one facing the Internet:
+
+```scheme
+(import "channel:ruix/scheme/lib/ruix-web.scm")      ; ruix-web-0.1.0, for (definitions ...)
+(import "channel:ruix/scheme/lib/services/web.scm")
+
+(service acme-service-type
+         (acme-configuration "admin@example.org"
+                             (list (acme-certificate "web" (list "example.org" "*.example.org")))))
+(service reverse-proxy-service-type
+         (reverse-proxy-configuration
+          (list (proxy-route "app.example.org" (unix-backend "/run/app" "http.sock"))
+                (proxy-route "git.example.org" (tcp-backend "127.0.0.1:3000")))))
+```
+
+- **`acme-service-type`** runs `ruix-acme` as `acme` (uid 961) in a
+  container with the machine's network. For each `acme-certificate` it
+  keeps `/var/lib/acme/certificates/<name>/fullchain.pem` and `privkey.pem`
+  (group `acme`, mode 0640), renewing 30 days before expiry (checked every
+  12 hours; `(renew-days n)`). It answers DNS-01 challenges by adding
+  `_acme-challenge` TXT records through Cloudflare's API, waits until
+  `1.1.1.1` (`(acme-resolvers ...)`) sees them, and removes them
+  afterwards. The token is the secret `/run/secrets/acme/cloudflare-token`
+  (send it with `ruix deploy --secrets`); give it Zone:DNS:Edit and
+  Zone:Zone:Read on the zone only. Let's Encrypt is the CA unless
+  `(acme-ca url)`; try a configuration with `(acme-ca lets-encrypt-staging)`
+  first.
+- **`reverse-proxy-service-type`** runs `ruix-proxy` as `ruix-proxy` (uid
+  960, in the `acme` group) in a container with the machine's network and
+  only `net_bind_service`. It listens on port 443 (`(proxy-listen ...)`),
+  redirects port 80 to HTTPS (`(proxy-redirect "none")` turns that off) and
+  sends each host's requests to its backend: `(unix-backend dir socket)`,
+  whose directory becomes visible to the proxy (a backend container needs
+  no network at all), or `(tcp-backend "host:port")`. A route may be a
+  wildcard, `*.example.org`.
+
+TLS is 1.3 only, and key exchange must be post-quantum: X25519MLKEM768 or
+SECP256R1MLKEM768, hybrids that stay secure if either half does. Current
+browsers, curl with OpenSSL 3.5 and Go 1.24 or newer offer them; older
+clients are refused unless `(classical-key-exchange)`. Certificates
+themselves are ECDSA: no public CA issues post-quantum certificates yet.
+The proxy serves HTTP/1.1 (no HTTP/2 yet) with upgrades (WebSocket)
+passed through, answers 421 when a request's `Host` differs from its TLS
+server name, sets `X-Forwarded-For`, `-Proto` and `-Host` itself
+(discarding the client's), adds `Strict-Transport-Security` unless the
+backend sets it, and rereads the certificate directory every 30 seconds.
 
 ## Secrets
 
@@ -187,8 +286,10 @@ uncommitted changes); `ruix system describe` shows them.
 
 ## steelman
 
-At boot `steelman` mounts a tmpfs `/run` and the ramfs `/run/secrets`, sets
-the host name, mounts the file systems and swap, writes the static files,
+At boot `steelman` mounts a tmpfs `/run` and the ramfs `/run/secrets`,
+mounts cgroup v2 at `/sys/fs/cgroup` (if the initramfs did not) with the
+memory, pids and cpu controllers enabled for containers, sets the host
+name, mounts the file systems and swap, writes the static files,
 checks (`check-with`) and mounts the file systems, enables swap, runs
 activation (also on every `reload`) and starts the services in dependency
 order.

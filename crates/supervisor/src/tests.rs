@@ -960,3 +960,204 @@ fn service_logs_rotate_at_their_size() {
     }
     assert!(!logs.join("chatty.log.3").exists());
 }
+
+/// A container seeing the machine's programs (the tests have no store).
+fn container_service(script: &str, state: &Path) -> ServiceSpec {
+    let mut service = sh(script, &[], 0);
+    service.isolated = true;
+    service.writable.insert(state.display().to_string());
+    let mut container = ruix_common::ContainerSpec::default();
+    for dir in ["/usr", "/bin", "/lib", "/lib64"] {
+        if Path::new(dir).exists() {
+            container.readable.insert(dir.into());
+        }
+    }
+    service.container = Some(container);
+    service
+}
+
+fn wait_for_report(report: &Path) -> String {
+    for _ in 0..500 {
+        if fs::read_to_string(report).is_ok_and(|r| r.contains("done")) {
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    fs::read_to_string(report).unwrap_or_default()
+}
+
+#[test]
+fn containers_see_only_their_paths_and_have_their_own_namespaces() {
+    if !user_namespaces() {
+        return;
+    }
+    let dir = outside_tmp();
+    let base = fs::canonicalize(dir.path()).unwrap();
+    let state = base.join("state");
+    let other = base.join("other");
+    fs::create_dir_all(&state).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    let service = container_service(
+        &format!(
+            "r={s}/report
+             echo pid=$$ >> $r
+             echo root=$(ls / | tr '\\n' ' ') >> $r
+             if test -e {o}; then echo other-visible >> $r; fi
+             echo host=$(cat /proc/sys/kernel/hostname) >> $r
+             echo interfaces=$(tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ') >> $r
+             echo parent=$PPID >> $r
+             grep '^Seccomp:' /proc/self/status >> $r
+             if unshare -U true 2>/dev/null; then echo unshare-allowed >> $r; else echo unshare-refused >> $r; fi
+             if touch /usr/forbidden 2>/dev/null; then echo usr-writable >> $r; fi
+             echo hi > /tmp/private && echo tmp-ok >> $r
+             grep -c '' /etc/passwd >> $r
+             echo done >> $r
+             sleep 30",
+            s = state.display(),
+            o = other.display()
+        ),
+        &state,
+    );
+    let manifest = v2(&[("svc", service)]);
+    manifest.validate().unwrap();
+    let mut sup = Supervisor::from_manifest(&manifest, dir.path().join("logs"))
+        .unwrap()
+        .with_config(fast());
+    sup.start_all().into_result().unwrap();
+    let report = wait_for_report(&state.join("report"));
+    let pid = sup.snapshot()["svc"].pid.unwrap();
+    sup.shutdown().unwrap();
+    assert_not_running(pid);
+    let log = fs::read_to_string(dir.path().join("logs/svc.log")).unwrap_or_default();
+    assert!(report.contains("done"), "{report}\n{log}");
+    // The service is PID 2, under the container's own PID 1.
+    assert!(report.contains("pid=2\n"), "{report}");
+    assert!(report.contains("parent=1\n"), "{report}");
+    let root = report.lines().find(|l| l.starts_with("root=")).unwrap();
+    let top = state.iter().nth(1).unwrap().to_string_lossy().into_owned();
+    let mut expected: Vec<&str> = vec!["dev", "etc", "proc", "tmp", &top];
+    for dir in ["usr", "bin", "lib", "lib64"] {
+        if Path::new("/").join(dir).exists() {
+            expected.push(dir);
+        }
+    }
+    expected.sort();
+    expected.dedup();
+    assert_eq!(root.trim_end(), format!("root={}", expected.join(" ")));
+    assert!(!report.contains("other-visible"), "{report}");
+    assert!(report.contains("host=svc\n"), "{report}");
+    assert!(report.contains("interfaces=lo\n"), "{report}");
+    assert!(report.contains("Seccomp:\t2"), "{report}");
+    assert!(report.contains("unshare-refused"), "{report}");
+    assert!(!report.contains("usr-writable"), "{report}");
+    assert!(report.contains("tmp-ok"), "{report}");
+}
+
+#[test]
+fn a_container_exits_with_its_service_status() {
+    if !user_namespaces() {
+        return;
+    }
+    let dir = outside_tmp();
+    let state = fs::canonicalize(dir.path()).unwrap().join("state");
+    fs::create_dir_all(&state).unwrap();
+    let mut service = container_service("sleep 0.2; exit 7", &state);
+    service.restart_limit = 0;
+    let mut sup = Supervisor::from_manifest(&v2(&[("svc", service)]), dir.path().join("logs"))
+        .unwrap()
+        .with_config(fast());
+    sup.start_all().into_result().unwrap();
+    tick_until(&mut sup, Duration::from_secs(5), |s| {
+        s.snapshot()["svc"].failure.is_some()
+    });
+    let failure = sup.snapshot()["svc"].failure.clone().unwrap();
+    assert!(failure.contains('7'), "{failure}");
+}
+
+#[test]
+fn the_container_filter_refuses_what_it_lists() {
+    let allowed: BTreeSet<String> = ["sethostname".to_string()].into();
+    let filter = crate::container::seccomp_filter(&allowed).unwrap();
+    for name in ruix_common::REFUSED_SYSTEM_CALLS {
+        assert!(
+            crate::container::system_call_number(name).is_some(),
+            "{name}"
+        );
+    }
+    // Every refused call but the allowed one is compared against.
+    let compared: BTreeSet<u32> = filter
+        .iter()
+        .filter(|i| i.code == 0x15)
+        .map(|i| i.k)
+        .collect();
+    assert!(compared.contains(&(libc::SYS_unshare as u32)));
+    assert!(!compared.contains(&(libc::SYS_sethostname as u32)));
+    // Install it in a child: personality is allowed, unshare refused.
+    let pid = unsafe { libc::fork() };
+    if pid == 0 {
+        unsafe {
+            libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+            let program = libc::sock_fprog {
+                len: filter.len() as u16,
+                filter: filter.as_ptr() as *mut _,
+            };
+            if libc::prctl(
+                libc::PR_SET_SECCOMP,
+                libc::SECCOMP_MODE_FILTER as libc::c_ulong,
+                &program as *const _ as libc::c_ulong,
+                0,
+                0,
+            ) != 0
+            {
+                libc::_exit(10);
+            }
+            if libc::unshare(libc::CLONE_NEWUSER) == 0 || *libc::__errno_location() != libc::EPERM {
+                libc::_exit(11);
+            }
+            if libc::getpid() <= 0 {
+                libc::_exit(12);
+            }
+            libc::_exit(0);
+        }
+    }
+    let mut status = 0;
+    unsafe { libc::waitpid(pid, &mut status, 0) };
+    assert!(libc::WIFEXITED(status), "{status}");
+    assert_eq!(libc::WEXITSTATUS(status), 0);
+}
+
+#[test]
+fn container_cgroups_get_their_limits() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut container = ruix_common::ContainerSpec {
+        memory_max: Some(64 << 20),
+        pids_max: Some(32),
+        ..Default::default()
+    };
+    let cgroup = crate::container::prepare_cgroup(dir.path(), "svc", &container).unwrap();
+    assert_eq!(
+        fs::read_to_string(cgroup.join("memory.max")).unwrap(),
+        "67108864"
+    );
+    assert_eq!(fs::read_to_string(cgroup.join("pids.max")).unwrap(), "32");
+    assert!(!cgroup.join("cpu.weight").exists());
+    // A limit no longer declared is lifted.
+    container.memory_max = None;
+    crate::container::prepare_cgroup(dir.path(), "svc", &container).unwrap();
+    assert_eq!(
+        fs::read_to_string(cgroup.join("memory.max")).unwrap(),
+        "max"
+    );
+    // Without cgroups, a container with limits does not start.
+    let mut service = sh("sleep 30", &[], 0);
+    service.isolated = true;
+    service.container = Some(ruix_common::ContainerSpec {
+        pids_max: Some(10),
+        ..Default::default()
+    });
+    let mut sup = Supervisor::from_manifest(&v2(&[("svc", service)]), dir.path().join("logs"))
+        .unwrap()
+        .with_config(fast());
+    let report = sup.start_all();
+    assert!(report.failed[0].1.contains("cgroup v2"), "{report:?}");
+}

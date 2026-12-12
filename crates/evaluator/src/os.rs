@@ -357,7 +357,7 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
 
     let mut services = BTreeMap::new();
     for entry in list(get("services")?)? {
-        let x = fields(entry, "steelman-service", 15)?;
+        let x = fields(entry, "steelman-service", 16)?;
         let name = string(&x[0])?;
         let mut environment = BTreeMap::new();
         for pair in list(&x[5])? {
@@ -418,6 +418,7 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
             actions,
             one_shot: integer(&x[13], "one-shot")? != 0,
             stop_command: r.resolve_all(strings(&x[14], "stop command")?)?,
+            container: container(name, &x[15])?,
         };
         if services.insert(name.to_owned(), spec).is_some() {
             return Err(Error(format!("service {name} is defined twice")));
@@ -533,6 +534,32 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
         manifest,
         roots,
     })
+}
+
+/// A service's `(container ...)` option, if it has one.
+fn container(service: &str, value: &Value) -> Result<Option<ruix_common::ContainerSpec>> {
+    if list(value)?.is_empty() {
+        return Ok(None);
+    }
+    let x = fields(value, "container", 6)?;
+    let network = match string(&x[0])? {
+        "none" => ruix_common::ContainerNetwork::None,
+        "host" => ruix_common::ContainerNetwork::Host,
+        other => return Err(Error(format!("service {service}: unknown network {other}"))),
+    };
+    let limit = |v: &Value, what: &str| -> Result<Option<u64>> {
+        let n = integer(v, what)?;
+        Ok((n != 0).then_some(n as u64))
+    };
+    Ok(Some(ruix_common::ContainerSpec {
+        network,
+        store_paths: BTreeSet::new(),
+        readable: strings(&x[1], "readable paths")?.into_iter().collect(),
+        memory_max: limit(&x[2], "memory limit")?.map(|mib| mib << 20),
+        pids_max: limit(&x[3], "task limit")?,
+        cpu_weight: limit(&x[4], "CPU weight")?.map(|w| w as u32),
+        system_calls: strings(&x[5], "system calls")?.into_iter().collect(),
+    }))
 }
 
 fn check_cycles(services: &BTreeMap<String, ServiceSpec>) -> Result<()> {
@@ -663,6 +690,104 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(again.manifest.id().unwrap(), m.id().unwrap());
+    }
+
+    #[test]
+    fn containers_lower_with_their_limits() {
+        let source = system(
+            r#"(simple-service "web" steelman-root-service-type
+                 (list (steelman-service "web" (list (file-append "app" "/bin/web"))
+                         (user "app") (writable-paths "/var/lib/app")
+                         (container (readable-paths "/run/backend") (memory-limit-mib 64)
+                                    (task-limit 32) (cpu-weight 50)
+                                    (allowed-system-calls "clock_adjtime")))
+                       (steelman-service "proxy" (list (file-append "app" "/bin/proxy"))
+                         (user "app") (container (host-network)))))
+               (service app-service-type)"#,
+        );
+        let m = evaluate_operating_system(&source).unwrap().manifest;
+        let web = m.services["web"].container.as_ref().unwrap();
+        assert_eq!(web.network, ruix_common::ContainerNetwork::None);
+        assert_eq!(web.memory_max, Some(64 << 20));
+        assert_eq!(web.pids_max, Some(32));
+        assert_eq!(web.cpu_weight, Some(50));
+        assert!(web.readable.contains("/run/backend"));
+        assert!(web.system_calls.contains("clock_adjtime"));
+        let proxy = m.services["proxy"].container.as_ref().unwrap();
+        assert_eq!(proxy.network, ruix_common::ContainerNetwork::Host);
+        assert_eq!(proxy.memory_max, None);
+        assert!(m.services["app"].container.is_none());
+        // Refused: an unknown system call, a path the container provides.
+        for bad in [
+            r#"(container (allowed-system-calls "read"))"#,
+            r#"(container (readable-paths "/etc/ssl"))"#,
+            r#"(no-sandbox) (container)"#,
+        ] {
+            let source = system(&format!(
+                r#"(simple-service "x" steelman-root-service-type
+                     (list (steelman-service "x" (list (file-append "app" "/bin/x")) (user "root") {bad})))"#
+            ));
+            assert!(evaluate_operating_system(&source).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_web_service_types_lower_to_containers() {
+        let web = include_str!("../../../scheme/lib/services/web.scm");
+        let source = system(
+            r#"(service acme-service-type
+                 (acme-configuration "admin@example.org"
+                   (list (acme-certificate "web" (list "example.org" "*.example.org")))))
+               (service reverse-proxy-service-type
+                 (reverse-proxy-configuration
+                   (list (proxy-route "app.example.org" (unix-backend "/run/app" "http.sock"))
+                         (proxy-route "git.example.org" (tcp-backend "127.0.0.1:3000")))))"#,
+        )
+        .replace(
+            "(text-file \"app\"",
+            "(text-file \"ruix-web-0.1.0\" \"x86_64-linux\" \"writer\" \"web\")\n   (text-file \"app\"",
+        );
+        let m = evaluate_operating_system(&format!("{web}\n{source}"))
+            .unwrap()
+            .manifest;
+        let acme = &m.services["acme"];
+        assert!(acme.command[0].ends_with("-ruix-web-0.1.0-out/bin/ruix-acme"));
+        assert!(
+            acme.command
+                .windows(2)
+                .any(|w| w == ["--certificate", "web=example.org,*.example.org"])
+        );
+        assert!(
+            acme.command
+                .windows(2)
+                .any(|w| w == ["--email", "admin@example.org"])
+        );
+        assert_eq!(acme.user, "acme");
+        assert!(acme.secrets.contains("/run/secrets/acme/cloudflare-token"));
+        let container = acme.container.as_ref().unwrap();
+        assert_eq!(container.network, ruix_common::ContainerNetwork::Host);
+        assert_eq!(container.memory_max, Some(128 << 20));
+        let proxy = &m.services["reverse-proxy"];
+        assert!(
+            proxy
+                .command
+                .windows(2)
+                .any(|w| w == ["--route", "app.example.org=unix:/run/app/http.sock"])
+        );
+        assert!(
+            proxy
+                .command
+                .windows(2)
+                .any(|w| w == ["--route", "git.example.org=http://127.0.0.1:3000"])
+        );
+        assert!(proxy.capabilities.contains("net_bind_service"));
+        let readable = &proxy.container.as_ref().unwrap().readable;
+        assert!(readable.contains("/var/lib/acme/certificates") && readable.contains("/run/app"));
+        assert!(
+            m.accounts["ruix-proxy"]
+                .supplementary_groups
+                .contains("acme")
+        );
     }
 
     #[test]

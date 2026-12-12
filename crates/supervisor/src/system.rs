@@ -209,6 +209,51 @@ pub fn check_file_system(check: &str, device: &str) -> io::Result<()> {
     }
 }
 
+/// The cgroup v2 hierarchy, and the directory service containers' cgroups
+/// are created in.
+pub const CGROUP_ROOT: &str = "/sys/fs/cgroup";
+pub const SERVICES_CGROUP: &str = "/sys/fs/cgroup/services";
+/// The controllers containers' limits use.
+const CONTROLLERS: [&str; 3] = ["memory", "pids", "cpu"];
+
+/// The services' cgroup directory, when this process is root and steelman
+/// set it up.
+pub fn services_cgroup() -> Option<PathBuf> {
+    let dir = Path::new(SERVICES_CGROUP);
+    (unsafe { libc::geteuid() } == 0 && dir.join("cgroup.procs").exists())
+        .then(|| dir.to_path_buf())
+}
+
+/// Mount cgroup v2 (if the initramfs did not) and create `services`, with
+/// the memory, pids and cpu controllers the kernel has enabled for it.
+fn setup_cgroups() -> io::Result<()> {
+    let root = Path::new(CGROUP_ROOT);
+    if !root.join("cgroup.controllers").exists() {
+        mount(
+            "cgroup2",
+            root,
+            "cgroup2",
+            libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+            "nsdelegate",
+        )?;
+    }
+    let available = fs::read_to_string(root.join("cgroup.controllers"))?;
+    let enable: Vec<String> = CONTROLLERS
+        .iter()
+        .filter(|c| available.split_whitespace().any(|a| a == **c))
+        .map(|c| format!("+{c}"))
+        .collect();
+    let services = Path::new(SERVICES_CGROUP);
+    match fs::create_dir(services) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    for dir in [root, services] {
+        fs::write(dir.join("cgroup.subtree_control"), enable.join(" "))?;
+    }
+    Ok(())
+}
+
 /// Boot-time setup as PID 1: a tmpfs `/run`, the RAM-only `/run/secrets`,
 /// the host name, the manifest's file systems and swap. Returns one
 /// message per step that failed; the others still run.
@@ -269,6 +314,7 @@ pub fn boot(manifest: &SystemManifest) -> Vec<String> {
             },
         );
     }
+    note("set up cgroups".into(), setup_cgroups());
     for fs in file_systems(manifest) {
         let target = Path::new(&fs.mount_point);
         let result = (|| {

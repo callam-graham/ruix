@@ -542,11 +542,122 @@ pub struct ServiceSpec {
     pub one_shot: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stop_command: Vec<String>,
+    /// Run as a container (Phase 22): the isolated sandbox, plus its own
+    /// PID, IPC, UTS, cgroup and (unless `network` is host) network
+    /// namespaces, a root file system holding only its store closure and
+    /// declared paths, cgroup limits and a system call filter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<ContainerSpec>,
 }
+
+/// How a container reaches the network.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContainerNetwork {
+    /// Its own network namespace with only the loopback interface: it is
+    /// reached through Unix sockets in shared directories.
+    #[default]
+    None,
+    /// The machine's network.
+    Host,
+}
+
+/// A service container's extra declarations (see [`ServiceSpec::container`]).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ContainerSpec {
+    #[serde(default)]
+    pub network: ContainerNetwork,
+    /// Store paths visible in the container: the run-time closure of the
+    /// store paths the service names. `ruix system build` fills it in.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub store_paths: BTreeSet<String>,
+    /// Further paths of the machine visible read-only (directories holding
+    /// other services' sockets, for example).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub readable: BTreeSet<String>,
+    /// cgroup limits: memory in bytes (`memory.max`), the number of tasks
+    /// (`pids.max`) and the CPU weight (`cpu.weight`, 1 to 10000).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_max: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pids_max: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_weight: Option<u32>,
+    /// System calls the container's filter refuses by default
+    /// ([`REFUSED_SYSTEM_CALLS`]) that this service may make.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub system_calls: BTreeSet<String>,
+}
+
+impl ContainerSpec {
+    /// Whether it sets any cgroup limit.
+    pub fn limits(&self) -> bool {
+        self.memory_max.is_some() || self.pids_max.is_some() || self.cpu_weight.is_some()
+    }
+}
+
+/// System calls a container may not make unless it declares them (in
+/// [`ContainerSpec::system_calls`]): those that change the kernel or the
+/// machine (modules, kexec, reboot, swap, clock, host name), mount file
+/// systems or enter namespaces, inspect other processes (ptrace,
+/// process_vm_*), and the large kernel interfaces containers rarely need
+/// (BPF, perf, keyrings, userfaultfd, io_uring). Close to the defaults of
+/// Docker and systemd's `@system-service`. `clone` creating namespaces and
+/// non-native system calls (i386, x32) are refused as well.
+pub const REFUSED_SYSTEM_CALLS: [&str; 46] = [
+    "acct",
+    "add_key",
+    "adjtimex",
+    "bpf",
+    "clock_adjtime",
+    "clock_settime",
+    "delete_module",
+    "finit_module",
+    "fsconfig",
+    "fsmount",
+    "fsopen",
+    "fspick",
+    "init_module",
+    "io_uring_enter",
+    "io_uring_register",
+    "io_uring_setup",
+    "ioperm",
+    "iopl",
+    "kcmp",
+    "kexec_file_load",
+    "kexec_load",
+    "keyctl",
+    "lookup_dcookie",
+    "mount",
+    "mount_setattr",
+    "move_mount",
+    "name_to_handle_at",
+    "open_by_handle_at",
+    "open_tree",
+    "perf_event_open",
+    "pivot_root",
+    "process_vm_readv",
+    "process_vm_writev",
+    "ptrace",
+    "quotactl",
+    "reboot",
+    "request_key",
+    "setdomainname",
+    "sethostname",
+    "setns",
+    "settimeofday",
+    "swapoff",
+    "swapon",
+    "syslog",
+    "umount2",
+    "unshare",
+];
 
 impl ServiceSpec {
     fn uses_v2(&self) -> bool {
-        self.isolated
+        self.container.is_some()
+            || self.isolated
             || !self.writable.is_empty()
             || !self.capabilities.is_empty()
             || !self.secrets.is_empty()
@@ -571,6 +682,66 @@ pub fn host_name(s: &str) -> bool {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b == b'-')
         })
+}
+
+/// A container's paths: absolute, distinct, and none inside another (a
+/// container's root is assembled from them, so nesting would create
+/// directories on the machine's own file system).
+fn validate_container(id: &str, service: &ServiceSpec, container: &ContainerSpec) -> Result<()> {
+    if !service.isolated {
+        return Err(Error(format!(
+            "service {id}: a container is always isolated"
+        )));
+    }
+    if let Some(path) = container.store_paths.iter().find(|p| {
+        !p.strip_prefix("/ruix/store/")
+            .is_some_and(|n| !n.is_empty() && !n.contains('/'))
+    }) {
+        return Err(Error(format!("service {id}: invalid store path {path}")));
+    }
+    if let Some(path) = container.readable.iter().find(|p| !root_path(p)) {
+        return Err(Error(format!("service {id}: invalid readable path {path}")));
+    }
+    if let Some(call) = container
+        .system_calls
+        .iter()
+        .find(|c| !REFUSED_SYSTEM_CALLS.contains(&c.as_str()))
+    {
+        return Err(Error(format!(
+            "service {id}: {call} is not a system call containers are refused"
+        )));
+    }
+    if container
+        .cpu_weight
+        .is_some_and(|w| !(1..=10000).contains(&w))
+        || container.memory_max == Some(0)
+        || container.pids_max == Some(0)
+    {
+        return Err(Error(format!("service {id}: invalid container limits")));
+    }
+    // Paths the container's root is built from, besides the store.
+    let reserved = ["/dev", "/proc", "/tmp", "/etc", "/ruix", "/ruix/store"];
+    let paths: Vec<&str> = container
+        .readable
+        .iter()
+        .chain(&service.writable)
+        .chain(&service.secrets)
+        .map(String::as_str)
+        .collect();
+    for (i, a) in paths.iter().enumerate() {
+        let inside = |a: &str, b: &str| a == b || a.starts_with(&format!("{b}/"));
+        if let Some(r) = reserved.iter().find(|r| inside(a, r) || inside(r, a)) {
+            return Err(Error(format!(
+                "service {id}: container path {a} overlaps {r}, which the container provides"
+            )));
+        }
+        if let Some(b) = paths[i + 1..].iter().find(|b| inside(a, b) || inside(b, a)) {
+            return Err(Error(format!(
+                "service {id}: container paths {a} and {b} overlap"
+            )));
+        }
+    }
+    Ok(())
 }
 
 impl SystemManifest {
@@ -783,6 +954,9 @@ impl SystemManifest {
                 .is_some_and(|d| d != "/" && !root_path(d))
             {
                 return Err(Error(format!("service {id}: invalid working directory")));
+            }
+            if let Some(container) = &service.container {
+                validate_container(id, service, container)?;
             }
             if !service.stop_command.is_empty() && !service.one_shot {
                 return Err(Error(format!(

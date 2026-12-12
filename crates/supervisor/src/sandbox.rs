@@ -64,6 +64,8 @@ impl Credentials {
 /// makes system calls).
 pub struct Prepared {
     isolated: bool,
+    /// A container (Phase 22), instead of the plain sandbox.
+    container: Option<crate::container::Plan>,
     credentials: Credentials,
     writable: Vec<CString>,
     capabilities: u64,
@@ -90,7 +92,14 @@ fn last_capability() -> u32 {
 }
 
 impl Prepared {
-    pub fn new(spec: &ServiceSpec, credentials: &Credentials) -> io::Result<Self> {
+    /// Prepare service `id`'s sandbox. A container joins `cgroup` (its
+    /// cgroup directory) if given.
+    pub fn new(
+        id: &str,
+        spec: &ServiceSpec,
+        credentials: &Credentials,
+        cgroup: Option<&Path>,
+    ) -> io::Result<Self> {
         let mut capabilities = 0u64;
         for name in &spec.capabilities {
             let number = CAPABILITIES
@@ -100,8 +109,14 @@ impl Prepared {
             capabilities |= 1 << number;
         }
         let (outer_uid, outer_gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let container = spec
+            .container
+            .as_ref()
+            .map(|c| crate::container::Plan::new(id, spec, c, credentials, cgroup))
+            .transpose()?;
         Ok(Self {
             isolated: spec.isolated,
+            container,
             credentials: credentials.clone(),
             writable: spec
                 .writable
@@ -132,7 +147,13 @@ impl Prepared {
     /// Only between `fork` and `execve`.
     pub unsafe fn enter(&self) -> io::Result<()> {
         unsafe {
-            if self.isolated {
+            if let Some(plan) = &self.container {
+                let userns =
+                    (!self.as_root).then_some((self.uid_map.as_c_str(), self.gid_map.as_c_str()));
+                plan.unshare(userns)?;
+                // Returns in the service, inside the container.
+                plan.enter()?;
+            } else if self.isolated {
                 if !self.as_root {
                     check(libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNS))?;
                     write_file(c"/proc/self/setgroups", b"deny")?;
@@ -142,6 +163,8 @@ impl Prepared {
                     check(libc::unshare(libc::CLONE_NEWNS))?;
                 }
                 self.mounts()?;
+            }
+            if self.isolated {
                 for cap in 0..=self.last_capability {
                     if self.capabilities & (1 << cap) == 0
                         && libc::prctl(libc::PR_CAPBSET_DROP, cap as libc::c_ulong, 0, 0, 0) != 0
@@ -183,6 +206,9 @@ impl Prepared {
                     }
                 }
                 check(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))?;
+                if let Some(plan) = &self.container {
+                    plan.filter()?;
+                }
             }
             if let Some(dir) = &self.working_directory {
                 check(libc::chdir(dir.as_ptr()))?;
@@ -249,7 +275,7 @@ struct MountAttr {
 }
 
 /// Set or clear mount attributes on `path` and every mount below it.
-unsafe fn mount_setattr(path: &std::ffi::CStr, set: u64, clear: u64) -> io::Result<()> {
+pub(crate) unsafe fn mount_setattr(path: &std::ffi::CStr, set: u64, clear: u64) -> io::Result<()> {
     let attr = MountAttr {
         attr_set: set,
         attr_clr: clear,
@@ -311,7 +337,7 @@ unsafe fn set_capabilities(mask: u64) -> io::Result<()> {
     check(unsafe { libc::syscall(libc::SYS_capset, &header, data.as_ptr()) } as libc::c_int)
 }
 
-unsafe fn write_file(path: &std::ffi::CStr, bytes: &[u8]) -> io::Result<()> {
+pub(crate) unsafe fn write_file(path: &std::ffi::CStr, bytes: &[u8]) -> io::Result<()> {
     unsafe {
         let fd = libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC);
         if fd < 0 {
@@ -326,7 +352,7 @@ unsafe fn write_file(path: &std::ffi::CStr, bytes: &[u8]) -> io::Result<()> {
     }
 }
 
-fn check(rc: libc::c_int) -> io::Result<()> {
+pub(crate) fn check(rc: libc::c_int) -> io::Result<()> {
     if rc == 0 {
         Ok(())
     } else {

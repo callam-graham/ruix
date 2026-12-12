@@ -1327,9 +1327,64 @@ fn system_build(rest: &[String]) -> Result<(), String> {
             graft_manifest(&mut os, &finals)?;
         }
     }
+    fill_container_closures(&mut os.manifest, path)?;
     let (id, generation) = create_generation(path, &os.manifest, Some(&os.roots))?;
     eprintln!("ruix: generation {generation}");
     println!("{id}");
+    Ok(())
+}
+
+/// The store paths (`/ruix/store/<name>`) named in `text`.
+pub(crate) fn store_references(text: &str) -> Vec<String> {
+    const PREFIX: &str = "/ruix/store/";
+    let mut found = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(PREFIX) {
+        let after = &rest[at + PREFIX.len()..];
+        let end = after
+            .find(|c: char| !(c.is_ascii_alphanumeric() || "-._+".contains(c)))
+            .unwrap_or(after.len());
+        if end > 0 {
+            found.push(format!("{PREFIX}{}", &after[..end]));
+        }
+        rest = &after[end..];
+    }
+    found
+}
+
+/// Record in each container the run-time closure of the store paths its
+/// service names (command, environment, actions, stop command): the only
+/// store paths it will see.
+fn fill_container_closures(
+    manifest: &mut ruix_common::SystemManifest,
+    store_path: &str,
+) -> Result<(), String> {
+    if manifest.services.values().all(|s| s.container.is_none()) {
+        return Ok(());
+    }
+    let store =
+        ruix_store::Store::open_read_only(store_path).map_err(|e| format!("open store: {e}"))?;
+    for (id, service) in manifest.services.iter_mut() {
+        let Some(container) = service.container.as_mut() else {
+            continue;
+        };
+        let mut roots: Vec<String> = service
+            .command
+            .iter()
+            .chain(service.environment.values())
+            .chain(service.actions.values().flatten())
+            .chain(&service.stop_command)
+            .chain(&service.working_directory)
+            .flat_map(|text| store_references(text))
+            .collect();
+        roots.sort();
+        roots.dedup();
+        container.store_paths = store
+            .closure(&roots)
+            .map_err(|e| format!("service {id}: closure: {e}"))?
+            .into_iter()
+            .collect();
+    }
     Ok(())
 }
 

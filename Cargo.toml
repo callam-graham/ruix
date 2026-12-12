@@ -12,4 +12,6 @@ members = [
     "crates/activator",
     "crates/supervisor",
     "crates/cli",
+    "crates/proxy",
+    "crates/acme",
 ]

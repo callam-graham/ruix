@@ -462,6 +462,17 @@ as an orchestrator of WebAssembly services, optional) is in
   and composed as containers. A reverse proxy service (Rust, with
   post-quantum TLS) in front of them, with certificates from a separate
   ACME DNS-01 client service (the proxy never holds DNS credentials).
+  *Gate:* `bootstrap/test-qemu-containers.sh` boots the server kernel
+  (memory cgroups) with services as containers under `steelman`: a probe
+  sees itself as PID 2, its own host name, only loopback, only its store
+  closure and declared paths, read-only, under the seccomp filter; memory
+  and task limits are enforced (an OOM kill, a refused fork); a Python
+  backend on a Unix socket in a container without network holds exactly
+  its closure, and `ruix-proxy`, in its own container, serves it over TLS
+  1.3 with X25519MLKEM768 and refuses classical-only clients. `ruix-acme`
+  obtains a wildcard certificate from Pebble (Let's Encrypt's test CA)
+  through DNS-01 with a Cloudflare stand-in, and the proxy serves it
+  (`cargo test -p ruix-acme --test pebble`).
 - **Phase 23: WebAssembly services.** Wasmtime packaged; a service type
   for WebAssembly components, granted only declared files, sockets and
   secrets, running inside a Phase 22 container.
@@ -477,6 +488,17 @@ as an orchestrator of WebAssembly services, optional) is in
   after boot on servers); kernel support for what the machines need.
 - **Phase 26: CI.** Faster CI (evaluation, caching), and the design of a
   ruix-specific CI service in Rust (as Cuirass is for Guix).
+
+- **Phase 27: a Rust userland** (to be discussed before it starts).
+  Replace BusyBox on installed systems where practical: uutils
+  (coreutils, findutils, diffutils), ntpd-rs (with NTS) for time, system
+  logging folded into `steelman`, networking and DHCP (iproute2 and a
+  client, or `steelman`), and a shell. `/bin/sh` must stay POSIX (build
+  scripts, `system()`, commands run over SSH by `ruix deploy`); Nushell is
+  a candidate for people's interactive login shells, alongside it rather
+  than in its place. BusyBox may stay in the initramfs. Programs with
+  store-path loaders also remove containers' need for the machine's musl
+  loader.
 
 Then: a review of the maintainer's homelab, deciding what is rewritten in
 Rust and what is packaged. No hypervisor: services run directly on one or

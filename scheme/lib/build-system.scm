@@ -51,6 +51,8 @@
 ;;                                         test and install
 ;;   (cargo-test-flags "--workspace")      further arguments to cargo test
 ;;   (cargo-install-paths "crates/x" ...)  the packages to install (default ".")
+;;   (cargo-packages "x" ...)              workspace members to build and test
+;;                                         (default: the workspace's default members)
 ;;
 ;; The archive must be .tar, .tar.gz or .tar.xz (the orchestrator's
 ;; unpacker).
@@ -89,6 +91,7 @@
 (define (cargo-flags . flags) (%option "cargo-flags" flags))
 (define (cargo-test-flags . flags) (%option "cargo-test-flags" flags))
 (define (cargo-install-paths . paths) (%option "cargo-install-paths" paths))
+(define (cargo-packages . names) (%option "cargo-packages" names))
 
 ;; The options each build system accepts, so a misplaced one is an error
 ;; rather than silently ignored.
@@ -237,7 +240,7 @@
          (opts (%check-options who (%options who options)
                                (list "patches" "prepare" "post-install" "build-environment" "source-directory"
                                      "without-tests" "cargo-flags" "cargo-test-flags"
-                                     "cargo-install-paths"))))
+                                     "cargo-install-paths" "cargo-packages"))))
     (declarations
      rust-bootstrap
      (apply declarations (map crate-source crates))
@@ -252,6 +255,7 @@
                          (environment "CARGO_TEST_FLAGS" (%flags (%get opts "cargo-test-flags" (list))))
                          (environment "CARGO_INSTALL_PATHS"
                                       (%flags (%get opts "cargo-install-paths" (list "."))))
+                         (environment "CARGO_PACKAGES" (%flags (%get opts "cargo-packages" (list))))
                          (environment "TRIPLET" "x86_64-unknown-linux-musl")
                          (environment "RUST" "@input:rustc-1.98.1")
                          (environment "GCC" "@input:gcc-13.4.0-shared")

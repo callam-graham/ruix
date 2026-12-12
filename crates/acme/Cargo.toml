@@ -1,0 +1,28 @@
+[package]
+name = "ruix-acme"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "ruix's ACME client: certificates by DNS-01 challenges through Cloudflare"
+
+[[bin]]
+name = "ruix-acme"
+path = "src/main.rs"
+
+[dependencies]
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
+instant-acme = { version = "0.8", default-features = false, features = ["aws-lc-rs", "rcgen"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots-no-provider", "json"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "prefer-post-quantum"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "fs"] }
+webpki-roots = "1"
+
+[dev-dependencies]
+ruix-proxy = { path = "../proxy" }
+tokio-rustls = { version = "0.26", default-features = false }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tempfile = "3"
