@@ -443,3 +443,47 @@ jobs:
       - *mirror
       - *save
       - *upload
+
+  wasm-llvm:
+    env:
+      STAGE: wasm-llvm
+    needs: services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build LLVM with the WebAssembly target, clang and lld (Phase 23)
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/wasm-llvm.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - *publish
+      - *mirror
+      - *save
+      - *upload
+
+  wasm-rust:
+    env:
+      STAGE: wasm-rust
+    needs: wasm-llvm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build wasi-libc and rustc 1.98.1 for wasm32-wasip2 (Phase 23)
+        timeout-minutes: 310
+        run: '"$RUIX" build scheme/chains/wasm-toolchain.scm --store "$WORK/store" > "$WORK/roots.txt"'
+      - *publish
+      - *mirror
+      - *save
+      - *upload

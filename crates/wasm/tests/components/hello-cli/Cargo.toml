@@ -1,0 +1,9 @@
+# A test command component for ruix-wasm: prints its arguments and a
+# variable, reads the file its first argument names, and exits with 3.
+[package]
+name = "hello-cli"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]

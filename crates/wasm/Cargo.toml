@@ -1,0 +1,26 @@
+[package]
+name = "ruix-wasm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "ruix's WebAssembly runner: components with only the files, sockets and secrets they are granted"
+
+[[bin]]
+name = "ruix-wasm"
+path = "src/main.rs"
+
+[dependencies]
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "sync", "io-util"] }
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "component-model", "runtime", "std", "async", "parallel-compilation"] }
+wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }
+wasmtime-wasi-http = { version = "51", default-features = false, features = ["p2", "default-send-request"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "prefer-post-quantum"] }
+
+[dev-dependencies]
+tempfile = "3"
+hyper = { version = "1", features = ["client", "http1"] }

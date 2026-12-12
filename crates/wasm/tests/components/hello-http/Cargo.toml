@@ -1,0 +1,16 @@
+# A test component for ruix-wasm (and the Phase 23 gate's service): a
+# wasi:http handler that tries what its path asks, to show which grants
+# hold. Built for wasm32-wasip2; not a member of ruix's workspace.
+[package]
+name = "hello-http"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wasi = "0.14"
+
+[workspace]
