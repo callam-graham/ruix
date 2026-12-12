@@ -188,6 +188,17 @@ commit in `scheme/lib/ruix-web.scm`, service types in
 `linux-6.12.121-server` (memory cgroups); gate
 `bootstrap/test-qemu-containers.sh`, and `cargo test -p ruix-acme --test
 pebble` with `RUIX_PEBBLE` set to a Pebble output (`scheme/packages/pebble.scm`).
+Phase 23 (2026-12-12): `ruix-wasm` (`crates/wasm`, Wasmtime 51 embedded;
+package `ruix-wasm-0.1.0` pinned in `scheme/lib/ruix-wasm.scm`) runs
+WebAssembly components with exact grants; `wasm-service-type`
+(`scheme/lib/services/wasm.scm`); the WebAssembly toolchain from R4's
+sources (`scheme/lib/wasm-toolchain.scm`: `llvm-wasm-1.98.1`,
+`wasi-libc-wasi-sdk-33`, `rustc-1.98.1-wasm`; CI stages `wasm-llvm`,
+`wasm-rust`, `wasm-services`) and `wasm-component-package`
+(`scheme/lib/wasm-build-system.scm`, example
+`scheme/packages/hello-http.scm`); gate `bootstrap/test-qemu-wasm.sh`.
+`cargo test -p ruix-wasm` needs the `wasm32-wasip2` rustup target (else
+its component tests skip).
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix

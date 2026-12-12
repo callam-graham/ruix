@@ -94,6 +94,7 @@ Look at the source's top directory:
 | `CMakeLists.txt` | `cmake-package` | `scheme/packages/json-c.scm` |
 | `meson.build` | `meson-package` | `scheme/packages/fribidi.scm` |
 | `Cargo.toml` and `Cargo.lock` | `cargo-package` | `scheme/packages/ripgrep.scm` |
+| a Rust crate meant as a WebAssembly component (`wasi` or `wit-bindgen` dependency, `cdylib`) | `wasm-component-package` | `scheme/packages/hello-http.scm` |
 | `pyproject.toml` or `setup.py` | `python-package` | `scheme/packages/python-idna.scm` |
 | `go.mod` and `go.sum` | `go-package` | `scheme/packages/age.scm` |
 | only a `Makefile` | `gnu-package` with `(configure-command ":")` | `bzip2-gnu` in `scheme/lib/libraries.scm` |
@@ -207,6 +208,14 @@ to build and test only some members of a workspace
 source tree contains text that looks like store paths (the build then
 fails with "output references an unregistered store hash" while
 unpacking).
+
+**WebAssembly components** (`wasm-component-package`,
+`(import "../lib/wasm-build-system.scm")`): a Rust crate built for
+`wasm32-wasip2` by ruix's WebAssembly toolchain (`wasm-toolchain.scm`).
+Pin its crates with `ruix import crates` as for Cargo; the components are
+installed in `lib/wasm/`, and its tests run under `ruix-wasm`.
+`scheme/packages/hello-http.scm` is the example: an HTTP handler
+(`wasi:http`), served by `wasm-service-type`. Options are Cargo's above.
 
 **Python** (`python-package`, `(import "../lib/python-bootstrap.scm")`):
 name it `python-<name>-<version>`, use the sdist from PyPI (its SHA-256 is

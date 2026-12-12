@@ -791,6 +791,74 @@ mod tests {
     }
 
     #[test]
+    fn wasm_services_lower_to_runner_containers() {
+        let wasm = include_str!("../../../scheme/lib/services/wasm.scm");
+        let source = system(
+            r#"(service wasm-service-type
+                 (wasm-service-configuration "hello" 980
+                   (file-append "app" "/lib/wasm/hello.wasm")
+                   (wasm-environment (list (list "GREETING" "hi")))
+                   (wasm-directories (list "/var/lib/hello" "/data"))
+                   (wasm-read-only-directories (list "/srv/hello" "/static"))
+                   (wasm-secrets "token")
+                   (wasm-memory-mib 64)))
+               (service wasm-service-type
+                 (wasm-service-configuration "job" 981 (file-append "app" "/lib/wasm/job.wasm")
+                   (wasm-command "--once")
+                   (wasm-connect "10.0.0.1:5432")))"#,
+        )
+        .replace(
+            "(text-file \"app\"",
+            "(text-file \"ruix-wasm-0.1.0\" \"x86_64-linux\" \"writer\" \"wasm\")\n   (text-file \"app\"",
+        );
+        let m = evaluate_operating_system(&format!("{wasm}\n{source}"))
+            .unwrap()
+            .manifest;
+        let hello = &m.services["hello"];
+        assert!(hello.command[0].ends_with("-ruix-wasm-0.1.0-out/bin/ruix-wasm"));
+        assert_eq!(hello.command[1], "serve");
+        assert!(hello.command[2].ends_with("/lib/wasm/hello.wasm"));
+        let pairs: Vec<[&str; 2]> = hello
+            .command
+            .windows(2)
+            .map(|w| [w[0].as_str(), w[1].as_str()])
+            .collect();
+        for expected in [
+            ["--unix", "/run/hello/http.sock"],
+            ["--dir", "/var/lib/hello::/data"],
+            ["--dir-ro", "/srv/hello::/static"],
+            ["--dir-ro", "/run/secrets/hello::/secrets"],
+            ["--env", "GREETING=hi"],
+            ["--memory-mib", "64"],
+            ["--timeout-seconds", "30"],
+        ] {
+            assert!(
+                pairs.contains(&expected),
+                "{expected:?} in {:?}",
+                hello.command
+            );
+        }
+        assert_eq!(hello.user, "hello");
+        assert!(hello.writable.contains("/run/hello") && hello.writable.contains("/var/lib/hello"));
+        assert!(hello.secrets.contains("/run/secrets/hello/token"));
+        let container = hello.container.as_ref().unwrap();
+        assert_eq!(container.network, ruix_common::ContainerNetwork::None);
+        assert!(container.readable.contains("/srv/hello"));
+        assert_eq!(m.secrets["/run/secrets/hello/token"].owner, "hello");
+        let job = &m.services["job"];
+        assert_eq!(job.command[1], "run");
+        assert!(job.one_shot);
+        assert!(
+            job.command
+                .ends_with(&["--".to_string(), "--once".to_string()])
+        );
+        assert_eq!(
+            job.container.as_ref().unwrap().network,
+            ruix_common::ContainerNetwork::Host
+        );
+    }
+
+    #[test]
     fn one_shot_services_modes_checks_and_log_rotation_lower() {
         let source = system(
             r##"(simple-service "net" steelman-root-service-type

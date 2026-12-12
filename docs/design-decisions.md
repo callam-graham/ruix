@@ -172,6 +172,11 @@ cost.
 **A server kernel separate from the recorded bootstrap kernel** (Phase 22).
 - R2.12's kernel (x86_64_defconfig with user namespaces) has recorded outputs, so it is not changed for new features; `linux-6.12.121-server` adds what servers need on top of its configuration (so far memory cgroups, for containers' memory limits). Phase 25 revisits kernels for real hardware.
 
+**WebAssembly services through ruix's own runner** (Phase 23).
+- *Guix:* packages Wasmtime and other runtimes as programs; there is no service type for WebAssembly components.
+- *ruix:* `ruix-wasm`, a small runner embedding Wasmtime as a library, and `wasm-service-type`. Grants are exact: directories (read-only or writable), environment variables, secrets, the TCP addresses a component may connect to or listen on (Wasmtime's own command line can only allow all networking or none), name lookups and HTTP hosts, with memory and time limits per instance. HTTP components are served on a Unix socket for the reverse proxy, so they need no network, with a fresh instance per request. The runner runs inside a Phase 22 container (defence in depth).
+- Components are built from source by ruix's own WebAssembly toolchain: LLVM with the WebAssembly target, clang and lld, wasi-libc, and rustc 1.98.1 rebuilt with the `wasm32-wasip2` standard library and `wasm-component-ld`, all from R4's pinned sources (no wasi-sdk binaries). R4's own LLVM and rustc stay as recorded.
+
 **Firmware blobs are allowed** (decided 2026-12-11).
 - *Guix:* only free software; firmware blobs are refused (the linux-libre kernel strips them; the separate nonguix channel provides them).
 - *ruix:* firmware blobs are packaged (as binary sources, which `ruix seeds` and `ruix lint` report as such), so ruix runs on common hardware: Wi-Fi, GPUs, CPU microcode.

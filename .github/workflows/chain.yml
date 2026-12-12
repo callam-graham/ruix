@@ -487,3 +487,29 @@ jobs:
       - *mirror
       - *save
       - *upload
+
+  wasm-services:
+    env:
+      STAGE: wasm-services
+    needs: wasm-rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build ruix-wasm and hello-http, a component built by ruix's toolchain (Phase 23)
+        timeout-minutes: 310
+        run: |
+          : > "$WORK/roots.txt"
+          for m in scheme/chains/ruix-wasm.scm scheme/packages/hello-http.scm; do
+            "$RUIX" build "$m" --store "$WORK/store" >> "$WORK/roots.txt"
+          done
+      - *publish
+      - *mirror
+      - *save
+      - *upload

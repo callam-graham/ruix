@@ -476,6 +476,16 @@ as an orchestrator of WebAssembly services, optional) is in
 - **Phase 23: WebAssembly services.** Wasmtime packaged; a service type
   for WebAssembly components, granted only declared files, sockets and
   secrets, running inside a Phase 22 container.
+  *Gate:* ruix builds a WebAssembly toolchain from R4's sources (LLVM with
+  the WebAssembly target, clang and lld; wasi-libc; rustc 1.98.1 with the
+  `wasm32-wasip2` standard library and `wasm-component-ld`) and with it a
+  Rust HTTP component (`scheme/packages/hello-http.scm`);
+  `bootstrap/test-qemu-wasm.sh` serves that component with
+  `wasm-service-type` (ruix-wasm in a container with no network) behind
+  ruix-proxy, and through the proxy it reads and writes only its granted
+  directories, sees only its granted environment, cannot open sockets or
+  send HTTP requests, and is stopped by its memory and time limits.
+  `cargo test -p ruix-wasm` checks every grant from inside test components.
 - **Phase 24: network security.** A declarative nftables firewall service;
   WireGuard with Rosenpass (post-quantum key exchange, in Rust); mesh
   coordination reviewed then (innernet, or declared peers). Yggdrasil is

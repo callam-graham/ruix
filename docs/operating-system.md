@@ -195,6 +195,7 @@ The ruix channel's service types:
 | `cyhm-service-type` | `services/cyhm.scm` | can-you-hear-me's server, as its own account, with its token as a secret |
 | `acme-service-type` | `services/web.scm` | `ruix-acme`: certificates by DNS-01 through Cloudflare, in a container with the token secret (below) |
 | `reverse-proxy-service-type` | `services/web.scm` | `ruix-proxy`: TLS 1.3 with post-quantum key exchange in front of the machine's web services, in a container (below) |
+| `wasm-service-type` | `services/wasm.scm` | a WebAssembly component run by `ruix-wasm`, granted only what it declares, in a container (below) |
 
 Both networking service types are named `networking`, so services can
 `(requirement "networking")`. NTP has no authentication here (BusyBox
@@ -250,6 +251,61 @@ passed through, answers 421 when a request's `Host` differs from its TLS
 server name, sets `X-Forwarded-For`, `-Proto` and `-Host` itself
 (discarding the client's), adds `Strict-Transport-Security` unless the
 backend sets it, and rereads the certificate directory every 30 seconds.
+
+### WebAssembly services
+
+`wasm-service-type` runs a WebAssembly component (Phase 23) with
+`ruix-wasm`, ruix's runner, which embeds Wasmtime. The component can use
+only what its configuration grants, and the runner itself runs in a
+container, so it is confined twice: by WASI's capabilities, and by the
+container's namespaces, cgroup and system call filter.
+
+```scheme
+(import "channel:ruix/scheme/lib/ruix-wasm.scm")       ; ruix-wasm-0.1.0, for (definitions ...)
+(import "channel:ruix/scheme/lib/services/wasm.scm")
+
+(service wasm-service-type
+         (wasm-service-configuration "hello" 980
+           (file-append "hello-http-0.1.0" "/lib/wasm/hello_http.wasm")
+           (wasm-environment (list (list "GREETING" "hi")))
+           (wasm-directories (list "/var/lib/hello" "/data"))
+           (wasm-read-only-directories (list "/srv/hello" "/static"))
+           (wasm-secrets "token")))
+(service reverse-proxy-service-type
+         (reverse-proxy-configuration
+          (list (proxy-route "hello.example.org" (unix-backend "/run/hello" "http.sock")))))
+```
+
+The service runs as its own account (here `hello`, uid and gid 980). An
+HTTP component (the `wasi:http/proxy` world) is served on
+`/run/<name>/http.sock`, with a fresh instance for every request, and the
+proxy reaches it there, so its container has no network at all. With
+`(wasm-command "arg" ...)` a command component (`wasi:cli/command`) runs
+once instead, as a one-shot service; WASI 0.2 reports only success or
+failure, so any nonzero exit is status 1.
+
+| Grant | |
+|---|---|
+| `(wasm-directories (list host guest) ...)` | writable; the host directory is created at activation, owned by the account |
+| `(wasm-read-only-directories (list host guest) ...)` | read-only; must exist |
+| `(wasm-secrets "file" ...)` | the secrets `/run/secrets/<name>/<file>` (owned by the account; send them with `ruix deploy --secrets`), visible read-only at `/secrets` |
+| `(wasm-environment (list (list "NAME" "value") ...))` | environment variables |
+| `(wasm-connect "ip:port" ...)`, `(wasm-listen "ip:port" ...)` | the only TCP addresses it may connect to or listen on; no UDP |
+| `(wasm-name-lookup)` | DNS lookups |
+| `(wasm-http-hosts "api.example.org" ...)` | the only hosts (or `host:port`) it may send HTTP requests to |
+
+Any network grant gives the container the machine's network; without one
+it has only loopback. Nothing else of the machine is visible: no other
+files, no other addresses, no other hosts. Limits: `(wasm-memory-mib n)`
+(each instance, 128 by default), `(wasm-timeout-seconds n)` (each
+request, 30 by default; none for a command), `(wasm-container-memory-mib
+n)` (the whole container, 512). An instance that exceeds a limit is
+stopped and its request answered with 500; the next request gets a fresh
+instance. Components are compiled by Cranelift when the service starts.
+
+Components are packaged with `wasm-component-package` (see the guide for
+agents): ruix builds them from source with its own WebAssembly toolchain,
+`scheme/lib/wasm-toolchain.scm`.
 
 ## Secrets
 
