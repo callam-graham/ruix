@@ -19,6 +19,8 @@ src_prepare() {
 src_configure() {
     mkdir build
     cd build
+    # No clang shared libraries (libclang-cpp.so, libclang.so): they would
+    # take the static musl libstdc++, which is not position-independent.
     cmake -G "Unix Makefiles" \
         -DCMAKE_INSTALL_PREFIX="${PREFIX}" \
         -DCMAKE_BUILD_TYPE=Release \
@@ -34,6 +36,7 @@ src_configure() {
         -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DCLANG_INCLUDE_TESTS=OFF \
         -DCLANG_INCLUDE_DOCS=OFF -DCLANG_BUILD_EXAMPLES=OFF \
         -DCLANG_LINK_CLANG_DYLIB=OFF -DLLD_BUILD_TOOLS=ON \
+        -DCLANG_TOOL_CLANG_SHLIB_BUILD=OFF -DCLANG_TOOL_LIBCLANG_BUILD=OFF \
         -DLLVM_ENABLE_ASSERTIONS=OFF \
         -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_TESTS=OFF \
         -DLLVM_INCLUDE_DOCS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF \
