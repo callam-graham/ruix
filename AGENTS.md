@@ -203,6 +203,9 @@ Apps written for ruix (in their own repositories, packaged in the channel
 that deploys them) follow `docs/manual/src/building-apps.md`: a
 WebAssembly component where the work fits, else a native container; what
 they need from ruix goes in the roadmap's "What the apps need".
+SurrealDB (`scheme/lib/surrealdb.scm`, CI stage `databases`) is the main
+database for those apps; `ruix lint --baseline` also takes crate advisory
+IDs (`security/surrealdb-advisories.txt`).
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix

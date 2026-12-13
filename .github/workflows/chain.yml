@@ -513,3 +513,29 @@ jobs:
       - *mirror
       - *save
       - *upload
+
+  databases:
+    env:
+      STAGE: databases
+    needs: wasm-services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *fetch
+      - *unpack
+      - name: Build SurrealDB (roadmap, "SurrealDB")
+        timeout-minutes: 310
+        # Whole-program optimisation over 934 crates, then its CLI and
+        # HTTP integration suites: too heavy for the development host.
+        run: |
+          : > "$WORK/roots.txt"
+          "$RUIX" build scheme/chains/surrealdb.scm --store "$WORK/store" >> "$WORK/roots.txt"
+      - *publish
+      - *mirror
+      - *save
+      - *upload
