@@ -227,8 +227,12 @@ protocol crate they share with the server.
 
 Plan around these, and record what your app needs (below):
 
-- No database service types yet (PostgreSQL, for example): a native app
-  can embed SQLite in its data directory meanwhile.
+- No database service yet. SurrealDB is planned as the main one (see
+  the roadmap); meanwhile, and for data only one app uses, embed a
+  database in the app's data directory (SurrealDB as a library with
+  SurrealKV, or SQLite).
+- Containers cannot share a private network yet: a client reaches a TCP
+  service in another container only through the machine's network.
 - No device access in containers: their `/dev` is minimal, so no GPU or
   hardware video acceleration.
 - `cargo-package` builds static musl programs; Rust programs linking C

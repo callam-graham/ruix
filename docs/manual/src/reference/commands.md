@@ -86,7 +86,7 @@ Evaluate the modules under packages/, services/ and chains/.
 ruix lint <module.scm>... [--cargo-lock <file>] [--network] [--cve [--baseline <file>]]
 ```
 
-Check a module's sources (https, mirrors, binaries); --network checks every URL answers; --cve checks crates against OSV and packages with a security identity against NVD (CVEs named by vendored patches count as fixed; --baseline lists known ones).
+Check a module's sources (https, mirrors, binaries); --network checks every URL answers; --cve checks crates against OSV and packages with a security identity against NVD (CVEs named by vendored patches count as fixed; --baseline lists known CVE and crate advisory IDs).
 
 ### `ruix refresh`
 

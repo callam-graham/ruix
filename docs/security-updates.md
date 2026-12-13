@@ -90,6 +90,10 @@ ruix lint <module.scm>... [--network] [--cve]
   errors). `security/cve-baseline.txt` lists the kernel CVEs NVD records as
   open for 6.12.121 (their ranges end at a later release, often in a newer
   branch only); the weekly `cve.yml` workflow fails on any CVE not in it.
+  Crate advisory IDs (`RUSTSEC-…`, `GHSA-…`, outside `#` comments) work
+  the same way, for advisories with no compatible fix in crates a package
+  locks but does not build: `security/surrealdb-advisories.txt` records
+  why each of SurrealDB's is not in ruix's build.
 - `ruix system describe <generation> --cve` checks the packages in a
   generation's closure the same way.
 

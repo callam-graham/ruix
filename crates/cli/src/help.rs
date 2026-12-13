@@ -69,7 +69,7 @@ pub const GROUPS: &[Group] = &[
                 synopsis: &[
                     "lint <module.scm>... [--cargo-lock <file>] [--network] [--cve [--baseline <file>]]",
                 ],
-                summary: "Check a module's sources (https, mirrors, binaries); --network checks every URL answers; --cve checks crates against OSV and packages with a security identity against NVD (CVEs named by vendored patches count as fixed; --baseline lists known ones).",
+                summary: "Check a module's sources (https, mirrors, binaries); --network checks every URL answers; --cve checks crates against OSV and packages with a security identity against NVD (CVEs named by vendored patches count as fixed; --baseline lists known CVE and crate advisory IDs).",
             },
             CommandDoc {
                 name: "refresh",

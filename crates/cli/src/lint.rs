@@ -87,12 +87,16 @@ fn osv_crates(
 pub fn lint(rest: &[String]) -> Result<(), String> {
     let (rest, flags) = crate::take_flags(rest, &["--network", "--cve"])?;
     let (pos, opts) = crate::options(&rest, &["--cargo-lock", "--baseline"])?;
-    // Known open CVEs (one ID per line, `#` comments): notes, not errors,
-    // so a scheduled check fails only on new ones.
+    // Known open CVEs and crate advisories (one ID per line, `#`
+    // comments): notes, not errors, so a scheduled check fails only on new
+    // ones, and a package can record advisories for code it does not build.
     let baseline: std::collections::BTreeSet<String> = match opts.get("--baseline") {
-        Some(file) => ruix_common::cve_ids(
-            &std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?,
-        ),
+        Some(file) => {
+            let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+            let mut ids = ruix_common::cve_ids(&text);
+            ids.extend(advisory_ids(&text));
+            ids
+        }
         None => Default::default(),
     };
     if pos.is_empty() && !opts.contains_key("--cargo-lock") {
@@ -202,7 +206,7 @@ pub fn lint(rest: &[String]) -> Result<(), String> {
                     (id.clone(), advisory)
                 })
                 .collect();
-            let (serious, notes) = classify(&advisories);
+            let (serious, notes) = classify(&advisories, &baseline);
             if serious {
                 vulnerable += 1;
             }
@@ -266,6 +270,15 @@ pub fn lint(rest: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// RUSTSEC and GHSA advisory IDs in a baseline file, outside comments.
+fn advisory_ids(text: &str) -> std::collections::BTreeSet<String> {
+    text.lines()
+        .flat_map(|line| line.split('#').next().unwrap_or("").split_whitespace())
+        .filter(|t| t.starts_with("RUSTSEC-") || t.starts_with("GHSA-"))
+        .map(str::to_owned)
+        .collect()
+}
+
 fn aliases(advisory: &serde_json::Value) -> Vec<String> {
     advisory["aliases"]
         .as_array()
@@ -288,8 +301,12 @@ fn informational(advisory: &serde_json::Value) -> Option<String> {
 /// Whether a crate's OSV advisories include a vulnerability, and one note
 /// per advisory. Informational ones are warnings. The same advisory in two
 /// databases (a GHSA copy of a RUSTSEC one) is reported once, by its
-/// RUSTSEC ID, with the RUSTSEC classification.
-fn classify(advisories: &[(String, serde_json::Value)]) -> (bool, Vec<String>) {
+/// RUSTSEC ID, with the RUSTSEC classification. Advisories in the
+/// baseline (by ID or alias) are notes.
+fn classify(
+    advisories: &[(String, serde_json::Value)],
+    baseline: &std::collections::BTreeSet<String>,
+) -> (bool, Vec<String>) {
     let mut serious = false;
     let mut notes = Vec::new();
     for (id, advisory) in advisories {
@@ -309,6 +326,10 @@ fn classify(advisories: &[(String, serde_json::Value)]) -> (bool, Vec<String>) {
         let kind =
             informational(advisory).or_else(|| linked.iter().find_map(|(_, a)| informational(a)));
         let summary = advisory["summary"].as_str().unwrap_or("").trim();
+        if baseline.contains(id) || aliases(advisory).iter().any(|a| baseline.contains(a)) {
+            notes.push(format!("{id} (in the baseline): {summary}"));
+            continue;
+        }
         match kind {
             Some(kind) => notes.push(format!("{id} ({kind}): {summary}")),
             None => {
@@ -349,15 +370,42 @@ mod tests {
             ),
         ];
         assert_eq!(
-            classify(&unsound),
+            classify(&unsound, &Default::default()),
             (false, vec!["RUSTSEC-1 (unsound): unsound thing".to_owned()])
         );
         let vulnerable = vec![
             ("GHSA-y".to_owned(), json!({"summary": "unlinked"})),
             ("RUSTSEC-2".to_owned(), json!({"summary": "overflow"})),
         ];
-        let (serious, notes) = classify(&vulnerable);
+        let (serious, notes) = classify(&vulnerable, &Default::default());
         assert!(serious);
         assert_eq!(notes.len(), 2);
+    }
+
+    #[test]
+    fn baseline_advisories_are_notes() {
+        let baseline = advisory_ids(
+            "# RUSTSEC-9 is only mentioned here\nRUSTSEC-2  # not built: the feature is off\nGHSA-z\n",
+        );
+        assert_eq!(baseline.len(), 2);
+        let vulnerable = vec![
+            ("RUSTSEC-2".to_owned(), json!({"summary": "overflow"})),
+            (
+                "GHSA-q".to_owned(),
+                json!({"aliases": ["GHSA-z"], "summary": "alias"}),
+            ),
+        ];
+        assert_eq!(
+            classify(&vulnerable, &baseline),
+            (
+                false,
+                vec![
+                    "RUSTSEC-2 (in the baseline): overflow".to_owned(),
+                    "GHSA-q (in the baseline): alias".to_owned()
+                ]
+            )
+        );
+        let other = vec![("RUSTSEC-9".to_owned(), json!({"summary": "other"}))];
+        assert!(classify(&other, &baseline).0);
     }
 }
