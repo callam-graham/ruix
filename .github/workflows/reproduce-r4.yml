@@ -45,6 +45,8 @@ jobs:
       - &setup
         name: Sandbox and work directory
         run: |
+          # Only Ubuntu's archive: the image's Microsoft repository has failed updates (403).
+          { grep -l packages.microsoft.com /etc/apt/sources.list.d/* || true; } | xargs -r sudo rm -f
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap zstd
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true

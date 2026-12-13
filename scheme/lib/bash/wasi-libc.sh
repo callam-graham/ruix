@@ -4,6 +4,8 @@
 # library links its libc.a and crt objects. Only the static libraries
 # (no libc.so, which needs a compiler-rt wasi-libc would download); no
 # wasm-component-ld (likewise downloaded, and only for linking tests).
+# wasm-tools comes from the inputs (its CMake finds it on PATH): it adds
+# the component type information to crt1-command.o.
 # CHECK_SYMBOLS compares the symbols the sysroot defines and needs with
 # those the repository expects (its check in the build).
 
@@ -18,6 +20,7 @@ src_prepare() {
 }
 
 src_configure() {
+    wasm_tools=$(command -v wasm-tools) || { echo "wasm-tools is not on PATH" >&2; exit 1; }
     cmake -S . -B build -G "Unix Makefiles" \
         -DCMAKE_INSTALL_PREFIX="${PREFIX}" \
         -DCMAKE_C_COMPILER="${LLVM}/bin/clang" \
@@ -28,7 +31,8 @@ src_configure() {
         -DTARGET_TRIPLE=wasm32-wasip2 \
         -DBUILD_SHARED=OFF -DBUILD_TESTS=OFF \
         -DUSE_WASM_COMPONENT_LD=OFF \
-        -DCHECK_SYMBOLS=ON
+        -DCHECK_SYMBOLS=ON \
+        -DWASM_TOOLS_EXECUTABLE="${wasm_tools}"
 }
 
 src_compile() {

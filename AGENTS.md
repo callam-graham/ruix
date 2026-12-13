@@ -193,7 +193,8 @@ package `ruix-wasm-0.1.0` pinned in `scheme/lib/ruix-wasm.scm`) runs
 WebAssembly components with exact grants; `wasm-service-type`
 (`scheme/lib/services/wasm.scm`); the WebAssembly toolchain from R4's
 sources (`scheme/lib/wasm-toolchain.scm`: `llvm-wasm-1.98.1`,
-`wasi-libc-wasi-sdk-33`, `rustc-1.98.1-wasm`; CI stages `wasm-llvm`,
+`wasi-libc-wasi-sdk-33`, built with `wasm-tools-1.244.0` from
+`scheme/lib/wasm-tools.scm`, `rustc-1.98.1-wasm`; CI stages `wasm-llvm`,
 `wasm-rust`, `wasm-services`) and `wasm-component-package`
 (`scheme/lib/wasm-build-system.scm`, example
 `scheme/packages/hello-http.scm`); gate `bootstrap/test-qemu-wasm.sh`.

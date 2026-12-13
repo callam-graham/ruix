@@ -1,0 +1,12 @@
+# Crate advisories in wasm-tools 1.244.0's Cargo.lock (after
+# scheme/lib/bash/wasm-tools-1.244.0-advisories.patch) that have no
+# semver-compatible fix (scheme/lib/wasm-tools.scm).
+#
+#   ruix lint --cve --cargo-lock Cargo.lock --baseline security/wasm-tools-advisories.txt
+
+# ruzstd 0.7.3, decompression bomb (fixed in a later major release). It
+# comes through addr2line 0.24's default `loader` feature (object 0.36,
+# decompressing sections of native object files). wasm-tools builds its
+# addr2line Context from a WebAssembly module's DWARF custom sections and
+# never uses the loader, so ruzstd is compiled in but not reachable.
+RUSTSEC-2026-0344

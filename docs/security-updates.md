@@ -92,8 +92,10 @@ ruix lint <module.scm>... [--network] [--cve]
   branch only); the weekly `cve.yml` workflow fails on any CVE not in it.
   Crate advisory IDs (`RUSTSEC-…`, `GHSA-…`, outside `#` comments) work
   the same way, for advisories with no compatible fix in crates a package
-  locks but does not build: `security/surrealdb-advisories.txt` records
-  why each of SurrealDB's is not in ruix's build.
+  locks but does not build or cannot reach:
+  `security/surrealdb-advisories.txt` and
+  `security/wasm-tools-advisories.txt` record why each is not a risk in
+  ruix's build.
 - `ruix system describe <generation> --cve` checks the packages in a
   generation's closure the same way.
 
