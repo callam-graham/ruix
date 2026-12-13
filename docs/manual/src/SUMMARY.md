@@ -12,6 +12,7 @@
 
 - [Operating systems and services](systems.md)
 - [Service isolation: containers and WebAssembly](isolation.md)
+- [Building apps for ruix](building-apps.md)
 - [Live systems and deployment](deployment.md)
 - [Security updates](security.md)
 

@@ -199,6 +199,10 @@ sources (`scheme/lib/wasm-toolchain.scm`: `llvm-wasm-1.98.1`,
 `scheme/packages/hello-http.scm`); gate `bootstrap/test-qemu-wasm.sh`.
 `cargo test -p ruix-wasm` needs the `wasm32-wasip2` rustup target (else
 its component tests skip).
+Apps written for ruix (in their own repositories, packaged in the channel
+that deploys them) follow `docs/manual/src/building-apps.md`: a
+WebAssembly component where the work fits, else a native container; what
+they need from ruix goes in the roadmap's "What the apps need".
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix

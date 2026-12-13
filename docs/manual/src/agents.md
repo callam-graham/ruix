@@ -3,6 +3,8 @@
 This page is for AI agents (and anyone who wants the short version) adding
 a package to ruix. It is self-contained: follow it top to bottom. The
 longer explanation is [Writing packages](packages.md).
+Writing an application meant to run on ruix, rather than packaging
+existing software? Read [Building apps for ruix](building-apps.md).
 
 ## The task, in one paragraph
 

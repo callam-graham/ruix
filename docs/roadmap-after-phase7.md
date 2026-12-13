@@ -514,6 +514,26 @@ Then: a review of the maintainer's homelab, deciding what is rewritten in
 Rust and what is packaged. No hypervisor: services run directly on one or
 a few ruix machines behind a reverse proxy.
 
+### What the apps need
+
+Apps written for ruix (the maintainer's own services, following the
+manual's "Building apps for ruix") record here what they need from ruix
+that it lacks, naming the app and why. Phases are planned with this list
+in view, so the apps' needs become ruix features rather than workarounds
+in an app. Expected from the planned apps (added 2026-12-12; a media
+server, a photo manager and an agent harness, each in its own repository):
+
+- device access for containers (GPU and hardware video acceleration) and
+  large read-only media mounts (media server, photo manager);
+- ffmpeg, and Rust programs linking C libraries through glibc with
+  `cargo-package` (media server, photo manager);
+- a PostgreSQL service type (photo manager, likely the media server);
+- ML inference at run time (photo manager: faces, search);
+- WebAssembly components as sandboxed tools and plugins, sharing the grant
+  model of `ruix-wasm` (agent harness);
+- HTTP/2 to clients through the proxy, and WebSocket serving for
+  components once WASI allows it (all three).
+
 ### Later
 
 - Encrypted secrets in channels, agenix-style. They are written in Rust, using a post-quantum hybrid recipient: ML-KEM-768 with X25519, the format of age's `mlkem768x25519` recipient. Each machine has its own recipient key, and secrets are decrypted on the target machine into `/run/secrets`.

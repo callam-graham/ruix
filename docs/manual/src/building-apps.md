@@ -1,0 +1,263 @@
+# Building apps for ruix
+
+This chapter is for people and agents writing applications meant to run on
+ruix: services you write yourself, rather than software you package. An
+app's repository should link here from its `AGENTS.md` and say how the app
+maps onto it (which service type, which grants, which parts are
+WebAssembly).
+
+The conventions below make an app easy to package, confine and deploy on
+ruix. None of them ties the app to ruix: a program that follows them runs
+just as well under systemd, in Docker or by hand.
+
+## Choosing how the app runs
+
+ruix runs a service in one of three ways (see [Service
+isolation](isolation.md)):
+
+| | Use it for |
+|---|---|
+| **WebAssembly component** (`wasm-service-type`) | request handlers, APIs and plugins that fit WASI 0.2: the strongest confinement and the fewest moving parts |
+| **Native container** (`(container ...)`) | everything that does not fit WebAssembly yet: its own closure, namespaces, limits and system call filter |
+| **Sandboxed service** (the default) | system services that need the machine itself (networking, time) |
+
+**ruix favours WebAssembly where it is a good fit, but does not force it.**
+Choose a component when the app (or a part of it) fits; otherwise write an
+ordinary native program and run it in a container. A container is still
+strongly confined, and an app can move to WebAssembly later, as WASI grows.
+
+A component fits when the work is:
+
+- written in Rust (or another language with mature `wasm32-wasip2`
+  support);
+- request and response: each request is handled by a fresh instance, so
+  state lives in a granted directory or another service, not in memory;
+- single-threaded within a request (no threads in WASI 0.2);
+- free of devices, GPUs, `mmap`, child processes and C libraries that
+  assume them (ffmpeg, most ML runtimes);
+- plain HTTP: no WebSocket or other long-lived server connections, no UDP,
+  no listening on Unix sockets from inside the component (the runner
+  serves HTTP for it).
+
+Run it natively in a container when it needs any of those, or when
+performance matters more than the extra wall (a component runs somewhat
+slower than native code).
+
+Many apps split well: a native core for heavy work (transcoding, indexing,
+inference, a database) and WebAssembly components at the edges (the HTTP
+API, plugins, user-supplied extensions). An agent harness running its
+tools as components, each granted only what it needs, is a strong fit.
+
+## The contract
+
+Whichever way it runs, an app should behave like this.
+
+### Process
+
+- Stay in the foreground: no daemonising, no PID files. `steelman`
+  supervises it and restarts it if it fails.
+- Exit cleanly on SIGTERM within a few seconds (ten by default before
+  SIGKILL).
+- Fail fast: if configuration or a secret is missing, print what is
+  missing and exit non-zero. Start quickly; do one-time work (database
+  migrations, for example) at start-up, idempotently, or as a service
+  action (`ruix ctl action <service> <name>`).
+- Run as an unprivileged account with no capabilities. Do not need root,
+  setuid helpers or writes to `/etc`.
+- Threads and processes count against the container's task limit; say in
+  the app's documentation how many it needs.
+
+### Configuration
+
+- Take configuration from command-line arguments and environment
+  variables. A configuration file is fine if the path is an argument: ruix
+  generates it into the store or `/etc`, read-only.
+- The app must not need to write its own configuration, and must not need
+  an interactive setup step to start. Settings changed at run time belong
+  in the data directory.
+
+### State
+
+- Keep all persistent state in one data directory given as an argument
+  (for example `--data /var/lib/media`). It is the only writable path; the
+  rest of the file system is read-only.
+- `/tmp` is private and cleared when the service restarts.
+- Large libraries (media, photos) are separate directories, given as
+  arguments, so they can be granted read-only where the app only reads
+  them.
+
+### Secrets
+
+- Read secrets from files, with the path as an argument
+  (`--token-file /run/secrets/media/token`); a component sees them under
+  `/secrets`. Never from the configuration (the store is world-readable)
+  and preferably not from environment variables.
+- Secrets live in RAM (`/run/secrets`) and arrive with `ruix deploy
+  --secrets`; the service starts once they exist.
+
+### Network
+
+- Serve HTTP on a Unix socket whose path is an argument (`--listen
+  unix:/run/media/http.sock`), and also on TCP for use outside ruix. On
+  ruix, the backend's container then has no network at all.
+- Leave TLS to `ruix-proxy`, which terminates TLS 1.3 with post-quantum key
+  exchange and obtains certificates through `ruix-acme`. Serve plain HTTP
+  behind it.
+- Trust `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` from
+  the proxy (it sets them and discards the client's). Use them for links
+  and logging rather than the socket's address.
+- The proxy speaks HTTP/1.1 to backends and passes upgrades (WebSocket)
+  through, so native apps may use WebSockets; components cannot serve
+  them yet.
+- Outgoing connections must be declarable: list the hosts or addresses the
+  app contacts. A component is granted exactly those; a native container
+  gets the machine's network (`(host-network)`) if it needs any.
+- Do not require a fixed port or host name; take them as arguments.
+
+### Logging
+
+- Write logs to standard output and standard error, one line per event.
+  `steelman` writes them to `/var/log/ruix/<service>.log` and rotates them.
+  Do not write log files of your own.
+
+### Cryptography
+
+- ruix requires post-quantum asymmetric cryptography, as hybrids during the
+  transition. Where the app does TLS itself (outgoing requests, a client),
+  use rustls with aws-lc-rs and prefer X25519MLKEM768. Where it signs or
+  encrypts, choose a hybrid (ML-DSA with Ed25519, ML-KEM with X25519) or
+  record why not.
+
+### Builds
+
+- Commit `Cargo.lock`, and build with `--locked`. ruix pins every crate
+  from it (`ruix import crates`) and checks it against known
+  vulnerabilities (`ruix lint --cve --cargo-lock Cargo.lock`): keep that
+  clean.
+- Nothing may download during the build: no `build.rs` fetching, no
+  downloaded models or assets. Vendor them or make them run-time data.
+- Tests run in the build, in a sandbox with no network and no home
+  directory: tests that need either are skipped or marked `#[ignore]`.
+- Builds must be reproducible: no timestamps, host names or random values
+  in the output.
+- Prefer pure-Rust dependencies. `cargo-package` builds statically against
+  musl; C libraries make packaging harder (see the limits below).
+- ruix does not package Node, so a web interface must be buildable without
+  npm (plain files, or a Rust/WebAssembly front end), or shipped as
+  prebuilt files in the release.
+
+## Packaging and deploying
+
+The package recipe lives in the channel that deploys the app, not in the
+app's own repository (a recipe cannot pin the commit it is in). Public
+apps are packaged in the ruix channel, as Guix packages upstream software;
+private apps in a private channel. The recipe pins a tagged release:
+
+```console
+$ ruix import crates Cargo.lock --name media-crates > scheme/lib/media-crates.scm
+$ ruix lint --cve --cargo-lock Cargo.lock
+```
+
+```scheme
+;; A native program (static, musl):
+(define media
+  (cargo-package "media-0.3.0" "media-0.3.0.tar.gz" "<sha256>"
+                 (list "https://github.com/<owner>/media/archive/refs/tags/v0.3.0.tar.gz")
+                 media-crates
+                 (cargo-packages "media-server")))
+
+;; A WebAssembly component:
+(define media-api
+  (wasm-component-package "media-api-0.3.0" "media-0.3.0.tar.gz" "<sha256>"
+                          (list "<url>") media-crates))
+```
+
+Components deploy with `wasm-service-type` (see [Service
+isolation](isolation.md)). A native app gets a service type of its own,
+written once in the channel, so a system only states its choices:
+
+```scheme
+(define (media-configuration library) (list "media" library))
+
+(define media-service-type
+  (service-type
+   "media"
+   (list
+    (service-extension steelman-root-service-type
+      (lambda (c)
+        (list (steelman-service "media"
+                (list (file-append "media-0.3.0" "/bin/media-server")
+                      "--listen" "unix:/run/media/http.sock"
+                      "--data" "/var/lib/media"
+                      "--library" (cadr c)
+                      "--token-file" "/run/secrets/media/token")
+                (user "media")
+                (writable-paths "/run/media" "/var/lib/media")
+                (secrets "/run/secrets/media/token")
+                (container (readable-paths (cadr c))
+                           (memory-limit-mib 2048)
+                           (task-limit 256))))))
+    (service-extension account-service-type
+      (lambda (c) (list (user-group "media" 990)
+                        (user-account "media" 990 "media" "/var/empty"))))
+    (service-extension activation-service-type
+      (lambda (c) (list (create-directory "/run/media" 493 (owner "media") (group "media"))
+                        (create-directory "/var/lib/media" 448 (owner "media") (group "media")))))
+    (service-extension secret-service-type
+      (lambda (c) (list (secret "/run/secrets/media/token" "media" "media" 256)))))
+   (%refuse-extensions "media")
+   (%refuse-extensions "media")
+   (list)))
+```
+
+The system then routes a host name to it:
+
+```scheme
+(service media-service-type (media-configuration "/srv/media"))
+(service reverse-proxy-service-type
+         (reverse-proxy-configuration
+          (list (proxy-route "media.example.org" (unix-backend "/run/media" "http.sock")))))
+```
+
+Clients (Android, desktop) are built and shipped outside ruix, which is a
+server distribution; keep them in the app's repository next to the
+protocol crate they share with the server.
+
+## What ruix does not provide yet
+
+Plan around these, and record what your app needs (below):
+
+- No database service types yet (PostgreSQL, for example): a native app
+  can embed SQLite in its data directory meanwhile.
+- No device access in containers: their `/dev` is minimal, so no GPU or
+  hardware video acceleration.
+- `cargo-package` builds static musl programs; Rust programs linking C
+  libraries through glibc (ffmpeg, libvips) need a build system extension.
+- HTTP/1.1 only between proxy and backends; no HTTP/2 or HTTP/3 to
+  clients yet.
+- WASI 0.2 only (no threads, no WebSocket serving); WASI 0.3 is not yet
+  supported.
+- x86_64 only.
+
+## Telling ruix what an app needs
+
+When an app needs something ruix lacks, add it to "What the apps need" in
+the roadmap (`docs/roadmap-after-phase7.md`), naming the app and why. Work
+on ruix reads that list when it plans a phase, so apps' needs become
+features deliberately rather than as workarounds in an app.
+
+## Checklist for agents
+
+Before proposing an app's design or a change to it:
+
+1. Decide per part: WebAssembly component if it fits (above), else a native
+   container. Say which and why.
+2. Configuration by arguments and environment; state in one data
+   directory; secrets from files; logs to standard output.
+3. HTTP on a Unix socket (and TCP), plain, behind the proxy; outgoing
+   connections listed.
+4. `Cargo.lock` committed; no network in the build or the tests;
+   `ruix lint --cve --cargo-lock` clean; no Node.
+5. Post-quantum (hybrid) for any asymmetric cryptography the app does.
+6. Anything ruix lacks goes into the roadmap's "What the apps need", not
+   into a workaround.

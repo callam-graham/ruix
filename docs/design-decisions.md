@@ -198,3 +198,8 @@ WebAssembly runtime written in Rust (Wasmtime). It stays optional: native
 services, containers and WebAssembly components are declared the same way
 and mix freely in one system. It favours services written for it (mostly
 the maintainer's own, in Rust), so packaged software keeps running natively.
+Apps written for ruix use a component where the work fits WASI and run
+natively in a container where it does not (devices, threads, C
+libraries, long-lived connections); they are not forced into WebAssembly,
+and parts can move to it as WASI grows (decided 2026-12-12; the manual's
+"Building apps for ruix").
