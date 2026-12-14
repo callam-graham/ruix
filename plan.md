@@ -359,6 +359,12 @@ deliverables; its gates are the completion gates here.
   with references to both code bases; the shortfalls and proposals are
   reviewed with the maintainer before any is scheduled.
 
+Phases 14 onward are in the roadmap. Its **final phase before 1.0**
+(added 2026-12-14) rebuilds the whole chain from the hex0 seed in a fresh
+store, twice, compares the outputs, reruns every QEMU gate and publishes
+the 1.0 substitutes from them: until then CI builds incrementally, often
+starting at a late stage. It stays last, whatever phases are added.
+
 Deferred: running the Phase 10 OCI image under a container runtime on the
 homelab itself (the gate ran it under Docker and Podman on a GitHub runner;
 the development LXC has neither), possibly after Phase 13.
@@ -384,6 +390,8 @@ promise or expand an earlier phase.
   Rust bootstrap steps, and the final trusted-seed boundary.
 
 ## 8. Progress Record
+
+- **2026-12-14 (CI and the plan):** `chain.yml` takes `from_stage` on dispatch: a run skips the stages before it and restores the latest store from any run, so a fix to a late stage no longer replays the cached ones. A final phase before 1.0 (the whole chain from the seed, twice, in fresh stores; every QEMU gate rerun; 1.0 substitutes) was added to the roadmap, to stay last.
 
 - **Phase 23 — 2026-12-12 (WebAssembly services):**
   - **Runner:** `ruix-wasm` (`crates/wasm`, Wasmtime 51 as a library, Cranelift) runs command components (`run`) and serves `wasi:http` components (`serve`, a fresh instance per request) on a Unix socket or TCP. Each instance gets only its grants: preopened directories (read-only or writable), environment variables, the exact TCP addresses it may connect to or listen on (TCP is off without one; no UDP), name lookups, outgoing HTTP hosts (`wasi:http/outgoing-handler`), a memory limit and an epoch-based time limit; an instance over a limit ends its own request (500). `cargo test -p ruix-wasm` builds two test components (`crates/wasm/tests/components`) for `wasm32-wasip2` and checks every grant from inside them (CI installs that target). Package `ruix-wasm-0.1.0` (`scheme/lib/ruix-wasm.scm`, commit a436377).

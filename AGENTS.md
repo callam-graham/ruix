@@ -233,7 +233,8 @@ noreply address). `.github/workflows/ci.yml` runs fmt, check,
 compared with the recorded gate outputs, R3, R4 `r4-llvm.scm`, R4
 `r4.scm`), one 6-hour job per stage, saving the cumulative store after
 each (after a fix to a late stage, start there rather than replaying the
-cached stages: `gh workflow run chain.yml -f from_stage=<stage>`); `reproduce.yml` rebuilds R2.12 from hex0 in a fresh store monthly or
+cached stages: `gh workflow run chain.yml -f from_stage=<stage>`; the
+roadmap's final phase before 1.0 rebuilds the whole chain from the seed); `reproduce.yml` rebuilds R2.12 from hex0 in a fresh store monthly or
 on demand (dispatch input `record` writes a new `outputs.txt` to commit
 and verify with a second run after recipe changes); `reproduce-r4.yml`
 builds from hex0 to rustc 1.98.1 in a fresh store (compare two runs'

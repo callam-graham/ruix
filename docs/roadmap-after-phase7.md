@@ -514,6 +514,39 @@ Then: a review of the maintainer's homelab, deciding what is rewritten in
 Rust and what is packaged. No hypervisor: services run directly on one or
 a few ruix machines behind a reverse proxy.
 
+### Final phase before 1.0: the whole chain from the seed (added 2026-12-14)
+
+This phase stays last, whatever phases are added before it; ruix reaches
+1.0 when it passes, and the maintainer starts using ruix then.
+
+Until then, CI builds incrementally: each `chain.yml` run restores the
+latest store, and after a fix to a late stage a run starts at that stage
+(`-f from_stage=<stage>`) instead of replaying the earlier ones. Many
+outputs in that store were therefore built by earlier recipes, ruix
+binaries and runners, and no single run has built everything from hex0
+since R4. `reproduce.yml` (hex0 to R2.12) and `reproduce-r4.yml` (hex0 to
+rustc 1.98.1) cover only the start of the chain.
+
+- Build every stage, from the hex0 seed to the last (today `databases`),
+  in a fresh store: no restored store artifact, no substitutes, no source
+  mirror other than the recorded sources. A `chain.yml` dispatch option
+  for an empty store, or a `reproduce-all.yml`, one job per stage
+  carrying only that run's store.
+- Build it twice, on separate runners, and compare every output; then once
+  with the source-built `ruix` and Bubblewrap from R5 (the fixed point).
+  Record each differing output and either fix it or record why it differs.
+- Re-record the reference outputs (`outputs.txt` for R2.12, R4 and the
+  later stages) and `ruix seeds --json` for the whole closure.
+- Publish the resulting outputs as the 1.0 substitutes, signed with the
+  then-current key, replacing those built incrementally.
+- Rerun every QEMU gate (Phases 5, 11, 14–17, 22, 23 and those added
+  later) on the fresh outputs.
+
+*Gate:* two independent from-seed builds of the whole chain agree (or
+every difference is explained), the source-built tools give the same
+outputs, every QEMU gate passes on them, and the 1.0 substitutes are
+published from them.
+
 ### SurrealDB (added 2026-12-12, started alongside Phase 23)
 
 SurrealDB (Rust) is the main backend database for apps written for ruix
