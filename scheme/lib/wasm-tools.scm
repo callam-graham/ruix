@@ -17,7 +17,9 @@
 ;; why it is not reachable.
 ;;
 ;; Its tests run in the build: the command-line suite (tests/cli), which
-;; runs the built binary on the files in the release.
+;; runs the built binary on the files in the release, including the
+;; component tests (embed, new, wit). Not the .wast tests: they compare
+;; with tests/snapshots, which the crates.io release leaves out.
 (import "build-system.scm")
 (import "wasm-tools-crates.scm")
 
@@ -32,5 +34,5 @@
                   (list "https://static.crates.io/crates/wasm-tools/wasm-tools-1.244.0.crate")
                   wasm-tools-crates
                   (patches wasm-tools-advisories-patch)
-                  (cargo-test-flags "--test" "cli"))
+                  (cargo-test-flags "--test" "cli" "--" "--skip" ".wast"))
    (security-identity wasm-tools-package "cpe:2.3:a:bytecodealliance:wasm-tools:1.244.0")))
