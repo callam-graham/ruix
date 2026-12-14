@@ -18,8 +18,9 @@
 ;;
 ;; Its tests run in the build: the command-line suite (tests/cli), which
 ;; runs the built binary on the files in the release, including the
-;; component tests (embed, new, wit). Not the .wast tests: they compare
-;; with tests/snapshots, which the crates.io release leaves out.
+;; component tests (embed, new, wit). Not the tests that compare with
+;; tests/snapshots, which the crates.io release leaves out: the .wast
+;; files and component-model/gc/core-type.wat.
 (import "build-system.scm")
 (import "wasm-tools-crates.scm")
 
@@ -34,5 +35,6 @@
                   (list "https://static.crates.io/crates/wasm-tools/wasm-tools-1.244.0.crate")
                   wasm-tools-crates
                   (patches wasm-tools-advisories-patch)
-                  (cargo-test-flags "--test" "cli" "--" "--skip" ".wast"))
+                  (cargo-test-flags "--test" "cli" "--" "--skip" ".wast"
+                                    "--skip" "component-model/gc/core-type.wat"))
    (security-identity wasm-tools-package "cpe:2.3:a:bytecodealliance:wasm-tools:1.244.0")))
