@@ -543,7 +543,7 @@ jobs:
       - *restore
       - name: Build SurrealDB (roadmap, "SurrealDB")
         timeout-minutes: 310
-        # Whole-program optimisation over 934 crates, then its CLI and
+        # An optimised build of 934 crates, then its CLI and
         # HTTP integration suites: too heavy for the development host.
         run: |
           : > "$WORK/roots.txt"
