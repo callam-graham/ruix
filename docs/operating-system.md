@@ -193,6 +193,7 @@ The ruix channel's service types:
 | `syslog-service-type` | `services/base.scm` | `(syslog-configuration size-KiB keep)`: `syslogd` writing `/var/log/messages`, rotated, and `klogd` |
 | `openssh-service-type` | `services/openssh.scm` | post-quantum host key and key exchange by default |
 | `cyhm-service-type` | `services/cyhm.scm` | can-you-hear-me's server, as its own account, with its token as a secret |
+| `selah-service-type` | `services/selah.scm` | selah, the media server, in a container that reads the media libraries and writes only its own state; behind the reverse proxy (example: `scheme/systems/media.scm`) |
 | `acme-service-type` | `services/web.scm` | `ruix-acme`: certificates by DNS-01 through Cloudflare, in a container with the token secret (below) |
 | `reverse-proxy-service-type` | `services/web.scm` | `ruix-proxy`: TLS 1.3 with post-quantum key exchange in front of the machine's web services, in a container (below) |
 | `wasm-service-type` | `services/wasm.scm` | a WebAssembly component run by `ruix-wasm`, granted only what it declares, in a container (below) |

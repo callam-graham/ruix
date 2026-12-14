@@ -527,7 +527,7 @@ binaries and runners, and no single run has built everything from hex0
 since R4. `reproduce.yml` (hex0 to R2.12) and `reproduce-r4.yml` (hex0 to
 rustc 1.98.1) cover only the start of the chain.
 
-- Build every stage, from the hex0 seed to the last (today `databases`),
+- Build every stage, from the hex0 seed to the last (today `apps`),
   in a fresh store: no restored store artifact, no substitutes, no source
   mirror other than the recorded sources. A `chain.yml` dispatch option
   for an empty store, or a `reproduce-all.yml`, one job per stage
@@ -600,6 +600,9 @@ server, a photo manager and an agent harness, each in its own repository):
 - a database: SurrealDB (above) is the main one; containers sharing a
   private network, or Unix sockets, so a database's clients need not use
   the machine's network (all three);
+- the `wasm32-unknown-unknown` target, wasm-bindgen and Trunk, to build web
+  interfaces written in Rust (media server: `selah-web-0.1.0` is a prebuilt
+  binary source until then);
 - ML inference at run time (photo manager: faces, search);
 - WebAssembly components as sandboxed tools and plugins, sharing the grant
   model of `ruix-wasm` (agent harness);

@@ -51,6 +51,8 @@
 ;;                                         test and install
 ;;   (cargo-test-flags "--workspace")      further arguments to cargo test
 ;;   (cargo-install-paths "crates/x" ...)  the packages to install (default ".")
+;;   (build-inputs "x-1.0" ...)            more packages, for the build and its
+;;                                         tests ("@input:x-1.0" in build-environment)
 ;;   (cargo-packages "x" ...)              workspace members to build and test
 ;;                                         (default: the workspace's default members)
 ;;   (unpack-in-build)                     unpack the archive in the build, not into
@@ -270,7 +272,7 @@ src_unpack() {
   (let* ((who (string-append "cargo-package " name))
          (opts (%check-options who (%options who options)
                                (list "patches" "prepare" "post-install" "build-environment" "source-directory"
-                                     "without-tests" "cargo-flags" "cargo-test-flags"
+                                     "without-tests" "build-inputs" "cargo-flags" "cargo-test-flags"
                                      "cargo-install-paths" "cargo-packages" "unpack-in-build"))))
     (declarations
      rust-bootstrap
@@ -278,7 +280,8 @@ src_unpack() {
      ((if (equal? (%get opts "unpack-in-build" 0) 1) %build-step-in-place %build-step)
                   name archive sha256 urls (%get opts "source-directory" name)
                   (string-append cargo-musl-sh build-common-sh cargo-build-sh)
-                  (append (list system-musl "rustc-1.98.1" "gcc-13.4.0-shared") x86-new-tools)
+                  (append (list system-musl "rustc-1.98.1" "gcc-13.4.0-shared") x86-new-tools
+                          (%get opts "build-inputs" (list)))
                   (append
                    (list (environment "TESTS_NOT_RUN_BECAUSE" (%get opts "without-tests" ""))
                          (environment "PREPARE" (%get opts "prepare" ""))
