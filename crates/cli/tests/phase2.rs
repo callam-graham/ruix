@@ -225,7 +225,7 @@ fn core_phase3_recipes_validate_deterministically_and_reject_malformed_variants(
     let checked = ok(run(&["check-recipes", "--scheme", path(&scheme)]));
     assert!(
         String::from_utf8_lossy(&checked.stdout)
-            .contains("checked 54 library file(s) and 46 recipe module(s)")
+            .contains("checked 57 library file(s) and 47 recipe module(s)")
     );
     assert!(String::from_utf8_lossy(&checked.stdout).contains("checked system "));
 }

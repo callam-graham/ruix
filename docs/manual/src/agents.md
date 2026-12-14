@@ -204,7 +204,8 @@ lock file, and ship the lock-file change as a patch, as
 `(cargo-package "foo-1.0" "foo-1.0.tar.gz" "<sha256>" (list "<url>")
 foo-crates)` after `(import "../lib/foo-crates.scm")`. Options:
 `(cargo-flags "--features" "x")`, `(cargo-test-flags "--workspace")`,
-`(cargo-install-paths "crates/foo-cli")`, and `(cargo-packages "foo-cli")`
+`(cargo-install-paths "crates/foo-cli")`, `(build-inputs "bar-1.0")` for
+other packages the build or its tests need, and `(cargo-packages "foo-cli")`
 to build and test only some members of a workspace
 (`scheme/lib/ruix-web.scm` does both), and `(unpack-in-build)` when the
 source tree contains text that looks like store paths (the build then

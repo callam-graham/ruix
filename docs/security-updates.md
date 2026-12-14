@@ -93,7 +93,7 @@ ruix lint <module.scm>... [--network] [--cve]
   Crate advisory IDs (`RUSTSEC-…`, `GHSA-…`, outside `#` comments) work
   the same way, for advisories with no compatible fix in crates a package
   locks but does not build or cannot reach:
-  `security/surrealdb-advisories.txt` and
+  `security/surrealdb-advisories.txt`, `security/selah-advisories.txt` and
   `security/wasm-tools-advisories.txt` record why each is not a risk in
   ruix's build.
 - `ruix system describe <generation> --cve` checks the packages in a

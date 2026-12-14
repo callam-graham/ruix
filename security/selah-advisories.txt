@@ -1,0 +1,17 @@
+# Crate advisories in selah 0.1.0's Cargo.lock that have no
+# semver-compatible fix. None of these crates is compiled into ruix's
+# selah-0.1.0 (scheme/lib/selah.scm): they come with jsonwebtoken's
+# rust_crypto feature, which SurrealDB's library turns on only when it is
+# itself built for WebAssembly; elsewhere it uses aws-lc-rs. A lock file
+# covers every target. Checked with `cargo tree -p selah-server --target
+# x86_64-unknown-linux-musl -i <crate>`; check again when moving the version.
+#
+#   ruix lint --cve --cargo-lock Cargo.lock --baseline security/selah-advisories.txt
+
+# rsa 0.9.10, Marvin attack (timing side channel in RSA decryption).
+RUSTSEC-2023-0071
+
+# crypto-bigint 0.5.5, operations that are not constant-time, and
+# curve25519-dalek 4.1.3, a bug in its AVX-512 backend.
+RUSTSEC-2026-0387
+RUSTSEC-2026-0620

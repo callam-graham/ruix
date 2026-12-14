@@ -208,6 +208,10 @@ they need from ruix goes in the roadmap's "What the apps need".
 SurrealDB (`scheme/lib/surrealdb.scm`, CI stage `databases`) is the main
 database for those apps; `ruix lint --baseline` also takes crate advisory
 IDs (`security/surrealdb-advisories.txt`).
+selah, the media server (public, github.com/callam-graham/selah), is the
+first of those apps packaged here: `scheme/lib/selah.scm`, service type
+`scheme/lib/services/selah.scm`, example `scheme/systems/media.scm`, CI
+stage `apps`. Its web interface is a prebuilt file of its release.
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
