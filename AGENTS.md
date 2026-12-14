@@ -188,7 +188,8 @@ commit in `scheme/lib/ruix-web.scm`, service types in
 `linux-6.12.121-server` (memory cgroups); gate
 `bootstrap/test-qemu-containers.sh`, and `cargo test -p ruix-acme --test
 pebble` with `RUIX_PEBBLE` set to a Pebble output (`scheme/packages/pebble.scm`).
-Phase 23 (2026-12-12): `ruix-wasm` (`crates/wasm`, Wasmtime 51 embedded;
+Phase 23 passed its gate (2026-12-14, `bootstrap/test-qemu-wasm.sh`;
+`docs/phase23-records/`): `ruix-wasm` (`crates/wasm`, Wasmtime 51 embedded;
 package `ruix-wasm-0.1.0` pinned in `scheme/lib/ruix-wasm.scm`) runs
 WebAssembly components with exact grants; `wasm-service-type`
 (`scheme/lib/services/wasm.scm`); the WebAssembly toolchain from R4's

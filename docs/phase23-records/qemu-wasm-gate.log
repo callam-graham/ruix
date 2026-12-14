@@ -1,0 +1,24 @@
+built 0, substituted 0, reused 8 derivation(s)
+ruix: generation /ruix/store/9709818590698a45c6ef-wasm-generation
+Uid:	980	980	980	980
+NSpid:	110	2
+CapEff:	0000000000000000
+Seccomp:	2
+Uid:	0	0	0	0
+NSpid:	177
+CapEff:	000001ffffffffff
+Seccomp:	0
+ruix-wasm: uid 980, PID 2 of its container, no capabilities, seccomp
+proxy: SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / X25519MLKEM768 / id-ecPublicKey
+environment: hello from wasm; GREETING=gate
+read-only grant: read: static-note
+the machine's files: error: No such file or directory (os error 44)
+writing the read-only grant: error: Operation not permitted (os error 63)
+writable grant: wrote
+the write reached /var/lib/hello/x on the machine
+TCP without a grant: error: Permission denied (os error 2)
+HTTP without a grant: error: ErrorCode::HttpRequestDenied
+memory limit (64 MiB per instance): 500
+time limit (3 s): 500 after 3s
+a fresh instance afterwards: hello from wasm; GREETING=gate
+Phase 23 WebAssembly gate passed

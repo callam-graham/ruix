@@ -92,7 +92,7 @@ cat > "$work/os.scm" <<EOF
 (import "channel:ruix/scheme/lib/image-tools.scm")
 (import "channel:ruix/scheme/lib/ruix-web.scm")
 (import "channel:ruix/scheme/lib/ruix-wasm.scm")
-(import "channel:ruix/scheme/packages/hello-http.scm")
+(import "channel:ruix/scheme/lib/hello-http.scm")
 (import "channel:ruix/scheme/lib/services/openssh.scm")
 (import "channel:ruix/scheme/lib/services/base.scm")
 (import "channel:ruix/scheme/lib/services/web.scm")
@@ -171,7 +171,9 @@ until_vm() {  # seconds description command
 fail() { echo "$1" >&2; exit 1; }
 
 until_vm 180 "the component and the proxy" "$bb test -S /run/hello/http.sock && $bb netstat -ltn | $bb grep -q ':443 '"
+# Not this shell, whose own command line holds the pattern.
 runner=$(vm 'for p in /proc/[0-9]*; do
+    [ "$p" = /proc/$$ ] && continue
     /bin/busybox tr "\0" " " < $p/cmdline 2>/dev/null | /bin/busybox grep -q "/bin/ruix-wasm serve " \
       && /bin/busybox grep -E "^(Uid|CapEff|Seccomp|NSpid):" $p/status; done; true')
 echo "$runner"
