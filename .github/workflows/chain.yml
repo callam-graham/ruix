@@ -4,7 +4,10 @@
 # saves the cumulative store as this run's `store` artifact, so a failed
 # stage keeps the earlier stages' work. One job per stage keeps each under
 # the 6-hour job limit. With no earlier store, the first job builds from
-# the hex0 seed. The from-scratch reproduction is reproduce.yml. On main,
+# the hex0 seed. Dispatched with `from_stage`, a run skips the stages
+# before it and starts from the latest store (gh workflow run chain.yml -f
+# from_stage=wasm-rust), so a fix to a late stage does not wait for the
+# earlier ones. The from-scratch reproduction is reproduce.yml. On main,
 # each stage's roots (with their runtime closures) are published as signed
 # substitutes to the release `substitutes-<stage>`
 # (bootstrap/publish-substitutes.sh, key: the RUIX_SUBSTITUTE_KEY secret).
@@ -12,6 +15,14 @@ name: chain
 
 on:
   workflow_dispatch:
+    inputs:
+      from_stage:
+        description: >-
+          Start at this stage, skipping the earlier ones (their outputs come
+          from the latest store artifact, from any run)
+        type: choice
+        default: r2-system
+        options: [r2-system, r3, r4-llvm, r4-rustc, r4-run, r4-1-91, r4-1-95, r4-llvm22, r4-1-98, r5, r6, glibc, build-systems, services, wasm-llvm, wasm-rust, wasm-services, databases]
   push:
     branches: [main]
     paths:
@@ -40,6 +51,7 @@ env:
 
 jobs:
   r2-system:
+    if: ${{ contains(fromJSON('["r2-system"]'), inputs.from_stage || 'r2-system') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
@@ -62,18 +74,26 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - &ruix
         run: cargo build --release -p ruix-cli --bin ruix
-      - name: Restore the latest store
+      - &restore
+        name: Restore the store
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # store-r3 and store-r2-system: names used before the cumulative store.
-          id=
-          for name in store store-r3 store-r2-system; do
-            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=20" \
-                   --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
-            [ -n "$id" ] && break
-          done
+          # This run's store (saved by the stage before), else the most
+          # recent one from any run (the first stage, or a run started at a
+          # later stage). store-r3 and store-r2-system: names used before
+          # the cumulative store.
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=store" \
+                 --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
           if [ -z "$id" ]; then
+            for name in store store-r3 store-r2-system; do
+              id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=20" \
+                     --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
+              [ -n "$id" ] && break
+            done
+          fi
+          if [ -z "$id" ]; then
+            [ "$STAGE" = r2-system ] || { echo "no store to build $STAGE on"; exit 1; }
             echo "no earlier store: building from the hex0 seed"
             touch "$WORK/store-whole"
             exit 0
@@ -140,6 +160,7 @@ jobs:
           retention-days: 30
 
   r3:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: r3
     needs: r2-system
@@ -151,17 +172,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - &fetch
-        uses: actions/download-artifact@v8
-        with:
-          name: store
-          path: /mnt/ruix
-      - &unpack
-        name: Unpack the store
-        run: |
-          zstd -dc "$WORK/store.tar.zst" | tar -C "$WORK" -xf - && rm "$WORK/store.tar.zst"
-          test -f "$WORK/store/.ruix-store-v1"
-          touch "$WORK/store-whole"
+      - *restore
       - name: Build R3 (Perl, Python, CMake)
         timeout-minutes: 310
         run: |
@@ -173,6 +184,7 @@ jobs:
       - *upload
 
   r4-llvm:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: r4-llvm
     needs: r3
@@ -184,8 +196,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build R4 mrustc and LLVM 20
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-llvm.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -195,6 +206,7 @@ jobs:
       - *upload
 
   r4-rustc:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: r4-rustc
     needs: r4-llvm
@@ -206,8 +218,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build R4 rustc 1.90.0 by mrustc
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -217,6 +228,7 @@ jobs:
       - *upload
 
   r4-run:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: r4-run
     needs: r4-rustc
@@ -228,8 +240,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build R4 run_rustc (standard library, optimised rustc 1.90.0)
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-run.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -239,6 +250,7 @@ jobs:
       - *upload
 
   r4-1-91:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: r4-1.91.1
     needs: r4-run
@@ -250,8 +262,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build R4 rustc 1.91.1 (x.py)
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-1.91.1.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -261,6 +272,7 @@ jobs:
       - *upload
 
   r4-1-95:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: r4-1.95.0
     needs: r4-1-91
@@ -272,8 +284,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build R4 rustc 1.92.0 to 1.95.0 (x.py)
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-1.95.0.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -283,6 +294,7 @@ jobs:
       - *upload
 
   r4-llvm22:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: r4-llvm22
     needs: r4-1-95
@@ -294,8 +306,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build R4 LLVM 22
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-llvm22.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -305,6 +316,7 @@ jobs:
       - *upload
 
   r4-1-98:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22","r4-1-98"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: r4-1.98.1
     needs: r4-llvm22
@@ -316,8 +328,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build R4 rustc 1.96.1 to 1.98.1 (x.py)
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r4-1.98.1.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -327,6 +338,7 @@ jobs:
       - *upload
 
   r5:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22","r4-1-98","r5"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: r5
     needs: r4-1-98
@@ -338,8 +350,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build R5 ruix and Bubblewrap (rustc 1.98.1)
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r5.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -349,6 +360,7 @@ jobs:
       - *upload
 
   r6:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22","r4-1-98","r5","r6"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: r6
     needs: r5
@@ -360,8 +372,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build R6 image tools (e2fsprogs, mtools, NASM, Syslinux)
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/r6.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -371,6 +382,7 @@ jobs:
       - *upload
 
   glibc:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22","r4-1-98","r5","r6","glibc"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: glibc
     needs: r6
@@ -382,8 +394,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build glibc 2.44 and the GCC targeting it (Phase 20)
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/glibc.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -393,6 +404,7 @@ jobs:
       - *upload
 
   build-systems:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22","r4-1-98","r5","r6","glibc","build-systems"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: build-systems
     needs: glibc
@@ -404,8 +416,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build the build systems' examples (Phase 21)
         timeout-minutes: 310
         # Each example brings its toolchain: Ninja and Meson, the Go
@@ -421,6 +432,7 @@ jobs:
       - *upload
 
   services:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22","r4-1-98","r5","r6","glibc","build-systems","services"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: services
     needs: build-systems
@@ -432,8 +444,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build the server kernel, ruix-web and Pebble (Phase 22)
         timeout-minutes: 310
         run: |
@@ -447,6 +458,7 @@ jobs:
       - *upload
 
   wasm-llvm:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22","r4-1-98","r5","r6","glibc","build-systems","services","wasm-llvm"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: wasm-llvm
     needs: services
@@ -458,8 +470,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build LLVM with the WebAssembly target, clang and lld (Phase 23)
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/wasm-llvm.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -469,6 +480,7 @@ jobs:
       - *upload
 
   wasm-rust:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22","r4-1-98","r5","r6","glibc","build-systems","services","wasm-llvm","wasm-rust"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: wasm-rust
     needs: wasm-llvm
@@ -480,8 +492,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build wasi-libc and rustc 1.98.1 for wasm32-wasip2 (Phase 23)
         timeout-minutes: 310
         run: '"$RUIX" build scheme/chains/wasm-toolchain.scm --store "$WORK/store" > "$WORK/roots.txt"'
@@ -491,6 +502,7 @@ jobs:
       - *upload
 
   wasm-services:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22","r4-1-98","r5","r6","glibc","build-systems","services","wasm-llvm","wasm-rust","wasm-services"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: wasm-services
     needs: wasm-rust
@@ -502,8 +514,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build ruix-wasm and hello-http, a component built by ruix's toolchain (Phase 23)
         timeout-minutes: 310
         run: |
@@ -517,6 +528,7 @@ jobs:
       - *upload
 
   databases:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22","r4-1-98","r5","r6","glibc","build-systems","services","wasm-llvm","wasm-rust","wasm-services","databases"]'), inputs.from_stage || 'r2-system') }}
     env:
       STAGE: databases
     needs: wasm-services
@@ -528,8 +540,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - *ruix
-      - *fetch
-      - *unpack
+      - *restore
       - name: Build SurrealDB (roadmap, "SurrealDB")
         timeout-minutes: 310
         # Whole-program optimisation over 934 crates, then its CLI and
