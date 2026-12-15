@@ -558,7 +558,23 @@ jobs:
         run: |
           bootstrap/log-memory.sh &
           : > "$WORK/roots.txt"
-          "$RUIX" build scheme/chains/surrealdb.scm --store "$WORK/store" >> "$WORK/roots.txt"
+          "$RUIX" build scheme/chains/surrealdb.scm --store "$WORK/store" --keep-failed >> "$WORK/roots.txt"
+      - &failed-tests
+        name: Show failed tests
+        if: failure()
+        # The kept build tree is the sandbox's /tmp, where SurrealDB's
+        # test harness writes each server's output (<n>-stderr.log).
+        run: |
+          for tree in "$TMPDIR"/.tmp*/; do
+            [ -f "$tree/build.stdout" ] || continue
+            echo "== $tree"
+            sed -n '/^failures:$/,/^test result:/p' "$tree/build.stdout" | head -n 800 || true
+            for log in "$tree"*-stderr.log "$tree"*-stdout.log; do
+              [ -s "$log" ] || continue
+              echo "== $log"
+              tail -n 12 "$log"
+            done | head -n 1500 || true
+          done
       - *publish
       - *mirror
       - *save
@@ -584,7 +600,8 @@ jobs:
         run: |
           bootstrap/log-memory.sh &
           : > "$WORK/roots.txt"
-          "$RUIX" build scheme/chains/selah.scm --store "$WORK/store" >> "$WORK/roots.txt"
+          "$RUIX" build scheme/chains/selah.scm --store "$WORK/store" --keep-failed >> "$WORK/roots.txt"
+      - *failed-tests
       - *publish
       - *mirror
       - *save
