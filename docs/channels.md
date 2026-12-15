@@ -54,6 +54,8 @@ introduction is in `keys/channel-introduction`). It was introduced at
 `1405cca1` (2026-12-09) with the classical key `ruix-dev-1` until the
 Phase 14 rotation: `903e9e9`, the last commit `ruix-dev-1` signed, made
 `ruix-dev-2` the only authorised key.
+`ruix-dev-3`, the maintainer's workstation, was authorised beside it on
+2026-12-14.
 
 ```text
 [channel ruix]
