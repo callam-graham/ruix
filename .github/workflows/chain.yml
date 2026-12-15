@@ -546,7 +546,10 @@ jobs:
         # Twice the runner died silently in the SurrealDB build
         # (2026-12-14), most likely out of memory: 16 GB more swap, and
         # the build steps log memory each minute, so a third failure says
-        # what it ran out of.
+        # what it ran out of. Then, with that swap, the runner was lost
+        # again after 2h23m (2026-12-15), with no log: the build steps
+        # also run two jobs at a time, not four (RUIX_BUILD_CORES is not
+        # hashed).
         run: |
           sudo fallocate -l 16G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
           sudo mkswap -q /mnt/swapfile && sudo swapon /mnt/swapfile
@@ -558,7 +561,7 @@ jobs:
         run: |
           bootstrap/log-memory.sh &
           : > "$WORK/roots.txt"
-          "$RUIX" build scheme/chains/surrealdb.scm --store "$WORK/store" --keep-failed >> "$WORK/roots.txt"
+          RUIX_BUILD_CORES=2 "$RUIX" build scheme/chains/surrealdb.scm --store "$WORK/store" --keep-failed >> "$WORK/roots.txt"
       - &failed-tests
         name: Show failed tests
         if: failure()
@@ -600,7 +603,7 @@ jobs:
         run: |
           bootstrap/log-memory.sh &
           : > "$WORK/roots.txt"
-          "$RUIX" build scheme/chains/selah.scm --store "$WORK/store" --keep-failed >> "$WORK/roots.txt"
+          RUIX_BUILD_CORES=2 "$RUIX" build scheme/chains/selah.scm --store "$WORK/store" --keep-failed >> "$WORK/roots.txt"
       - *failed-tests
       - *publish
       - *mirror
