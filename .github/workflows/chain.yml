@@ -541,11 +541,22 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - *ruix
       - *restore
+      - &swap
+        name: More swap
+        # Twice the runner died silently in the SurrealDB build
+        # (2026-12-14), most likely out of memory: 16 GB more swap, and
+        # the build steps log memory each minute, so a third failure says
+        # what it ran out of.
+        run: |
+          sudo fallocate -l 16G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
+          sudo mkswap -q /mnt/swapfile && sudo swapon /mnt/swapfile
+          free -m
       - name: Build SurrealDB (roadmap, "SurrealDB")
         timeout-minutes: 310
         # An optimised build of 934 crates, then its CLI and
         # HTTP integration suites: too heavy for the development host.
         run: |
+          bootstrap/log-memory.sh &
           : > "$WORK/roots.txt"
           "$RUIX" build scheme/chains/surrealdb.scm --store "$WORK/store" >> "$WORK/roots.txt"
       - *publish
@@ -567,9 +578,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - *ruix
       - *restore
+      - *swap
       - name: Build the apps written for ruix (selah, which embeds SurrealDB's library)
         timeout-minutes: 310
         run: |
+          bootstrap/log-memory.sh &
           : > "$WORK/roots.txt"
           "$RUIX" build scheme/chains/selah.scm --store "$WORK/store" >> "$WORK/roots.txt"
       - *publish
