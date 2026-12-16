@@ -1,0 +1,94 @@
+# Where SurrealDB's build spends its memory (the chain's databases stage
+# peaks near 14 GB even two jobs at a time). A plain cargo build on the
+# stable toolchain, outside ruix's sandbox, so the recipe is unchanged:
+# the release source with the recipe's Cargo.lock patch and features
+# (scheme/lib/surrealdb.scm), each rustc run under
+# bootstrap/rustc-peak-memory.sh. Three variants: as the recipe builds it
+# (with the two test binaries and a --timings report), with one codegen
+# unit instead of 16, and without the graphql, gql, mcp and postgres
+# features. Each job's summary ranks the crates by peak memory; the full
+# log and timings report are its artifact.
+name: measure-surrealdb
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: as-built
+            codegen-units: 16
+            drop-features: ""
+          - variant: one-codegen-unit
+            codegen-units: 1
+            drop-features: ""
+          - variant: fewer-features
+            codegen-units: 16
+            drop-features: "graphql gql mcp postgres"
+    name: ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      CARGO_BUILD_JOBS: 2
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ matrix.codegen-units }}
+      SURREAL_BUILD_METADATA: ruix
+      RSS_LOG: /mnt/measure/rss.log
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Source, patch and swap
+        run: |
+          sudo apt-get install -y -q time
+          sudo mkdir -p /mnt/measure && sudo chown "$(id -u):$(id -g)" /mnt/measure
+          sudo fallocate -l 16G /mnt/swapfile && sudo chmod 600 /mnt/swapfile
+          sudo mkswap -q /mnt/swapfile && sudo swapon /mnt/swapfile
+          cd /mnt/measure
+          curl -sSfL -o src.tar.gz https://github.com/surrealdb/surrealdb/archive/refs/tags/v4.0.2.tar.gz
+          echo "4ed71cdc155e61b56b7957ccaf04fe1b364617054de21f385adcfebcf8e180d9  src.tar.gz" | sha256sum -c
+          tar xzf src.tar.gz
+          cd surrealdb-4.0.2
+          patch -p1 -i "$GITHUB_WORKSPACE/scheme/lib/bash/surrealdb-4.0.2-advisories.patch"
+          features=$(grep -A1 '(define surrealdb-features' "$GITHUB_WORKSPACE/scheme/lib/surrealdb.scm" \
+                       | sed -n 's/^ *"\(.*\)")$/\1/p')
+          for drop in ${{ matrix.drop-features }}; do
+            features=$(echo ",$features," | sed "s/,$drop,/,/; s/^,//; s/,$//")
+          done
+          echo "features: $features"
+          echo "FEATURES=$features" >> "$GITHUB_ENV"
+      - name: Build
+        working-directory: /mnt/measure/surrealdb-4.0.2
+        run: |
+          "$GITHUB_WORKSPACE/bootstrap/log-memory.sh" &
+          export RUSTC_WRAPPER="$GITHUB_WORKSPACE/bootstrap/rustc-peak-memory.sh"
+          cargo build --release --locked --no-default-features --features "$FEATURES" --timings
+          if [ "${{ matrix.variant }}" = as-built ]; then
+            cargo test --release --locked --no-default-features --features "$FEATURES" \
+              --no-run --test cli_integration --test http_integration
+          fi
+      - name: Rank crates by peak memory
+        if: always()
+        run: |
+          {
+            echo "## ${{ matrix.variant }}: peak memory per rustc run"
+            echo
+            echo "Codegen units: ${{ matrix.codegen-units }}; features: \`$FEATURES\`"
+            echo
+            echo "| Peak MB | Crate | Kind | Seconds |"
+            echo "|---:|---|---|---:|"
+            sort -rn "$RSS_LOG" | head -n 30 \
+              | awk '{printf "| %d | %s | %s | %s |\n", $1 / 1024, $2, $3, $4}'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cp -r /mnt/measure/surrealdb-4.0.2/target/cargo-timings /mnt/measure/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: measure-${{ matrix.variant }}
+          path: |
+            /mnt/measure/rss.log
+            /mnt/measure/cargo-timings/
