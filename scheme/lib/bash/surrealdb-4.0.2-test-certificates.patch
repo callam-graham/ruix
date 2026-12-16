@@ -1,0 +1,14 @@
+--- a/tests/common/server.rs
++++ b/tests/common/server.rs
+@@ -142,6 +142,11 @@
+ 	let stderr = Stdio::from(File::create(&stderr_path).unwrap());
+ 
+ 	cmd.env_clear();
++	// ruix: the server's HTTP client refuses to start without CA
++	// certificates, and the build sandbox has them only at SSL_CERT_FILE.
++	if let Some(file) = std::env::var_os("SSL_CERT_FILE") {
++		cmd.env("SSL_CERT_FILE", file);
++	}
+ 	if let Some(v) = vars {
+ 		cmd.envs(v);
+ 	}

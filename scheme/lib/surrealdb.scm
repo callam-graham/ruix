@@ -24,28 +24,43 @@
 ;; after 2h20m on 2026-12-14, most likely out of memory: the build uses 16
 ;; codegen units, as upstream's own `profiling` profile does.
 ;;
+;; The server's HTTP client refuses to start without CA certificates, also
+;; in tests that use no network: the build has ca-certificates, as a service
+;; needs, and bash/surrealdb-4.0.2-test-certificates.patch passes
+;; SSL_CERT_FILE to the servers the tests start (their harness clears the
+;; environment).
+;;
 ;; Its end-to-end tests run in the build: the command-line and HTTP
 ;; integration suites, which start the built server and query it over
 ;; loopback. Not the core library's unit tests (a second build of the whole
 ;; database as a test binary).
 (import "build-system.scm")
+(import "ca-certificates.scm")
 (import "surrealdb-crates.scm")
 
 (include-text surrealdb-advisories-patch "bash/surrealdb-4.0.2-advisories.patch")
+(include-text surrealdb-test-certificates-patch "bash/surrealdb-4.0.2-test-certificates.patch")
 
 (define surrealdb-package "surrealdb-4.0.2")
 (define surrealdb-features
   "allocator,allocation-tracking,storage-mem,storage-surrealkv,jwks,http,graphql,gql,mcp,postgres,cli")
 
+(define surrealdb-certificates (string-append "ca-certificates-" ca-certificates-date))
+
 (define surrealdb
   (declarations
+   ca-certificates
    (cargo-package surrealdb-package "surrealdb-4.0.2.tar.gz"
                   "4ed71cdc155e61b56b7957ccaf04fe1b364617054de21f385adcfebcf8e180d9"
                   (list "https://github.com/surrealdb/surrealdb/archive/refs/tags/v4.0.2.tar.gz")
                   surrealdb-crates
-                  (patches surrealdb-advisories-patch)
+                  (patches surrealdb-advisories-patch surrealdb-test-certificates-patch)
+                  (build-inputs surrealdb-certificates)
                   (cargo-flags "--no-default-features" "--features" surrealdb-features)
                   (cargo-test-flags "--test" "cli_integration" "--test" "http_integration")
                   (build-environment (environment "SURREAL_BUILD_METADATA" "ruix")
+                                     (environment "SSL_CERT_FILE"
+                                                  (string-append "@input:" surrealdb-certificates
+                                                                 "/etc/ssl/certs/ca-certificates.crt"))
                                      (environment "CARGO_PROFILE_RELEASE_CODEGEN_UNITS" "16")))
    (security-identity surrealdb-package "cpe:2.3:a:surrealdb:surrealdb:4.0.2")))
