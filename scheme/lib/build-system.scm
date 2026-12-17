@@ -57,9 +57,12 @@
 ;;                                         (default: the workspace's default members)
 ;;   (unpack-in-build)                     unpack the archive in the build, not into
 ;;                                         the store first (sources naming store paths)
+;;   (crate-patches text ...)              patches to vendored crates, applied with
+;;                                         patch -p1 in the vendor directory, whose
+;;                                         entries are <name>-<version>/
 ;;
 ;; The archive must be .tar, .tar.gz or .tar.xz (the orchestrator's
-;; unpacker).
+;; unpacker); C packages may also use .tar.bz2, unpacked in the build.
 
 (import "tools-x86_64.scm")
 (import "system-x86_64.scm")
@@ -97,6 +100,7 @@
 (define (cargo-install-paths . paths) (%option "cargo-install-paths" paths))
 (define (cargo-packages . names) (%option "cargo-packages" names))
 (define (unpack-in-build) (%option "unpack-in-build" 1))
+(define (crate-patches . texts) (%option "crate-patches" texts))
 
 ;; The options each build system accepts, so a misplaced one is an error
 ;; rather than silently ignored.
@@ -236,7 +240,10 @@ src_unpack() {
                         (filter (lambda (t) (not (member t inputs))) defaults))))
     (declarations
      glibc-toolchain
-     (%build-step name archive sha256 urls (%get opts "source-directory" name)
+     ;; The orchestrator's unpacker has no bzip2: such archives are
+     ;; unpacked in the build.
+     ((if (%ends-with archive ".tar.bz2") %build-step-in-place %build-step)
+                  name archive sha256 urls (%get opts "source-directory" name)
                   (string-append build-common-sh script) tools env (list)
                   (%patch-files (%get opts "patches" (list))) (list)))))
 
@@ -268,18 +275,46 @@ src_unpack() {
 ;; statically linked against musl. `crates` is the list `ruix import
 ;; crates` writes from the package's Cargo.lock; every crate is pinned by
 ;; its crates.io checksum and vendored offline.
+;; Crate patches as step/crate-patches/NN.patch. Applying them is added
+;; to the script only when there are some, so other packages' builds are
+;; unchanged: cargo_vendor is wrapped (the crates' checksum files list no
+;; files, so patched crates still vendor).
+(define (%crate-patch-files texts)
+  (let loop ((rest texts) (n 1) (acc (list)))
+    (if (null? rest)
+        (reverse acc)
+        (loop (cdr rest) (+ n 1)
+              (cons (generated-file (string-append "step/crate-patches/" (if (< n 10) "0" "")
+                                                   (number->string n) ".patch")
+                                    (car rest))
+                    acc)))))
+(define %crate-patches-sh
+  "
+eval \"$(declare -f cargo_vendor | sed '1s/^cargo_vendor/cargo_vendor_unpatched/')\"
+cargo_vendor() {
+    cargo_vendor_unpatched
+    for p in \"${base_dir}\"/crate-patches/*.patch; do
+        echo \"ruix: applying crate patch $(basename \"${p}\")\"
+        patch -d \"${vendor}\" -p1 --no-backup-if-mismatch -i \"${p}\"
+    done
+}
+")
+
 (define (cargo-package name archive sha256 urls crates . options)
   (let* ((who (string-append "cargo-package " name))
          (opts (%check-options who (%options who options)
                                (list "patches" "prepare" "post-install" "build-environment" "source-directory"
                                      "without-tests" "build-inputs" "cargo-flags" "cargo-test-flags"
-                                     "cargo-install-paths" "cargo-packages" "unpack-in-build"))))
+                                     "cargo-install-paths" "cargo-packages" "unpack-in-build"
+                                     "crate-patches")))
+         (crate-patch-texts (%get opts "crate-patches" (list))))
     (declarations
      rust-bootstrap
      (apply declarations (map crate-source crates))
      ((if (equal? (%get opts "unpack-in-build" 0) 1) %build-step-in-place %build-step)
                   name archive sha256 urls (%get opts "source-directory" name)
-                  (string-append cargo-musl-sh build-common-sh cargo-build-sh)
+                  (string-append cargo-musl-sh build-common-sh cargo-build-sh
+                                 (if (null? crate-patch-texts) "" %crate-patches-sh))
                   (append (list system-musl "rustc-1.98.1" "gcc-13.4.0-shared") x86-new-tools
                           (%get opts "build-inputs" (list)))
                   (append
@@ -297,5 +332,6 @@ src_unpack() {
                          (environment "MUSL" (string-append "@input:" system-musl)))
                    (%get opts "build-environment" (list)))
                   (map crate-file crates)
-                  (%patch-files (%get opts "patches" (list)))
+                  (append (%patch-files (%get opts "patches" (list)))
+                          (%crate-patch-files crate-patch-texts))
                   system-musl-mounts))))

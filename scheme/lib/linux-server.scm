@@ -1,7 +1,8 @@
 ;; The server kernel (Phase 22): Linux 6.12.121 as R2.12 builds it
 ;; (linux-x86_64.scm), with the options service containers need added to
 ;; its configuration (bash/linux-server.sh): memory cgroups, so containers'
-;; memory limits work. R2.12's own kernel, whose outputs are recorded, is
+;; memory limits work, and (Phase 24) nf_tables and WireGuard, built in,
+;; for the firewall and tunnels. R2.12's own kernel, whose outputs are recorded, is
 ;; unchanged. Phase 25 revisits the kernel for real hardware.
 (import "linux-x86_64.scm")
 

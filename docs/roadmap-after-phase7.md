@@ -489,7 +489,34 @@ as an orchestrator of WebAssembly services, optional) is in
 - **Phase 24: network security.** A declarative nftables firewall service;
   WireGuard with Rosenpass (post-quantum key exchange, in Rust); mesh
   coordination reviewed then (innernet, or declared peers). Yggdrasil is
-  set aside (classical-only cryptography).
+  set aside (classical-only cryptography). Scope (2026-12-17):
+  - **Packages** (`scheme/lib/network-security.scm`, CI stage `services`):
+    - nftables 1.1.7 with libmnl and libnftnl;
+    - wireguard-tools;
+    - Rosenpass 0.2.3, with liboqs's bindings declared instead of
+      generated, and KyberSlash fixed;
+    - nf_tables and WireGuard built into the server kernel.
+  - **Service types** (`scheme/lib/services/network.scm`):
+    - `firewall-service-type`: rules declared and extended by other
+      services, loaded before services start, failing closed;
+    - `wireguard-service-type` with Rosenpass.
+  - **Mesh:** declared peers (`docs/mesh-review.md`).
+
+  *Gate:* `bootstrap/test-qemu-network.sh` boots two machines on the
+  server kernel on a private LAN. Each has the firewall and a WireGuard
+  interface to the other with Rosenpass. The checks:
+  - **Firewall:** the ruleset holds the WireGuard and Rosenpass ports its
+    extensions added. A port allowed only on `wg0` is dropped (and logged)
+    over the LAN while ICMP passes.
+  - **Before Rosenpass:** with one machine's Rosenpass keys withheld, the
+    tunnel carries no traffic, since the two sides have different random
+    preshared keys.
+  - **After Rosenpass:** once both machines have their keys, the
+    exchanged key is the preshared key on both sides. Traffic and the SSH
+    port pass through the tunnel, and Rosenpass runs as its own account
+    with only `CAP_NET_ADMIN`.
+  - **Key replacement:** two minutes later the key has been replaced on
+    both sides, and the tunnel still works.
 - **Phase 25: local infrastructure and hardware.** A local substitute
   server and builder for the homelab; the hardware-support check of the
   maintainer's machines (`bootstrap/hardware-report.py`; its reports stay

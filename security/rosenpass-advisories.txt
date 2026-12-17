@@ -1,0 +1,20 @@
+# Crate advisories in Rosenpass 0.2.3's Cargo.lock (after
+# scheme/lib/bash/rosenpass-0.2.3-advisories.patch) that have no
+# semver-compatible fix (scheme/lib/network-security.scm).
+#
+#   ruix lint --cve --cargo-lock Cargo.lock --baseline security/rosenpass-advisories.txt
+
+# zip 8.6.0 (extraction: symlinks and permissions outside the destination,
+# unchecked AES entries, large preallocations, local-header names; fixed in
+# zip 9). It is a build dependency of libsodium-sys-stable, used only to
+# unpack libsodium's precompiled MinGW archive on Windows. Here
+# libsodium-sys-stable finds libsodium through pkg-config (Rosenpass enables
+# use-pkg-config) and returns before that code, which never runs.
+RUSTSEC-2026-0367
+RUSTSEC-2026-0368
+RUSTSEC-2026-0369
+RUSTSEC-2026-0429
+RUSTSEC-2026-0545
+RUSTSEC-2026-0546
+RUSTSEC-2026-0547
+RUSTSEC-2026-0548

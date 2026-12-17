@@ -1,0 +1,307 @@
+;; Network security services (Phase 24): a declarative nftables firewall,
+;; WireGuard tunnels, and Rosenpass's post-quantum key exchange for them.
+;; The packages are in scheme/lib/network-security.scm, which the
+;; operating system's definitions must include, and the kernel must have
+;; nf_tables and WireGuard (linux-6.12.121-server).
+;;
+;;   (service firewall-service-type
+;;            (firewall-configuration
+;;             (allow-tcp 22)
+;;             (on-interface "wg0" (allow-tcp 9100))
+;;             (from-addresses (list "192.168.1.0/24") (allow-tcp 8080))))
+;;
+;; The firewall drops what it does not allow: incoming packets other than
+;; replies (connection tracking), loopback, essential ICMP and ICMPv6, DHCP
+;; replies, and the rules given; forwarded packets; outgoing packets are
+;; allowed. Dropped packets are logged (rate-limited) to the kernel log
+;; with the prefix "ruix-firewall: ". Other service types add rules by
+;; extending firewall-service-type (wireguard-service-type opens its UDP
+;; ports). The ruleset is /etc/nftables.conf, loaded atomically at boot,
+;; before any service starts, and at every switch; if it cannot be loaded
+;; the fallback ruleset (/etc/nftables-fallback.conf: loopback and replies
+;; only) is loaded instead, so the machine fails closed.
+;;
+;;   (service wireguard-service-type
+;;            (wireguard-interface "wg0" (list "10.77.0.1/24") 51820
+;;              (list (wireguard-peer "b" "<b's WireGuard public key>" (list "10.77.0.2/32")
+;;                                    (peer-endpoint "192.168.77.2:51820")
+;;                                    (rosenpass-peer b-rosenpass-key "192.168.77.2:9999")))
+;;              (rosenpass-port 9999)))
+;;
+;; The interface's private key is the secret
+;; /run/secrets/wireguard/<interface>.key (`wg genkey`), sent with `ruix
+;; deploy --secrets`. With (rosenpass-port N), Rosenpass runs for the
+;; interface as the rosenpass account, exchanging a post-quantum key
+;; (Classic McEliece and Kyber) with every peer that has a
+;; (rosenpass-peer KEY ENDPOINT) and setting it, every two minutes, as
+;; WireGuard's preshared key for that peer; until the first exchange each
+;; such peer has a random preshared key, so no traffic passes without the
+;; post-quantum key. Its keys (`rosenpass gen-keys --secret-key S
+;; --public-key P`) are the secrets /run/secrets/rosenpass-<interface>/
+;; secret-key and public-key; a peer's public key (524160 bytes) is given
+;; as its base64 text (`base64 -w0 P`, read with include-text).
+
+(define network-busybox "busybox-1.38.0")
+(define (%nbb) (file-append network-busybox "/bin/busybox"))
+(define %nftables-package "nftables-1.1.7")
+(define %wireguard-tools-package "wireguard-tools-1.0.20260223")
+(define %rosenpass-package "rosenpass-0.2.3")
+(define (%nft) (file-append %nftables-package "/sbin/nft"))
+(define (%wg) (file-append %wireguard-tools-package "/bin/wg"))
+
+;; --- The firewall.
+
+;; Rules: each is a list of nft rule lines (strings).
+(define (%ports ports)
+  (if (= (length ports) 1)
+      (number->string (car ports))
+      (string-append "{ " (string-join (map number->string ports) ", ") " }")))
+(define (allow-tcp . ports) (list (string-append "tcp dport " (%ports ports) " accept")))
+(define (allow-udp . ports) (list (string-append "udp dport " (%ports ports) " accept")))
+;; A raw nft rule line, for what the forms above do not cover.
+(define (nft-rule text) (list (string-field "nft rule" text)))
+(define (%prefix-rules prefix rules)
+  (map (lambda (line) (string-append prefix " " line)) (apply append rules)))
+(define (on-interface name . rules)
+  (%prefix-rules (string-append "iifname \"" (string-field "interface" name) "\"") rules))
+(define (%contains-colon? text)
+  (let loop ((i 0))
+    (cond ((= i (string-length text)) #f)
+          ((equal? (substring text i (+ i 1)) ":") #t)
+          (else (loop (+ i 1))))))
+;; Only from these addresses or networks (IPv4 and IPv6 may be mixed).
+(define (from-addresses addresses . rules)
+  (let ((v4 (filter (lambda (a) (not (%contains-colon? a))) addresses))
+        (v6 (filter %contains-colon? addresses))
+        (set (lambda (items) (string-append "{ " (string-join items ", ") " }"))))
+    (append (if (null? v4) (list) (%prefix-rules (string-append "ip saddr " (set v4)) rules))
+            (if (null? v6) (list) (%prefix-rules (string-append "ip6 saddr " (set v6)) rules)))))
+
+(define (firewall-configuration . rules) (list "firewall-configuration" (apply append rules)))
+
+(define (%lines-indented lines)
+  (apply string-append (map (lambda (l) (string-append "        " l "\n")) lines)))
+
+(define (%ruleset rules)
+  (string-append
+   "# Written by ruix's firewall-service-type (scheme/lib/services/network.scm).\n"
+   "flush ruleset\n"
+   "table inet ruix-firewall {\n"
+   "    chain input {\n"
+   "        type filter hook input priority filter; policy drop;\n"
+   (%lines-indented
+    (append
+     (list "ct state established,related accept"
+           "ct state invalid drop"
+           "iif \"lo\" accept"
+           "icmp type { echo-request, destination-unreachable, time-exceeded, parameter-problem } accept"
+           "icmpv6 type { echo-request, destination-unreachable, packet-too-big, time-exceeded, parameter-problem, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } accept"
+           ;; DHCP's replies are not tracked as replies (the request was a
+           ;; broadcast).
+           "udp sport 67 udp dport 68 accept")
+     rules
+     (list "limit rate 10/second burst 20 packets log prefix \"ruix-firewall: \" level info")))
+   "    }\n"
+   "    chain forward {\n"
+   "        type filter hook forward priority filter; policy drop;\n"
+   "    }\n"
+   "    chain output {\n"
+   "        type filter hook output priority filter; policy accept;\n"
+   "    }\n"
+   "}\n"))
+
+(define %fallback-ruleset
+  (string-append
+   "# Loaded when /etc/nftables.conf could not be: loopback and replies only.\n"
+   "flush ruleset\n"
+   "table inet ruix-firewall {\n"
+   "    chain input {\n"
+   "        type filter hook input priority filter; policy drop;\n"
+   "        ct state established,related accept\n"
+   "        iif \"lo\" accept\n"
+   "    }\n"
+   "    chain forward {\n"
+   "        type filter hook forward priority filter; policy drop;\n"
+   "    }\n"
+   "}\n"))
+
+(define firewall-service-type
+  (service-type
+   "firewall"
+   (list
+    (service-extension etc-service-type
+      (lambda (c)
+        (list (etc-file "/etc/nftables.conf" (%ruleset (cadr c)))
+              (etc-file "/etc/nftables-fallback.conf" %fallback-ruleset))))
+    (service-extension activation-service-type
+      (lambda (c)
+        (let ((bb (%nbb)) (nft (%nft)))
+          (list (activation-program "firewall"
+                  (list bb "sh" "-c"
+                        (string-append
+                         nft " -f /etc/nftables.conf && exit 0; "
+                         "echo 'ruix-firewall: /etc/nftables.conf did not load; loading the fallback ruleset' >&2; "
+                         nft " -f /etc/nftables-fallback.conf; exit 1"))))))))
+   ;; Extensions are lists of rules, appended after the configuration's.
+   (lambda (extensions) (apply append extensions))
+   (lambda (c rules) (list "firewall-configuration" (append (cadr c) rules)))
+   (firewall-configuration)))
+
+;; --- WireGuard and Rosenpass.
+
+(define (peer-endpoint address) (%option "endpoint" (string-field "endpoint" address)))
+(define (persistent-keepalive seconds) (%option "keepalive" seconds))
+;; `public-key-base64`: the peer's Rosenpass public key as base64 text.
+(define (rosenpass-peer public-key-base64 endpoint)
+  (%option "rosenpass" (list (string-field "Rosenpass public key" public-key-base64)
+                             (string-field "Rosenpass endpoint" endpoint))))
+(define (wireguard-peer name public-key allowed-ips . options)
+  (list "wireguard-peer" (string-field "peer name" name) (string-field "public key" public-key)
+        (list-field "allowed IPs" allowed-ips)
+        (%options (string-append "wireguard-peer " name) options)))
+(define (rosenpass-port port) (%option "rosenpass-port" port))
+(define (rosenpass-listen-address address) (%option "rosenpass-listen" (string-field "listen address" address)))
+(define (wireguard-interface name addresses port peers . options)
+  (list "wireguard-interface" (string-field "interface" name) (list-field "addresses" addresses)
+        port (list-field "peers" peers) (%options (string-append "wireguard-interface " name) options)))
+
+(define (%wg-name c) (list-ref c 1))
+(define (%wg-addresses c) (list-ref c 2))
+(define (%wg-port c) (list-ref c 3))
+(define (%wg-peers c) (list-ref c 4))
+(define (%wg-opts c) (list-ref c 5))
+(define (%peer-name p) (list-ref p 1))
+(define (%peer-key p) (list-ref p 2))
+(define (%peer-ips p) (list-ref p 3))
+(define (%peer-opts p) (list-ref p 4))
+(define (%rosenpass-peers c)
+  (filter (lambda (p) (not (equal? (%get (%peer-opts p) "rosenpass" "") ""))) (%wg-peers c)))
+(define (%uses-rosenpass? c) (not (equal? (%get (%wg-opts c) "rosenpass-port" 0) 0)))
+(define (%wg-key c) (string-append "/run/secrets/wireguard/" (%wg-name c) ".key"))
+(define (%rp-name c) (string-append "rosenpass-" (%wg-name c)))
+(define (%rp-secrets c) (string-append "/run/secrets/" (%rp-name c)))
+(define (%rp-state c) (string-append "/run/" (%rp-name c)))
+(define (%rp-etc c) (string-append "/etc/" (%rp-name c)))
+
+;; The one-shot service bringing the interface up: the interface, its
+;; key and port, its peers (a random preshared key for Rosenpass's), its
+;; addresses, and routes to the peers' allowed IPs.
+(define (%wg-up c)
+  (let* ((bb (%nbb)) (wg (%wg)) (dev (%wg-name c)))
+    (string-append
+     bb " ip link delete " dev " 2>/dev/null; set -e; "
+     bb " ip link add " dev " type wireguard; "
+     wg " set " dev " private-key " (%wg-key c) " listen-port " (number->string (%wg-port c)) "; "
+     (apply string-append
+            (map (lambda (p)
+                   (let ((o (%peer-opts p)))
+                     (string-append
+                      wg " set " dev " peer " (%peer-key p)
+                      " allowed-ips " (string-join (%peer-ips p) ",")
+                      (let ((e (%get o "endpoint" ""))) (if (equal? e "") "" (string-append " endpoint " e)))
+                      (let ((k (%get o "keepalive" 0)))
+                        (if (equal? k 0) "" (string-append " persistent-keepalive " (number->string k))))
+                      "; "
+                      (if (equal? (%get o "rosenpass" "") "")
+                          ""
+                          (string-append bb " head -c 32 /dev/urandom | " bb " base64 | "
+                                         wg " set " dev " peer " (%peer-key p) " preshared-key /dev/stdin; ")))))
+                 (%wg-peers c)))
+     (apply string-append
+            (map (lambda (a) (string-append bb " ip address add " a " dev " dev "; ")) (%wg-addresses c)))
+     bb " ip link set " dev " up; "
+     (apply string-append
+            (map (lambda (ip) (string-append bb " ip route replace " ip " dev " dev "; "))
+                 (apply append (map %peer-ips (%wg-peers c))))))))
+
+(define (%toml-string s) (string-append "\"" s "\""))
+(define (%rp-config c)
+  (let ((opts (%wg-opts c)))
+    (string-append
+     "# Written by ruix's wireguard-service-type (scheme/lib/services/network.scm).\n"
+     "public_key = " (%toml-string (string-append (%rp-secrets c) "/public-key")) "\n"
+     "secret_key = " (%toml-string (string-append (%rp-secrets c) "/secret-key")) "\n"
+     "listen = [" (%toml-string (string-append (%get opts "rosenpass-listen" "0.0.0.0") ":"
+                                               (number->string (%get opts "rosenpass-port" 0))))
+     "]\n"
+     "verbosity = \"Verbose\"\n"
+     (apply string-append
+            (map (lambda (p)
+                   (string-append
+                    "\n[[peers]]\n"
+                    "public_key = " (%toml-string (string-append (%rp-state c) "/" (%peer-name p) ".pk")) "\n"
+                    "endpoint = " (%toml-string (cadr (%get (%peer-opts p) "rosenpass" ""))) "\n"
+                    "device = " (%toml-string (%wg-name c)) "\n"
+                    "peer = " (%toml-string (%peer-key p)) "\n"))
+                 (%rosenpass-peers c))))))
+
+;; Rosenpass: decode the peers' public keys, then exchange keys.
+(define (%rp-start c)
+  (let ((bb (%nbb)))
+    (string-append
+     "set -e; "
+     (apply string-append
+            (map (lambda (p)
+                   (string-append bb " base64 -d < " (%rp-etc c) "/" (%peer-name p) ".pk.b64 > "
+                                  (%rp-state c) "/" (%peer-name p) ".pk; "))
+                 (%rosenpass-peers c)))
+     "exec " (file-append %rosenpass-package "/bin/rosenpass") " exchange-config " (%rp-etc c) "/config.toml")))
+
+(define wireguard-service-type
+  (service-type
+   "wireguard"
+   (list
+    (service-extension steelman-root-service-type
+      (lambda (c)
+        (let ((bb (%nbb)) (dev (%wg-name c)))
+          (append
+           (list (steelman-service (string-append "wireguard-" dev)
+                   (list bb "sh" "-c" (%wg-up c))
+                   (user "root") (capabilities "net_admin") (one-shot)
+                   (secrets (%wg-key c)) (requirement "networking")
+                   (stop-command bb "ip" "link" "delete" dev)))
+           (if (%uses-rosenpass? c)
+               (list (steelman-service (%rp-name c)
+                       (list bb "sh" "-c" (%rp-start c))
+                       (user "rosenpass") (capabilities "net_admin")
+                       (environment-variables
+                        (list (list "PATH" (string-append (file-append %wireguard-tools-package "/bin")
+                                                          ":" (file-append network-busybox "/bin")))))
+                       (writable-paths (%rp-state c))
+                       (secrets (string-append (%rp-secrets c) "/secret-key")
+                                (string-append (%rp-secrets c) "/public-key"))
+                       (requirement (string-append "wireguard-" dev))))
+               (list))))))
+    (service-extension secret-service-type
+      (lambda (c)
+        (append (list (secret (%wg-key c) "root" "root" 256))
+                (if (%uses-rosenpass? c)
+                    (list (secret (string-append (%rp-secrets c) "/secret-key") "rosenpass" "rosenpass" 256)
+                          (secret (string-append (%rp-secrets c) "/public-key") "rosenpass" "rosenpass" 256))
+                    (list)))))
+    (service-extension etc-service-type
+      (lambda (c)
+        (if (%uses-rosenpass? c)
+            (cons (etc-file (string-append (%rp-etc c) "/config.toml") (%rp-config c))
+                  (map (lambda (p)
+                         (etc-file (string-append (%rp-etc c) "/" (%peer-name p) ".pk.b64")
+                                   (car (%get (%peer-opts p) "rosenpass" ""))))
+                       (%rosenpass-peers c)))
+            (list))))
+    (service-extension activation-service-type
+      (lambda (c)
+        (if (%uses-rosenpass? c)
+            (list (create-directory (%rp-state c) 448 (owner "rosenpass") (group "rosenpass")))
+            (list))))
+    (service-extension account-service-type
+      (lambda (c)
+        (if (%uses-rosenpass? c)
+            (list (user-group "rosenpass" 124) (user-account "rosenpass" 124 "rosenpass" "/var/empty"))
+            (list))))
+    (service-extension firewall-service-type
+      (lambda (c)
+        (append (allow-udp (%wg-port c))
+                (if (%uses-rosenpass? c) (allow-udp (%get (%wg-opts c) "rosenpass-port" 0)) (list))))))
+   (%refuse-extensions "wireguard")
+   (%refuse-extensions "wireguard")
+   (list)))

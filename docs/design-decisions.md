@@ -187,6 +187,14 @@ cost.
 **No hypervisor layer** (decided 2026-12-11).
 - The homelab runs its services directly on one or a few ruix machines, isolated as ruix service containers behind a reverse proxy, instead of virtual machines under Proxmox.
 
+**The firewall is part of the operating-system and fails closed** (Phase 24, 2026-12-17).
+- *Guix:* `nftables-service-type` loads a ruleset file the user writes (a default one allows SSH), as a Shepherd service.
+- *ruix:* `firewall-service-type` generates the nftables ruleset from declared rules, and other service types add their own (WireGuard opens its ports). It is loaded at activation, before any service starts. If it fails to load, a fallback ruleset is loaded instead, allowing only loopback and replies.
+
+**WireGuard peers are declared, with Rosenpass for post-quantum keys** (Phase 24, 2026-12-17; `docs/mesh-review.md`).
+- *Guix:* `wireguard-service-type` declares peers too, but with classical keys only.
+- *ruix:* a peer with a `rosenpass-peer` gets its WireGuard preshared key from Rosenpass. Until the first exchange the preshared key is random, so the tunnel carries nothing without the post-quantum key. There is no coordination server: the signed channel is the source of peers. None that were reviewed (innernet, Headscale, NetBird, Nebula) supports a post-quantum exchange.
+
 ## Direction
 
 **ruix as an orchestrator of WebAssembly services** (the maintainer's long-term aim, recorded 2026-12-11).

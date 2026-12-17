@@ -212,6 +212,14 @@ selah, the media server (public, github.com/callam-graham/selah), is the
 first of those apps packaged here: `scheme/lib/selah.scm`, service type
 `scheme/lib/services/selah.scm`, example `scheme/systems/media.scm`, CI
 stage `apps`. Its web interface is a prebuilt file of its release.
+Phase 24 (network security, `docs/manual/src/network.md`): packages in
+`scheme/lib/network-security.scm` (nftables, wireguard-tools, Rosenpass
+0.2.3 with `(crate-patches ...)` replacing oqs-sys's bindgen step and
+fixing KyberSlash; CI stage `services`), nf_tables and WireGuard in the
+server kernel, `firewall-service-type` and `wireguard-service-type` with
+Rosenpass (`scheme/lib/services/network.scm`, example
+`scheme/systems/vpn.scm`), declared peers (`docs/mesh-review.md`); gate
+`bootstrap/test-qemu-network.sh` (two QEMU machines on a socket LAN).
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
