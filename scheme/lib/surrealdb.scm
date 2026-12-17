@@ -32,7 +32,11 @@
 ;;
 ;; Its end-to-end tests run in the build: the command-line and HTTP
 ;; integration suites, which start the built server and query it over
-;; loopback. Not the core library's unit tests (a second build of the whole
+;; loopback. Two are skipped: test_capabilities runs an embedded JavaScript
+;; function (no scripting here), and test_server_second_signal_handling
+;; waits for a query in the server's TRACE log, which a release build
+;; compiles out (tracing's release_max_level_debug, upstream's own choice).
+;; Not the core library's unit tests (a second build of the whole
 ;; database as a test binary).
 (import "build-system.scm")
 (import "ca-certificates.scm")
@@ -57,7 +61,9 @@
                   (patches surrealdb-advisories-patch surrealdb-test-certificates-patch)
                   (build-inputs surrealdb-certificates)
                   (cargo-flags "--no-default-features" "--features" surrealdb-features)
-                  (cargo-test-flags "--test" "cli_integration" "--test" "http_integration")
+                  (cargo-test-flags "--test" "cli_integration" "--test" "http_integration"
+                                    "--" "--skip" "test_capabilities"
+                                    "--skip" "test_server_second_signal_handling")
                   (build-environment (environment "SURREAL_BUILD_METADATA" "ruix")
                                      (environment "SSL_CERT_FILE"
                                                   (string-append "@input:" surrealdb-certificates
