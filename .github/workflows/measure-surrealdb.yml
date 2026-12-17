@@ -12,6 +12,12 @@ name: measure-surrealdb
 
 on:
   workflow_dispatch:
+    inputs:
+      variant:
+        description: Only this variant (else all three)
+        type: choice
+        default: all
+        options: [all, as-built, one-codegen-unit, fewer-features]
 
 permissions:
   contents: read
@@ -21,22 +27,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - variant: as-built
-            codegen-units: 16
-            drop-features: ""
-          - variant: one-codegen-unit
-            codegen-units: 1
-            drop-features: ""
-          - variant: fewer-features
-            codegen-units: 16
-            drop-features: "graphql gql mcp postgres"
+        variant: ${{ fromJSON(inputs.variant == 'all' && '["as-built","one-codegen-unit","fewer-features"]' || format('["{0}"]', inputs.variant)) }}
     name: ${{ matrix.variant }}
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
       CARGO_BUILD_JOBS: 2
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ matrix.codegen-units }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ matrix.variant == 'one-codegen-unit' && '1' || '16' }}
+      DROP_FEATURES: ${{ matrix.variant == 'fewer-features' && 'graphql gql mcp postgres' || '' }}
       SURREAL_BUILD_METADATA: ruix
       RSS_LOG: /mnt/measure/rss.log
     steps:
@@ -56,7 +54,7 @@ jobs:
           patch -p1 -i "$GITHUB_WORKSPACE/scheme/lib/bash/surrealdb-4.0.2-advisories.patch"
           features=$(grep -A1 '(define surrealdb-features' "$GITHUB_WORKSPACE/scheme/lib/surrealdb.scm" \
                        | sed -n 's/^ *"\(.*\)")$/\1/p')
-          for drop in ${{ matrix.drop-features }}; do
+          for drop in $DROP_FEATURES; do
             features=$(echo ",$features," | sed "s/,$drop,/,/; s/^,//; s/,$//")
           done
           echo "features: $features"
@@ -68,7 +66,9 @@ jobs:
           export RUSTC_WRAPPER="$GITHUB_WORKSPACE/bootstrap/rustc-peak-memory.sh"
           cargo build --release --locked --no-default-features --features "$FEATURES" --timings
           if [ "${{ matrix.variant }}" = as-built ]; then
-            cargo test --release --locked --no-default-features --features "$FEATURES" \
+            # One at a time: two jobs at a time lost the runner (2026-12-17),
+            # most likely linking two test binaries at once.
+            CARGO_BUILD_JOBS=1 cargo test --release --locked --no-default-features --features "$FEATURES" \
               --no-run --test cli_integration --test http_integration
           fi
       - name: Rank crates by peak memory
@@ -77,7 +77,7 @@ jobs:
           {
             echo "## ${{ matrix.variant }}: peak memory per rustc run"
             echo
-            echo "Codegen units: ${{ matrix.codegen-units }}; features: \`$FEATURES\`"
+            echo "Codegen units: $CARGO_PROFILE_RELEASE_CODEGEN_UNITS; features: \`$FEATURES\`"
             echo
             echo "| Peak MB | Crate | Kind | Seconds |"
             echo "|---:|---|---|---:|"
