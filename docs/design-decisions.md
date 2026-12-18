@@ -193,7 +193,15 @@ cost.
 
 **WireGuard peers are declared, with Rosenpass for post-quantum keys** (Phase 24, 2026-12-17; `docs/mesh-review.md`).
 - *Guix:* `wireguard-service-type` declares peers too, but with classical keys only.
-- *ruix:* a peer with a `rosenpass-peer` gets its WireGuard preshared key from Rosenpass. Until the first exchange the preshared key is random, so the tunnel carries nothing without the post-quantum key. There is no coordination server: the signed channel is the source of peers. None that were reviewed (innernet, Headscale, NetBird, Nebula) supports a post-quantum exchange.
+- *ruix:* a peer with a `rosenpass-peer` gets its WireGuard preshared key from Rosenpass. Until the first exchange the preshared key is random, so the tunnel carries nothing without the post-quantum key. There is no coordination server: each machine's operating-system lists its own peers, delivered like the rest of its configuration (signed channel, `ruix deploy`). None that were reviewed (innernet, Headscale, NetBird, Nebula) supports a post-quantum exchange.
+
+**Every WireGuard peer must have a post-quantum preshared key** (Phase 25, 2026-12-18).
+- *Guix:* a peer's `preshared-key` is optional.
+- *ruix:* a `wireguard-interface` is refused at evaluation if a peer has neither Rosenpass (`rosenpass-peer`) nor a static preshared key (`preshared-key`, a secret). Devices that cannot run Rosenpass, such as phones, use a static key, made with `ruix wireguard peer`, which also writes the device's configuration and a QR code for it.
+
+**Several interfaces are one networking service** (Phase 25, 2026-12-18).
+- *Guix:* `static-networking-service-type` declares addresses, links (VLANs, bridges) and routes; DHCP is a separate service type.
+- *ruix:* `networking-service-type` declares interfaces (named by MAC address), VLANs, bridges, static addresses and routes, and which interfaces use DHCP, each of those getting its own client service. It also turns on forwarding for routers.
 
 ## Direction
 

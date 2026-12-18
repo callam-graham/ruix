@@ -2269,6 +2269,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "qrcode"
+version = "0.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ace1a365f55004297f2cf24acfd96d02966246ca423385273b58a7dc873ee14d"
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2576,10 +2582,12 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "libc",
+ "qrcode",
  "reqwest",
  "ruix-builder",
  "ruix-channel",
  "ruix-common",
+ "ruix-crypto",
  "ruix-evaluator",
  "ruix-store",
  "ruix-substitute",
@@ -2606,6 +2614,7 @@ dependencies = [
 name = "ruix-crypto"
 version = "0.1.0"
 dependencies = [
+ "curve25519-dalek",
  "ed25519-dalek",
  "libcrux-ml-dsa",
  "sha2 0.10.9",

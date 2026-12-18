@@ -357,6 +357,22 @@ ruix linkage <store-path | module.scm>... [--closure] [--files] [--store <direct
 
 Report whether outputs are statically linked or load libraries at run time, and against which C library (glibc or musl); --closure covers their whole run-time closure, --files lists every ELF file.
 
+### `ruix wireguard keypair`
+
+```text
+ruix wireguard keypair --secrets <directory> --interface <name>
+```
+
+Write a WireGuard interface's private key to <directory>/wireguard/<name>.key (for ruix deploy --secrets) and print its public key. Never replaces an existing key.
+
+### `ruix wireguard peer`
+
+```text
+ruix wireguard peer <name> --secrets <directory> --interface <name> --address <address/prefix>[,...] --endpoint <host:port> [--server-public-key <key>] [--allowed-ips <networks>] [--dns <servers>] [--keepalive <seconds>] [--out <directory>] [--qr]
+```
+
+Make a device's WireGuard keys and a static post-quantum preshared key: write the device's configuration to <out>/<name>.conf, the preshared key to <directory>/wireguard/<interface>/<name>.psk, and print the wireguard-peer to declare; --qr also prints the configuration as a QR code for phone apps. The server's public key comes from the interface's key in <directory> unless given. AllowedIPs defaults to all traffic.
+
 ### `ruix closure`
 
 ```text

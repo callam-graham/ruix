@@ -12,8 +12,19 @@
 ;;
 ;; The firewall drops what it does not allow: incoming packets other than
 ;; replies (connection tracking), loopback, essential ICMP and ICMPv6, DHCP
-;; replies, and the rules given; forwarded packets; outgoing packets are
-;; allowed. Dropped packets are logged (rate-limited) to the kernel log
+;; replies, and the rules given; forwarded packets other than replies and
+;; the forward rules; outgoing packets are allowed.
+;;
+;; A router (Phase 25) adds forward rules, NAT and port forwards:
+;;
+;;   (firewall-configuration
+;;    (on-interface "lan" (allow-udp 53 67) (allow-tcp 22 53))
+;;    (forward (on-interface "lan" (to-interface "wan" (allow-all)))
+;;             (on-interface "wg0" (allow-all)))
+;;    (masquerade "wan")
+;;    (port-forward "wan" "tcp" 443 "192.168.10.5"))
+;;
+;; Dropped packets are logged (rate-limited) to the kernel log
 ;; with the prefix "ruix-firewall: ". Other service types add rules by
 ;; extending firewall-service-type (wireguard-service-type opens its UDP
 ;; ports). The ruleset is /etc/nftables.conf, loaded atomically at boot,
@@ -27,6 +38,16 @@
 ;;                                    (peer-endpoint "192.168.77.2:51820")
 ;;                                    (rosenpass-peer b-rosenpass-key "192.168.77.2:9999")))
 ;;              (rosenpass-port 9999)))
+;;
+;; Every peer needs a post-quantum preshared key, and the interface is
+;; refused at evaluation without one: either Rosenpass's (below) or a
+;; static one, (preshared-key), the secret
+;; /run/secrets/wireguard/<interface>/<peer>.psk, for devices that cannot
+;; run Rosenpass, such as phones. `ruix wireguard peer` makes such a
+;; device's keys and configuration (and a QR code for phone apps).
+;;
+;;   (wireguard-peer "phone" "<the phone's public key>" (list "10.77.0.3/32")
+;;                   (preshared-key))
 ;;
 ;; The interface's private key is the secret
 ;; /run/secrets/wireguard/<interface>.key (`wg genkey`), sent with `ruix
@@ -60,10 +81,44 @@
 (define (allow-udp . ports) (list (string-append "udp dport " (%ports ports) " accept")))
 ;; A raw nft rule line, for what the forms above do not cover.
 (define (nft-rule text) (list (string-field "nft rule" text)))
+;; A rule line is a string (the input chain) or (chain line), for the
+;; forward chain and the NAT chains; prefixes apply to both.
 (define (%prefix-rules prefix rules)
-  (map (lambda (line) (string-append prefix " " line)) (apply append rules)))
+  (map (lambda (line)
+         (if (string? line)
+             (string-append prefix " " line)
+             (list (car line) (string-append prefix " " (cadr line)))))
+       (apply append rules)))
+(define (%in-chain chain rules)
+  (map (lambda (line) (list chain (if (string? line) line (cadr line)))) (apply append rules)))
 (define (on-interface name . rules)
   (%prefix-rules (string-append "iifname \"" (string-field "interface" name) "\"") rules))
+;; Only packets leaving by this interface (for forward rules).
+(define (to-interface name . rules)
+  (%prefix-rules (string-append "oifname \"" (string-field "interface" name) "\"") rules))
+;; Accept whatever the enclosing forms match.
+(define (allow-all) (list "accept"))
+;; Rules for forwarded packets (a router): (forward (on-interface "lan"
+;; (to-interface "wan" (allow-all)))). Replies are always forwarded.
+(define (forward . rules) (%in-chain "forward" rules))
+;; Masquerade (source NAT) what leaves by `interface`.
+(define (masquerade interface)
+  (list (list "postrouting" (string-append "oifname \"" (string-field "interface" interface) "\" masquerade"))))
+;; Forward `port` arriving on `interface` to `address`:`to-port`
+;; (`protocol` is "tcp" or "udp"), and let it through the forward chain.
+(define (port-forward interface protocol port address . to-port)
+  (let* ((to (if (null? to-port) port (car to-port)))
+         (v6 (%contains-colon? address))
+         (family (if v6 "ip6" "ip"))
+         (target (if v6 (string-append "[" address "]:" (number->string to))
+                     (string-append address ":" (number->string to)))))
+    (if (not (member protocol (list "tcp" "udp"))) (error "port-forward: protocol must be \"tcp\" or \"udp\""))
+    (list (list "prerouting"
+                (string-append "iifname \"" (string-field "interface" interface) "\" " protocol
+                               " dport " (number->string port) " dnat " family " to " target))
+          (list "forward"
+                (string-append "iifname \"" interface "\" " family " daddr " address " " protocol
+                               " dport " (number->string to) " ct status dnat accept")))))
 (define (%contains-colon? text)
   (let loop ((i 0))
     (cond ((= i (string-length text)) #f)
@@ -82,7 +137,14 @@
 (define (%lines-indented lines)
   (apply string-append (map (lambda (l) (string-append "        " l "\n")) lines)))
 
-(define (%ruleset rules)
+(define (%chain-lines rules chain)
+  (map cadr (filter (lambda (r) (and (list? r) (equal? (car r) chain))) rules)))
+
+(define (%ruleset all-rules)
+  (let* ((rules (filter string? all-rules))
+         (forward-rules (%chain-lines all-rules "forward"))
+         (pre (%chain-lines all-rules "prerouting"))
+         (post (%chain-lines all-rules "postrouting")))
   (string-append
    "# Written by ruix's firewall-service-type (scheme/lib/services/network.scm).\n"
    "flush ruleset\n"
@@ -104,11 +166,31 @@
    "    }\n"
    "    chain forward {\n"
    "        type filter hook forward priority filter; policy drop;\n"
+   (%lines-indented
+    (append
+     (list "ct state established,related accept"
+           "ct state invalid drop")
+     forward-rules
+     (if (null? forward-rules)
+         (list)
+         (list "limit rate 10/second burst 20 packets log prefix \"ruix-firewall-forward: \" level info"))))
    "    }\n"
    "    chain output {\n"
    "        type filter hook output priority filter; policy accept;\n"
    "    }\n"
-   "}\n"))
+   (if (null? pre)
+       ""
+       (string-append "    chain prerouting {\n"
+                      "        type nat hook prerouting priority dstnat; policy accept;\n"
+                      (%lines-indented pre)
+                      "    }\n"))
+   (if (null? post)
+       ""
+       (string-append "    chain postrouting {\n"
+                      "        type nat hook postrouting priority srcnat; policy accept;\n"
+                      (%lines-indented post)
+                      "    }\n"))
+   "}\n")))
 
 (define %fallback-ruleset
   (string-append
@@ -155,15 +237,47 @@
 (define (rosenpass-peer public-key-base64 endpoint)
   (%option "rosenpass" (list (string-field "Rosenpass public key" public-key-base64)
                              (string-field "Rosenpass endpoint" endpoint))))
+;; The peer's static preshared key: the secret
+;; /run/secrets/wireguard/<interface>/<peer>.psk (`wg genpsk`, or `ruix
+;; wireguard peer`), for peers that cannot run Rosenpass (phones).
+(define (preshared-key) (%option "psk" 1))
+;; A WireGuard key: 32 bytes in base64 (44 characters ending in "="); it
+;; goes into the service's shell command, so nothing else is accepted.
+(define %base64-chars "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+(define (%base64-char? c) (string-contains? %base64-chars c))
+(define (%wireguard-key who key)
+  (if (and (string? key) (= (string-length key) 44)
+           (equal? (substring key 43 44) "=")
+           (null? (filter (lambda (i) (not (%base64-char? (substring key i (+ i 1))))) (range 0 43))))
+      key
+      (error (string-append who ": expected a WireGuard public key (44 characters of base64, as wg pubkey prints)"))))
 (define (wireguard-peer name public-key allowed-ips . options)
-  (list "wireguard-peer" (string-field "peer name" name) (string-field "public key" public-key)
+  (list "wireguard-peer" (string-field "peer name" name)
+        (%wireguard-key (string-append "wireguard-peer " name) public-key)
         (list-field "allowed IPs" allowed-ips)
         (%options (string-append "wireguard-peer " name) options)))
 (define (rosenpass-port port) (%option "rosenpass-port" port))
 (define (rosenpass-listen-address address) (%option "rosenpass-listen" (string-field "listen address" address)))
+;; Every peer needs a post-quantum preshared key: Rosenpass's (the
+;; interface has a rosenpass-port) or a static one (preshared-key).
+(define (%check-peer-keys name peers options)
+  (map
+   (lambda (p)
+     (let* ((o (list-ref p 4))
+            (rp (not (equal? (%get o "rosenpass" "") "")))
+            (psk (equal? (%get o "psk" 0) 1))
+            (who (string-append "wireguard-interface " name ", peer " (list-ref p 1) ": ")))
+       (cond ((and rp psk) (error (string-append who "give either (rosenpass-peer ...) or (preshared-key), not both")))
+             ((and (not rp) (not psk))
+              (error (string-append who "every peer needs a post-quantum preshared key: (rosenpass-peer ...) or (preshared-key)")))
+             ((and rp (equal? (%get options "rosenpass-port" 0) 0))
+              (error (string-append who "(rosenpass-peer ...) needs the interface's (rosenpass-port N)")))
+             (else p))))
+   peers))
 (define (wireguard-interface name addresses port peers . options)
-  (list "wireguard-interface" (string-field "interface" name) (list-field "addresses" addresses)
-        port (list-field "peers" peers) (%options (string-append "wireguard-interface " name) options)))
+  (let ((opts (%options (string-append "wireguard-interface " name) options)))
+    (list "wireguard-interface" (string-field "interface" name) (list-field "addresses" addresses)
+          port (list-field "peers" (%check-peer-keys name peers opts)) opts)))
 
 (define (%wg-name c) (list-ref c 1))
 (define (%wg-addresses c) (list-ref c 2))
@@ -174,6 +288,8 @@
 (define (%peer-key p) (list-ref p 2))
 (define (%peer-ips p) (list-ref p 3))
 (define (%peer-opts p) (list-ref p 4))
+(define (%psk-peers c) (filter (lambda (p) (equal? (%get (%peer-opts p) "psk" 0) 1)) (%wg-peers c)))
+(define (%peer-psk c p) (string-append "/run/secrets/wireguard/" (%wg-name c) "/" (%peer-name p) ".psk"))
 (define (%rosenpass-peers c)
   (filter (lambda (p) (not (equal? (%get (%peer-opts p) "rosenpass" "") ""))) (%wg-peers c)))
 (define (%uses-rosenpass? c) (not (equal? (%get (%wg-opts c) "rosenpass-port" 0) 0)))
@@ -202,6 +318,9 @@
                       (let ((k (%get o "keepalive" 0)))
                         (if (equal? k 0) "" (string-append " persistent-keepalive " (number->string k))))
                       "; "
+                      (if (equal? (%get o "psk" 0) 1)
+                          (string-append wg " set " dev " peer " (%peer-key p) " preshared-key " (%peer-psk c p) "; ")
+                          "")
                       (if (equal? (%get o "rosenpass" "") "")
                           ""
                           (string-append bb " head -c 32 /dev/urandom | " bb " base64 | "
@@ -258,7 +377,8 @@
            (list (steelman-service (string-append "wireguard-" dev)
                    (list bb "sh" "-c" (%wg-up c))
                    (user "root") (capabilities "net_admin") (one-shot)
-                   (secrets (%wg-key c)) (requirement "networking")
+                   (apply secrets (cons (%wg-key c) (map (lambda (p) (%peer-psk c p)) (%psk-peers c))))
+                   (requirement "networking")
                    (stop-command bb "ip" "link" "delete" dev)))
            (if (%uses-rosenpass? c)
                (list (steelman-service (%rp-name c)
@@ -276,6 +396,7 @@
     (service-extension secret-service-type
       (lambda (c)
         (append (list (secret (%wg-key c) "root" "root" 256))
+                (map (lambda (p) (secret (%peer-psk c p) "root" "root" 256)) (%psk-peers c))
                 (if (%uses-rosenpass? c)
                     (list (secret (string-append (%rp-secrets c) "/secret-key") "rosenpass" "rosenpass" 256)
                           (secret (string-append (%rp-secrets c) "/public-key") "rosenpass" "rosenpass" 256))

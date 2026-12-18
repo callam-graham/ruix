@@ -11,6 +11,7 @@ mod profile;
 mod refresh;
 mod shell;
 mod system;
+mod wireguard;
 
 use std::{
     env, fs,
@@ -591,6 +592,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
         "deploy" => system::deploy(rest)?,
         "challenge" => challenge(rest)?,
         "linkage" => linkage::linkage(rest)?,
+        "wireguard" => wireguard::wireguard(rest)?,
         "help" | "--help" | "-h" => match rest {
             [] => println!("{}", usage()),
             [flag] if flag == "--markdown" => print!("{}", help::markdown()),

@@ -1,0 +1,193 @@
+//! The router example (Phase 25), lowered from scheme/systems/router.scm:
+//! networking with several interfaces, forwarding and NAT in the
+//! firewall, and WireGuard peers that must have a post-quantum preshared
+//! key.
+
+use std::path::{Path, PathBuf};
+
+fn scheme() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scheme")
+}
+
+fn router_source() -> String {
+    std::fs::read_to_string(scheme().join("systems/router.scm")).unwrap()
+}
+
+/// Evaluate `source` as if it were a file in scheme/systems/.
+fn evaluate(source: &str) -> Result<ruix_evaluator::OperatingSystem, String> {
+    let dir = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(scheme().join("lib"), dir.path().join("lib")).unwrap();
+    std::fs::create_dir(dir.path().join("systems")).unwrap();
+    let file = dir.path().join("systems/test.scm");
+    std::fs::write(&file, source).unwrap();
+    ruix_evaluator::evaluate_operating_system_file(&file).map_err(|e| e.to_string())
+}
+
+#[test]
+fn router_lowers_networking_forwarding_and_nat() {
+    let os = evaluate(&router_source()).unwrap();
+    let m = &os.manifest;
+    let rules = &m.static_files["/etc/nftables.conf"];
+    for line in [
+        "iifname \"lan\" tcp dport 22 accept",
+        "udp dport 51820 accept",
+        "chain forward {",
+        "iifname \"lan\" accept",
+        "iifname \"iot\" oifname \"wan\" accept",
+        "log prefix \"ruix-firewall-forward: \"",
+        "type nat hook postrouting priority srcnat; policy accept;",
+        "oifname \"wan\" masquerade",
+    ] {
+        assert!(rules.contains(line), "{line} missing from\n{rules}");
+    }
+    // No port forward: no prerouting chain.
+    assert!(!rules.contains("prerouting"));
+
+    let net = &m.services["networking"];
+    assert!(net.one_shot);
+    assert!(net.writable.contains("/proc/sys/net"));
+    let script = net.command.last().unwrap();
+    for part in [
+        "echo 1 > /proc/sys/net/ipv4/ip_forward",
+        "rename wan 52:54:00:00:00:01;",
+        "rename lan 52:54:00:00:00:02;",
+        "ip link add link lan name iot type vlan id 20;",
+        "ip address add 192.168.20.1/24 dev iot;",
+        "echo 2 > /proc/sys/net/ipv6/conf/wan/accept_ra;",
+        "nameserver 127.0.0.1",
+    ] {
+        assert!(script.contains(part), "{part} missing from {script}");
+    }
+    // The renames come before the VLAN on the renamed interface.
+    assert!(script.find("rename lan").unwrap() < script.find("type vlan").unwrap());
+
+    // DHCP on wan only, as its own service; name servers are declared, so
+    // its lease does not replace resolv.conf.
+    let dhcp = &m.services["dhcp-wan"];
+    assert!(dhcp.requires.contains("networking"));
+    assert!(!m.services.contains_key("dhcp-lan"));
+    assert!(!m.static_files["/etc/ruix/udhcpc-wan.script"].contains("resolv.conf"));
+
+    // The phone's static preshared key is a secret of the interface's
+    // service.
+    let psk = "/run/secrets/wireguard/wg0/phone.psk";
+    assert!(m.secrets.contains_key(psk));
+    let wg = &m.services["wireguard-wg0"];
+    assert!(wg.secrets.contains(psk));
+    assert!(
+        wg.command
+            .last()
+            .unwrap()
+            .contains(&format!("preshared-key {psk}"))
+    );
+}
+
+#[test]
+fn port_forwards_add_dnat_and_a_forward_rule() {
+    let source = router_source().replace(
+        "(masquerade \"wan\")",
+        "(masquerade \"wan\") (port-forward \"wan\" \"tcp\" 8443 \"192.168.10.5\" 443)",
+    );
+    let os = evaluate(&source).unwrap();
+    let rules = &os.manifest.static_files["/etc/nftables.conf"];
+    assert!(rules.contains("type nat hook prerouting priority dstnat; policy accept;"));
+    assert!(rules.contains("iifname \"wan\" tcp dport 8443 dnat ip to 192.168.10.5:443"));
+    assert!(
+        rules.contains("iifname \"wan\" ip daddr 192.168.10.5 tcp dport 443 ct status dnat accept")
+    );
+}
+
+#[test]
+fn peers_without_a_post_quantum_key_are_refused() {
+    let without = router_source().replace("(preshared-key)", "");
+    let err = evaluate(&without).unwrap_err();
+    assert!(
+        err.contains("every peer needs a post-quantum preshared key"),
+        "{err}"
+    );
+
+    // Rosenpass needs the interface's port.
+    let rosenpass = router_source().replace(
+        "(preshared-key)",
+        "(rosenpass-peer \"a2V5\" \"192.168.10.9:9999\")",
+    );
+    assert!(evaluate(&rosenpass).unwrap_err().contains("rosenpass-port"));
+
+    // Not both.
+    let both = router_source().replace(
+        "(preshared-key)",
+        "(preshared-key) (rosenpass-peer \"a2V5\" \"192.168.10.9:9999\")",
+    );
+    assert!(evaluate(&both).unwrap_err().contains("not both"));
+}
+
+#[test]
+fn malformed_public_keys_are_refused() {
+    let bad = router_source().replace(
+        "REPLACEwithTHEphonesWIREGUARDpublicKEYaaaaa=",
+        "it's-not-a-key",
+    );
+    assert!(
+        evaluate(&bad)
+            .unwrap_err()
+            .contains("expected a WireGuard public key")
+    );
+}
+
+#[test]
+fn networking_refuses_unknown_items() {
+    let bad = router_source().replace("(ip-forwarding)", "(ip-forwarding) (list \"bogus\")");
+    assert!(
+        evaluate(&bad)
+            .unwrap_err()
+            .contains("networking-configuration: expected")
+    );
+}
+
+#[test]
+fn router_serves_dhcp_and_dns() {
+    let os = evaluate(&router_source()).unwrap();
+    let m = &os.manifest;
+    let conf = &m.static_files["/etc/dnsmasq.conf"];
+    for line in [
+        "interface=lan\n",
+        "interface=iot\n",
+        "except-interface=lo\n",
+        "server=127.0.0.1#5335\n",
+        "domain=home.arpa\n",
+        "local=/home.arpa/\n",
+        "dhcp-range=192.168.10.100,192.168.10.200,12h\n",
+        "dhcp-host=52:54:00:00:00:10,192.168.10.5,nas\n",
+        "dhcp-leasefile=/var/lib/dnsmasq/leases\n",
+    ] {
+        assert!(conf.contains(line), "{line} missing from\n{conf}");
+    }
+    let dnsmasq = &m.services["dnsmasq"];
+    assert_eq!(dnsmasq.user, "dnsmasq");
+    assert!(dnsmasq.capabilities.contains("net_bind_service"));
+    assert!(dnsmasq.writable.contains("/var/lib/dnsmasq"));
+    let rules = &m.static_files["/etc/nftables.conf"];
+    assert!(rules.contains("iifname \"lan\" udp dport { 67, 547 } accept"));
+    assert!(rules.contains("iifname \"iot\" udp dport 53 accept"));
+    assert!(rules.contains("iifname \"lan\" icmpv6 type nd-router-solicit accept"));
+
+    let unbound = &m.static_files["/etc/unbound/unbound.conf"];
+    assert!(unbound.contains("    interface: 127.0.0.1@5335\n"));
+    assert!(unbound.contains("auto-trust-anchor-file: \"/var/lib/unbound/root.key\""));
+    assert!(!unbound.contains("forward-zone"));
+    assert!(m.static_files["/etc/unbound/root-anchor"].contains(". IN DS 20326 8 2 "));
+    assert_eq!(m.services["unbound"].user, "unbound");
+}
+
+#[test]
+fn unbound_can_forward_over_tls() {
+    let source = router_source().replace(
+        "(unbound-listen \"127.0.0.1\" \"::1\" \"127.0.0.1@5335\")",
+        "(unbound-listen \"127.0.0.1\") (unbound-forward-tls \"9.9.9.9@853#dns.quad9.net\")",
+    );
+    let os = evaluate(&source).unwrap();
+    let unbound = &os.manifest.static_files["/etc/unbound/unbound.conf"];
+    assert!(unbound.contains("forward-tls-upstream: yes"));
+    assert!(unbound.contains("forward-addr: 9.9.9.9@853#dns.quad9.net"));
+    assert!(unbound.contains("ca-certificates.crt"));
+}

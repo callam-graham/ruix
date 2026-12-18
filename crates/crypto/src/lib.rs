@@ -23,6 +23,8 @@
 //! formally verified, and which OpenSSH embeds (as extracted C) for the
 //! same algorithm.
 
+pub mod wireguard;
+
 use ed25519_dalek::{Signer, SigningKey, VerifyingKey};
 use libcrux_ml_dsa::{MLDSASignature, MLDSAVerificationKey, ml_dsa_44, ml_dsa_65};
 use sha2::{Digest, Sha512};

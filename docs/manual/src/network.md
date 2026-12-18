@@ -27,7 +27,8 @@ Incoming packets are dropped unless the firewall allows them. It allows:
 - DHCP replies;
 - the rules you give.
 
-Forwarded packets are dropped, and outgoing packets are allowed. Dropped
+Forwarded packets are dropped unless a forward rule allows them (see
+[Routers](router.md)), and outgoing packets are allowed. Dropped
 packets are logged to the kernel log with the prefix `ruix-firewall:`,
 at most 10 a second. See them with `dmesg`.
 
@@ -39,6 +40,11 @@ These are the rule forms:
 | `(on-interface "name" rule ...)` | the rules, only on that interface |
 | `(from-addresses (list address ...) rule ...)` | the rules, only from those addresses or networks (IPv4 and IPv6) |
 | `(nft-rule "text")` | a raw nftables rule line |
+| `(forward rule ...)` | the rules, for forwarded packets ([Routers](router.md)) |
+| `(to-interface "name" rule ...)` | the rules, only leaving by that interface (with `forward`) |
+| `(allow-all)` | everything the enclosing forms match |
+| `(masquerade "name")` | source NAT for what leaves by that interface |
+| `(port-forward "name" "tcp" port address [to-port])` | forwards a port arriving on that interface to a machine behind it |
 
 Other service types add their own rules by extending
 `firewall-service-type`. For example, `wireguard-service-type` opens its
@@ -65,9 +71,24 @@ only loopback and replies, so the machine fails closed.
            (rosenpass-port 9999)))
 ```
 
-Peers are declared in each machine's operating-system. There is no
-coordination server, so the channel is the list of machines. The
-reasons are in `docs/mesh-review.md`.
+Each machine declares its own peers in its operating-system, as with
+Guix's `wireguard-service-type`. There is no coordination server: a
+machine's peers change when its configuration does, through the same
+signed channel and `ruix deploy` as the rest of it. The reasons are in
+`docs/mesh-review.md`.
+
+Every peer must have a post-quantum preshared key, and an interface with
+a peer that has none is refused when the system is evaluated. A peer has
+one of:
+
+- `(rosenpass-peer KEY ENDPOINT)`: Rosenpass exchanges the key, and
+  replaces it every two minutes (below). Both ends must run Rosenpass,
+  as ruix machines can.
+- `(preshared-key)`: a static key, the secret
+  `wireguard/<interface>/<peer>.psk`, entered on the device too. This is
+  for devices that cannot run Rosenpass, such as phones. It protects
+  recorded traffic from a future quantum computer, but is not replaced
+  unless you replace it.
 
 The one-shot service `wireguard-wg0` sets up the interface:
 
@@ -94,10 +115,45 @@ service keeps the keys it read, so after replacing them, restart it
 
 | Secret (under `DIR`) | Made by |
 |---|---|
-| `wireguard/wg0.key` | `wg genkey` (the peers get `wg pubkey < wg0.key`) |
+| `wireguard/wg0.key` | `ruix wireguard keypair --secrets DIR --interface wg0`, which prints the public key for the peers (or `wg genkey`) |
+| `wireguard/wg0/<peer>.psk` | `ruix wireguard peer` (below), or `wg genpsk` |
 | `rosenpass-wg0/secret-key`, `rosenpass-wg0/public-key` | `rosenpass gen-keys --secret-key secret-key --public-key public-key` |
 
 A Rosenpass public key is 524,160 bytes. Give it to the machine's peers
 as base64 text (`base64 -w0 public-key > peer.rosenpass.b64`) and read
 it with `include-text`, as above. Only one WireGuard interface per
 machine can use Rosenpass for now.
+
+## Phones and other devices
+
+`ruix wireguard peer` sets up a device that connects to a ruix machine,
+such as a phone with the WireGuard app:
+
+```sh
+ruix wireguard keypair --secrets DIR --interface wg0     # once, for the server
+ruix wireguard peer phone --secrets DIR --interface wg0 \
+    --address 10.8.0.2/32 --endpoint vpn.example.org:51820 --dns 10.8.0.1 --qr
+```
+
+It makes the device's key pair and a preshared key, and then:
+
+- writes the device's configuration to `phone.conf` (`--out` chooses the
+  directory). Its private key is only there;
+- writes the preshared key to `DIR/wireguard/wg0/phone.psk`, to send with
+  `ruix deploy --secrets DIR`;
+- prints the peer to add to the server's `wireguard-interface`:
+
+  ```scheme
+  (wireguard-peer "phone" "<the phone's public key>" (list "10.8.0.2/32") (preshared-key))
+  ```
+
+- with `--qr`, prints the configuration as a QR code, which the WireGuard
+  app scans. The code holds the device's private key, so treat it like
+  one.
+
+The device sends all its traffic through the tunnel unless
+`--allowed-ips` says otherwise (for example `--allowed-ips
+192.168.10.0/24,10.8.0.0/24` for the home network only). `--keepalive
+25` keeps a connection open through NAT. The server's public key is
+read from `DIR/wireguard/wg0.key`, or given with `--server-public-key`.
+Neither command replaces an existing file.

@@ -40,7 +40,7 @@
                    (on-interface "wg0" (allow-tcp 9100))))
          (service wireguard-service-type
                   (wireguard-interface "wg0" (list "10.77.0.1/24") 51820
-                    (list (wireguard-peer "peer" "replace-with-the-peer's-wireguard-public-key="
+                    (list (wireguard-peer "peer" "REPLACEwithTHEpeersWIREGUARDpublicKEYaaaaaa="
                                           (list "10.77.0.2/32")
                                           (peer-endpoint "peer.example.org:51820")
                                           (persistent-keepalive 25)

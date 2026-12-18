@@ -8,5 +8,7 @@ publish = false
 # Pinned exactly: pre-1.0, and every signature ruix makes depends on it.
 libcrux-ml-dsa = { version = "=0.0.13", default-features = false, features = ["std", "mldsa44", "mldsa65"] }
 ed25519-dalek = "3"
+# X25519 for WireGuard keys (`ruix wireguard`); already in the tree through ed25519-dalek.
+curve25519-dalek = "5"
 sha2 = "0.10"
 thiserror = "2"

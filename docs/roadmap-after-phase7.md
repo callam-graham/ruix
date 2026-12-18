@@ -525,6 +525,49 @@ as an orchestrator of WebAssembly services, optional) is in
   private and out of the repository); firmware packages (blobs allowed);
   kernel modules as a separate output (loadable for desktops, locked
   after boot on servers); kernel support for what the machines need.
+  Scope (2026-12-18), for a homelab whose ruix router sits behind the
+  ISP's router (a forwarded WireGuard port), serves the LAN's DHCP and
+  DNS, separates machines with VLANs, and lets remote devices in over
+  WireGuard; the exact homelab configuration stays open, what is settled
+  is that ruix supports the services it will need:
+  - **Networking** (`scheme/lib/services/base.scm`): one service for
+    several interfaces: links named by MAC address, VLANs and bridges,
+    static addresses and routes, a DHCP client on chosen interfaces, and
+    IP forwarding.
+  - **Firewall:** forwarding rules, masquerading (NAT) and port forwards
+    in `firewall-service-type`.
+  - **DHCP server and DNS resolver:** dnsmasq (DHCP, router
+    advertisements, names for the LAN's machines) and Unbound (a
+    validating recursive resolver), each a service type.
+  - **WireGuard:** every peer must have a post-quantum preshared key,
+    either exchanged by Rosenpass or a static secret (for devices that
+    cannot run Rosenpass, such as phones). `ruix wireguard peer` makes a
+    device's keys, its preshared key and its WireGuard configuration
+    (with a QR code for phone apps), and prints the peer to declare.
+  - **Hardware:** `hardware-report.py` also reports UEFI or BIOS; the
+    server kernel builds in the drivers the maintainer's servers and
+    router use (broad generic sets: Intel and Realtek Ethernet, NVMe, USB
+    storage, SD/MMC); a desktop kernel with loadable modules as a
+    separate output, and firmware packages (subsets of linux-firmware)
+    for graphics, Wi-Fi and Bluetooth; servers lock module loading after
+    boot.
+  - **UEFI boot:** GPT images with an EFI system partition and a UEFI
+    boot loader with a menu of generations, next to the existing BIOS
+    boot; `ruix system install` and rollback work on both.
+  - **Local substitutes and builds:** a substitute server service
+    signing with its own (post-quantum) key, machines declaring which
+    substitute servers and keys they trust, and the build host building
+    for the others (`ruix deploy` already copies the closure).
+
+  *Gate:* a QEMU router gate: a router on the server kernel with a WAN
+  interface (DHCP from a stand-in ISP router), a LAN with a VLAN, DHCP and
+  DNS for a LAN machine, NAT to the WAN, a port forward, and a road-warrior
+  machine on the WAN reaching the LAN machine through WireGuard with a
+  static preshared key (a peer with neither key is refused at
+  evaluation). A UEFI QEMU gate installs, boots, switches and rolls back.
+  A machine substitutes from another's substitute server and refuses an
+  untrusted key. The hardware reports show no driver in use missing from
+  the server kernel on the servers and router.
 - **Phase 26: CI.** Faster CI (evaluation, caching), and the design of a
   ruix-specific CI service in Rust (as Cuirass is for Guix).
 

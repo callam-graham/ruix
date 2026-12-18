@@ -13,6 +13,7 @@
 - [Operating systems and services](systems.md)
 - [Service isolation: containers and WebAssembly](isolation.md)
 - [Firewall and WireGuard](network.md)
+- [Routers](router.md)
 - [Building apps for ruix](building-apps.md)
 - [Live systems and deployment](deployment.md)
 - [Security updates](security.md)

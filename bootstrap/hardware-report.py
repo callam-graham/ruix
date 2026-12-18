@@ -90,6 +90,21 @@ def collect():
             "size_gib": round(int(read(f"/sys/block/{dev}/size", "0") or 0) * 512 / 2**30, 1),
         })
     modules = sorted(line.split()[0] for line in read("/proc/modules").splitlines() if line)
+    # How the machine booted: UEFI exposes /sys/firmware/efi (64 or 32-bit
+    # firmware), and the SecureBoot variable's last byte is 1 when enabled.
+    if os.path.isdir("/sys/firmware/efi"):
+        secure = ""
+        for name in os.listdir("/sys/firmware/efi/efivars") if os.path.isdir("/sys/firmware/efi/efivars") else []:
+            if name.startswith("SecureBoot-"):
+                try:
+                    with open(f"/sys/firmware/efi/efivars/{name}", "rb") as f:
+                        secure = "on" if f.read()[-1:] == b"\x01" else "off"
+                except OSError:
+                    pass
+        firmware = {"type": "uefi", "bits": read("/sys/firmware/efi/fw_platform_size"),
+                    "secure_boot": secure}
+    else:
+        firmware = {"type": "bios"}
     return {
         "hostname": read("/proc/sys/kernel/hostname"),
         "kernel": read("/proc/sys/kernel/osrelease"),
@@ -97,6 +112,7 @@ def collect():
             "lxc" if "container=lxc" in read("/proc/1/environ").replace("\0", "\n") else ""),
         "cpu": {"model": cpu.get("model name", ""), "vendor": cpu.get("vendor_id", ""),
                 "flags": sorted(flags & set(interesting))},
+        "firmware": firmware,
         "pci": pci, "usb": usb, "net": net, "block": block, "modules": modules,
     }
 
@@ -185,6 +201,14 @@ def markdown(machine, rows, extra):
     note = f" (in a {machine['container']} container: the host's devices)" if machine["container"] else ""
     out.append(f"Kernel {machine['kernel']}{note}. CPU: {machine['cpu']['model']} "
                f"({', '.join(machine['cpu']['flags'])}).")
+    fw = machine.get("firmware")
+    if fw is None:
+        out.append("Firmware: not recorded (collected before reports included it).")
+    elif fw["type"] == "uefi":
+        out.append(f"Firmware: UEFI ({fw.get('bits') or '?'}-bit"
+                   + (f", Secure Boot {fw['secure_boot']}" if fw.get("secure_boot") else "") + ").")
+    else:
+        out.append("Firmware: BIOS (or UEFI with legacy boot).")
     out += ["", "## Drivers in use", "", "| Driver | Status | Kernel options (ruix) | Used by |",
             "|---|---|---|---|"]
     for r in rows:

@@ -300,6 +300,18 @@ pub const GROUPS: &[Group] = &[
                 summary: "Report whether outputs are statically linked or load libraries at run time, and against which C library (glibc or musl); --closure covers their whole run-time closure, --files lists every ELF file.",
             },
             CommandDoc {
+                name: "wireguard keypair",
+                synopsis: &["wireguard keypair --secrets <directory> --interface <name>"],
+                summary: "Write a WireGuard interface's private key to <directory>/wireguard/<name>.key (for ruix deploy --secrets) and print its public key. Never replaces an existing key.",
+            },
+            CommandDoc {
+                name: "wireguard peer",
+                synopsis: &[
+                    "wireguard peer <name> --secrets <directory> --interface <name> --address <address/prefix>[,...] --endpoint <host:port> [--server-public-key <key>] [--allowed-ips <networks>] [--dns <servers>] [--keepalive <seconds>] [--out <directory>] [--qr]",
+                ],
+                summary: "Make a device's WireGuard keys and a static post-quantum preshared key: write the device's configuration to <out>/<name>.conf, the preshared key to <directory>/wireguard/<interface>/<name>.psk, and print the wireguard-peer to declare; --qr also prints the configuration as a QR code for phone apps. The server's public key comes from the interface's key in <directory> unless given. AllowedIPs defaults to all traffic.",
+            },
+            CommandDoc {
                 name: "closure",
                 synopsis: &["closure <store-path>... [--store <directory>]"],
                 summary: "Print the run-time closure of store paths.",
