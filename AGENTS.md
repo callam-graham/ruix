@@ -219,7 +219,11 @@ fixing KyberSlash; CI stage `services`), nf_tables and WireGuard in the
 server kernel, `firewall-service-type` and `wireguard-service-type` with
 Rosenpass (`scheme/lib/services/network.scm`, example
 `scheme/systems/vpn.scm`), declared peers (`docs/mesh-review.md`); gate
-`bootstrap/test-qemu-network.sh` (two QEMU machines on a socket LAN).
+`bootstrap/test-qemu-network.sh` (two QEMU machines on a socket LAN)
+passed 2026-12-18 (`docs/phase24-records/`). `steelman` creates `/dev/fd`
+and `/dev/std*` at boot (Rosenpass passes keys to `wg` by `/dev/stdin`);
+R5's pinned `steelman` predates this. Next: Phase 25 (local
+infrastructure and hardware).
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix

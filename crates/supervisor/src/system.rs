@@ -254,7 +254,28 @@ fn setup_cgroups() -> io::Result<()> {
     Ok(())
 }
 
+/// The links devtmpfs lacks and programs expect (`/dev/stdin` names a
+/// pipe for `wg set ... preshared-key /dev/stdin`, as Rosenpass runs it):
+/// `/dev/fd`, `/dev/stdin`, `/dev/stdout` and `/dev/stderr` into
+/// `/proc/self/fd`, as other init systems create them. Existing entries
+/// are left alone.
+pub fn dev_fd_links(dev: &Path) -> io::Result<()> {
+    for (name, target) in [
+        ("fd", "/proc/self/fd"),
+        ("stdin", "/proc/self/fd/0"),
+        ("stdout", "/proc/self/fd/1"),
+        ("stderr", "/proc/self/fd/2"),
+    ] {
+        match std::os::unix::fs::symlink(target, dev.join(name)) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Boot-time setup as PID 1: a tmpfs `/run`, the RAM-only `/run/secrets`,
+/// the `/dev/fd` links,
 /// the host name, the manifest's file systems and swap. Returns one
 /// message per step that failed; the others still run.
 pub fn boot(manifest: &SystemManifest) -> Vec<String> {
@@ -277,6 +298,10 @@ pub fn boot(manifest: &SystemManifest) -> Vec<String> {
         );
     }
     note("create /run/ruix".into(), fs::create_dir_all("/run/ruix"));
+    note(
+        "create /dev/fd and /dev/std*".into(),
+        dev_fd_links(Path::new("/dev")),
+    );
     // ramfs, unlike tmpfs, is never written to swap.
     note(
         format!("create {SECRETS_DIR}"),
@@ -692,6 +717,26 @@ mod tests {
         // A symlink in a parent position is refused.
         std::os::unix::fs::symlink("/tmp", root.path().join("run/secrets/link")).unwrap();
         assert!(install_secret(root.path(), "/run/secrets/link/x", uid, gid, 0o400, b"x").is_err());
+    }
+
+    #[test]
+    fn dev_fd_links_point_into_proc_and_keep_existing_entries() {
+        let dev = tempfile::tempdir().unwrap();
+        std::fs::write(dev.path().join("stderr"), "kept").unwrap();
+        dev_fd_links(dev.path()).unwrap();
+        dev_fd_links(dev.path()).unwrap();
+        assert_eq!(
+            std::fs::read_link(dev.path().join("stdin")).unwrap(),
+            Path::new("/proc/self/fd/0")
+        );
+        assert_eq!(
+            std::fs::read_link(dev.path().join("fd")).unwrap(),
+            Path::new("/proc/self/fd")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dev.path().join("stderr")).unwrap(),
+            "kept"
+        );
     }
 
     #[test]

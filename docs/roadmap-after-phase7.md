@@ -508,15 +508,17 @@ as an orchestrator of WebAssembly services, optional) is in
   - **Firewall:** the ruleset holds the WireGuard and Rosenpass ports its
     extensions added. A port allowed only on `wg0` is dropped (and logged)
     over the LAN while ICMP passes.
-  - **Before Rosenpass:** with one machine's Rosenpass keys withheld, the
-    tunnel carries no traffic, since the two sides have different random
-    preshared keys.
+  - **Before Rosenpass:** with one machine given a Rosenpass key pair its
+    peer does not know, no key is exchanged and the tunnel carries no
+    traffic, since the two sides keep different random preshared keys.
   - **After Rosenpass:** once both machines have their keys, the
     exchanged key is the preshared key on both sides. Traffic and the SSH
     port pass through the tunnel, and Rosenpass runs as its own account
     with only `CAP_NET_ADMIN`.
   - **Key replacement:** two minutes later the key has been replaced on
     both sides, and the tunnel still works.
+
+  Gate passed 2026-12-18 (`docs/phase24-records/network-gate.log`).
 - **Phase 25: local infrastructure and hardware.** A local substitute
   server and builder for the homelab; the hardware-support check of the
   maintainer's machines (`bootstrap/hardware-report.py`; its reports stay

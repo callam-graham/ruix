@@ -1,0 +1,13 @@
+keys: WireGuard a a15PXitxTwbdu0W38pTUUcGqsOOmeNHQt+LlY3lOmQI=, b MgSeZP6JVRFIG8jUYkPCfRzFe2v3XCDWPFEzubdLswc=; Rosenpass public keys of 524160 bytes
+built 0, substituted 0, reused 8 derivation(s)
+ruix: generation /ruix/store/26660486e0c7777a7785-a-generation
+built 0, substituted 0, reused 8 derivation(s)
+ruix: generation /ruix/store/2c79808bd1e69f9df7dd-b-generation
+generations: a 26660486e0c7777a778530f1c3cd08cc8232af0649fbf8cf4de6a6e16735a125, b 2c79808bd1e69f9df7dd38a40e288138e80f1f28061dff201221efa87cdfeaca
+booted a and b
+firewall: a's ruleset is loaded (input policy drop; SSH on eth0 and wg0; WireGuard's and Rosenpass's UDP ports from their service type); the fallback ruleset is valid
+firewall: b pings a over the LAN, but a's SSH port does not answer there (dropped and logged: ruix-firewall: IN=eth1 OUT= MAC=52:54:00:77:00:01:52:54:00:77:00:02:08:00 SRC=19...)
+WireGuard: wg0 is up on both, but b's Rosenpass key is not the one a knows: no key is exchanged, each side keeps its own random preshared key, and no traffic passes
+Rosenpass: a and b exchanged a post-quantum key, now WireGuard's preshared key on both sides; b pings a through wg0 and a's SSH port answers there; rosenpass runs as uid 124 with only CAP_NET_ADMIN
+Rosenpass: the preshared key was replaced on both sides, and the tunnel still carries traffic
+Phase 24 network gate passed

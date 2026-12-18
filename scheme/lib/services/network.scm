@@ -266,7 +266,8 @@
                        (user "rosenpass") (capabilities "net_admin")
                        (environment-variables
                         (list (list "PATH" (string-append (file-append %wireguard-tools-package "/bin")
-                                                          ":" (file-append network-busybox "/bin")))))
+                                                          ":" (file-append network-busybox "/bin")))
+                              (list "RUST_LOG" "info")))
                        (writable-paths (%rp-state c))
                        (secrets (string-append (%rp-secrets c) "/secret-key")
                                 (string-append (%rp-secrets c) "/public-key"))

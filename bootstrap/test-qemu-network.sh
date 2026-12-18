@@ -12,9 +12,10 @@ cd "$(dirname "$0")/.."
 #   LAN (and a logs the drop) while ICMP passes; WireGuard's and
 #   Rosenpass's UDP ports are open because their service type extends the
 #   firewall.
-# - The keys are secrets (`ruix deploy --secrets`). With b's Rosenpass
-#   keys not yet sent, both WireGuard interfaces are up but each peer has
-#   a random preshared key: no traffic passes the tunnel.
+# - The keys are secrets (`ruix deploy --secrets`). With b given a
+#   Rosenpass key pair that a does not know, both WireGuard interfaces are
+#   up but the exchange fails and each side keeps its own random
+#   preshared key: no traffic passes the tunnel.
 # - Once b has its Rosenpass keys, the two exchange a post-quantum key
 #   (Classic McEliece and Kyber) and set it as WireGuard's preshared key on
 #   both sides: the tunnel carries traffic, and a's SSH port answers b
@@ -97,9 +98,11 @@ for m in a b; do
     --public-key "$work/secrets-$m/rosenpass-wg0/public-key"
   base64 -w0 "$work/secrets-$m/rosenpass-wg0/public-key" > "$work/$m.rosenpass.b64"
 done
-# b first without its Rosenpass keys.
-mkdir -p "$work/secrets-b-wg-only"
-cp -r "$work/secrets-b/wireguard" "$work/secrets-b-wg-only/"
+# b first with a Rosenpass key pair a does not know.
+mkdir -p "$work/secrets-b-wrong/rosenpass-wg0"
+cp -r "$work/secrets-b/wireguard" "$work/secrets-b-wrong/"
+rosenpass gen-keys --secret-key "$work/secrets-b-wrong/rosenpass-wg0/secret-key" \
+  --public-key "$work/secrets-b-wrong/rosenpass-wg0/public-key"
 echo "keys: WireGuard a $(cat "$work/a.wg.pub"), b $(cat "$work/b.wg.pub");" \
   "Rosenpass public keys of $(stat -c %s "$work/secrets-a/rosenpass-wg0/public-key") bytes"
 
@@ -183,7 +186,11 @@ deploy() {  # machine generation secrets
   "$ruix" deploy "$2" --target root@127.0.0.1 --port "$(port "$1")" --identity "$work/clientkey" \
     --ssh-option StrictHostKeyChecking=no --ssh-option UserKnownHostsFile=/dev/null \
     --ssh-option LogLevel=ERROR --ssh-option HostKeyAlgorithms=ssh-mldsa44-ed25519 \
-    --secret-key "$work/deploykey" --store "$store" --remote-ruix /sbin/ruix --secrets "$3" > "$work/deploy-$1.txt"
+    --secret-key "$work/deploykey" --store "$store" --remote-ruix /sbin/ruix --secrets "$3" > "$work/deploy-$1.txt" 2>&1 || {
+    cat "$work/deploy-$1.txt" >&2
+    on "$1" "$bb tail -n 20 /var/log/ruix/wireguard-wg0.log /var/log/ruix/rosenpass-wg0.log" >&2 || true
+    exit 1
+  }
 }
 until_on() {  # machine seconds description command
   local m=$1 limit=$2 what=$3; shift 3
@@ -219,20 +226,22 @@ echo "firewall: b pings a over the LAN, but a's SSH port does not answer there (
 
 # WireGuard without the post-quantum key.
 deploy a "$gen_a" "$work/secrets-a"
-deploy b "$gen_b" "$work/secrets-b-wg-only"
+deploy b "$gen_b" "$work/secrets-b-wrong"
 until_on a 120 "wg0" "$wg_on show wg0 peers | $bb grep -q ."
 until_on b 120 "wg0" "$wg_on show wg0 peers | $bb grep -q ."
-status_b=$(on b "/sbin/ruix ctl status")
-grep -q '^rosenpass-wg0 .*secret /run/secrets/rosenpass-wg0/.* is missing' <<<"$status_b" \
-  || { echo "b's Rosenpass should wait for its keys: $status_b" >&2; exit 1; }
+on b "/sbin/ruix ctl status" | grep -q '^rosenpass-wg0 Running' \
+  || { echo "b's Rosenpass is not running" >&2; on b "/sbin/ruix ctl status" >&2; exit 1; }
+sleep 30
 if on a "$bb ping -c 3 -W 2 10.77.0.2" >/dev/null 2>&1; then echo "the tunnel passed traffic without Rosenpass's key" >&2; exit 1; fi
 psk_a=$(on a "$wg_on show wg0 preshared-keys" | cut -f2)
 psk_b=$(on b "$wg_on show wg0 preshared-keys" | cut -f2)
 [[ $psk_a != "(none)" && $psk_b != "(none)" && $psk_a != "$psk_b" ]] || { echo "preshared keys: a $psk_a b $psk_b" >&2; exit 1; }
-echo "WireGuard: wg0 is up on both, but with b's Rosenpass keys missing each side has its own random preshared key and no traffic passes"
+echo "WireGuard: wg0 is up on both, but b's Rosenpass key is not the one a knows: no key is exchanged, each side keeps its own random preshared key, and no traffic passes"
 
-# Rosenpass.
+# Rosenpass, with b's own keys.
 deploy b "$gen_b" "$work/secrets-b"
+# A running service keeps the secrets it read: Rosenpass restarts to load them.
+on b "/sbin/ruix ctl restart rosenpass-wg0" || { on b "/sbin/ruix ctl status; $bb tail -n 20 /var/log/ruix/rosenpass-wg0.log" >&2; exit 1; }
 until_on b 300 "the tunnel" "$bb ping -c 1 -W 2 10.77.0.1"
 psk_a=$(on a "$wg_on show wg0 preshared-keys" | cut -f2)
 psk_b=$(on b "$wg_on show wg0 preshared-keys" | cut -f2)
@@ -240,7 +249,7 @@ psk_b=$(on b "$wg_on show wg0 preshared-keys" | cut -f2)
 [[ $(probe b 10.77.0.1 22) == open ]] || { echo "a's SSH port does not answer b through the tunnel" >&2; exit 1; }
 rp=$(on a 'for p in /proc/[0-9]*; do
     /bin/busybox tr "\0" " " < $p/cmdline 2>/dev/null | /bin/busybox grep -q "^/ruix/store/[^ ]*/bin/rosenpass exchange-config" && /bin/busybox grep -E "^(Uid|CapEff):" $p/status
-  done')
+  done; true')
 grep -q "Uid:[[:space:]]*124[[:space:]]" <<<"$rp" && grep -q "CapEff:[[:space:]]*0000000000001000" <<<"$rp" \
   || { echo "rosenpass: $rp" >&2; exit 1; }
 echo "Rosenpass: a and b exchanged a post-quantum key, now WireGuard's preshared key on both sides; b pings a through wg0 and a's SSH port answers there; rosenpass runs as uid 124 with only CAP_NET_ADMIN"

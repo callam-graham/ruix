@@ -88,7 +88,9 @@ this:
   traffic passes the tunnel without the post-quantum key.
 
 Generate the keys on your own machine, then send them with
-`ruix deploy --secrets DIR`. They never enter the store.
+`ruix deploy --secrets DIR`. They never enter the store. A running
+service keeps the keys it read, so after replacing them, restart it
+(`ruix ctl restart rosenpass-wg0` or `wireguard-wg0`).
 
 | Secret (under `DIR`) | Made by |
 |---|---|
