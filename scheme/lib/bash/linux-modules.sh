@@ -14,6 +14,6 @@ src_install() {
     linux_make INSTALL_MOD_PATH="${PREFIX}" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install
     # Links back to the build tree, which is gone.
     rm -f "${PREFIX}/lib/modules/${release}/build" "${PREFIX}/lib/modules/${release}/source"
-    "${KMOD}/bin/depmod" -b "${PREFIX}" "${release}"
+    "${KMOD}/sbin/depmod" -b "${PREFIX}" "${release}"
     test -s "${PREFIX}/lib/modules/${release}/modules.dep"
 }
