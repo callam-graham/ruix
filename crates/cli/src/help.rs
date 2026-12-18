@@ -300,6 +300,11 @@ pub const GROUPS: &[Group] = &[
                 summary: "Report whether outputs are statically linked or load libraries at run time, and against which C library (glibc or musl); --closure covers their whole run-time closure, --files lists every ELF file.",
             },
             CommandDoc {
+                name: "serve",
+                synopsis: &["serve <directory> [--listen <address:port>]"],
+                summary: "Serve a directory's files over HTTP, read-only (GET and HEAD; default 127.0.0.1:8080), as the substitute server does with its published substitutes.",
+            },
+            CommandDoc {
                 name: "wireguard keypair",
                 synopsis: &["wireguard keypair --secrets <directory> --interface <name>"],
                 summary: "Write a WireGuard interface's private key to <directory>/wireguard/<name>.key (for ruix deploy --secrets) and print its public key. Never replaces an existing key.",

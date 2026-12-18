@@ -9,6 +9,7 @@ mod lint;
 mod pack;
 mod profile;
 mod refresh;
+mod serve;
 mod shell;
 mod system;
 mod wireguard;
@@ -601,6 +602,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
         "challenge" => challenge(rest)?,
         "linkage" => linkage::linkage(rest)?,
         "wireguard" => wireguard::wireguard(rest)?,
+        "serve" => serve::serve(rest)?,
         "help" | "--help" | "-h" => match rest {
             [] => println!("{}", usage()),
             [flag] if flag == "--markdown" => print!("{}", help::markdown()),

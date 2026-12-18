@@ -34,7 +34,7 @@ Bubblewrap) to the definitions.
 The substitute server signs and publishes every output of the machine's
 store, with its closure, into `/var/lib/ruix-substitutes`. It does this
 every five minutes (`(substitute-interval seconds)` changes that) and
-serves the directory over HTTP. Signatures are post-quantum (ML-DSA-65
+serves the directory over HTTP (`ruix serve`). Signatures are post-quantum (ML-DSA-65
 with Ed25519), and clients check them and each output's content hash, so
 plain HTTP carries nothing a client would accept unsigned. Its port is
 opened on the interfaces given, or on every interface without

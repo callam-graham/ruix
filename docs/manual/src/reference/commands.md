@@ -357,6 +357,14 @@ ruix linkage <store-path | module.scm>... [--closure] [--files] [--store <direct
 
 Report whether outputs are statically linked or load libraries at run time, and against which C library (glibc or musl); --closure covers their whole run-time closure, --files lists every ELF file.
 
+### `ruix serve`
+
+```text
+ruix serve <directory> [--listen <address:port>]
+```
+
+Serve a directory's files over HTTP, read-only (GET and HEAD; default 127.0.0.1:8080), as the substitute server does with its published substitutes.
+
 ### `ruix wireguard keypair`
 
 ```text

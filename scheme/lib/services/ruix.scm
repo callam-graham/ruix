@@ -24,7 +24,8 @@
 ;; minutes (substitute-interval, seconds), with the secret key
 ;; /run/secrets/ruix-substitutes/secret-key (`ruix substitute-key generate
 ;; <name> --secret-out FILE`, sent with ruix deploy --secrets), and serves
-;; that directory over HTTP: the layout ruix build --substitute-urls reads.
+;; that directory over HTTP (`ruix serve`): the layout ruix build
+;; --substitute-urls reads.
 ;; HTTP is enough: every output is accepted only with a trusted signature
 ;; and its content hash. It runs as the ruix-substitutes account (uid
 ;; 127), and opens its port on the interfaces given (every interface
@@ -113,7 +114,7 @@
                   (user "ruix-substitutes") (writable-paths %substitute-dir)
                   (secrets %substitute-key))
                 (steelman-service "substitute-http"
-                  (list bb "httpd" "-f" "-p" port "-h" %substitute-dir)
+                  (list "/sbin/ruix" "serve" %substitute-dir "--listen" (string-append "0.0.0.0:" port))
                   (user "ruix-substitutes")
                   (capabilities "net_bind_service")
                   (requirement "networking"))))))

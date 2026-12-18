@@ -1,0 +1,10 @@
+keys: the router's WireGuard key 3cGOLKaFo/ZAdng8uCstXdMy2GXjz2I01k203IHtMh0=; ruix wireguard peer declared: (wireguard-peer "isp" "HkfE7+EafJRC+svNd4lws6I5bWuoIi5G7LkNYRKpsRA=" (list "10.8.0.2/32") (preshared-key))
+generations: isp aabd61e3901da51963cdb9964d325d020aa3272c1cc1816f9b77dea51693ee0a, router 4622eef1340dc08b2c05dab08506fd73392f2b8bffee718cbdcbd59392bbea32, lan 08e5c6e7308790bef7aa967f014ffd2b2a032d9bc8a9c0411c8b44ef5ef5cbc6
+booted isp, router and lan-host
+networking: the router's interfaces are named by MAC address (mgmt, wan, lan) with VLAN iot on lan; wan has 192.168.2.10 from isp's DHCP, lan-host 192.168.10.5 from the router's (reserved as nas), with the router as its gateway
+DNS: lan-host resolves nas.home.arpa (dnsmasq, from its reservation) and gate.test (through Unbound) at the router, on lan and on the iot VLAN
+NAT: lan-host fetches isp's page through the router, though isp has no route to the LAN (masquerading); isp fetches lan-host's page from the router's WAN port 8080 (the port forward)
+firewall: isp's direct connection to lan-host is dropped by the router's forward chain, and logged
+WireGuard: with a preshared key the router does not have, isp's handshake fails and no traffic passes
+WireGuard: with the preshared key from ruix wireguard peer, isp joins wg0 and reaches lan-host through the tunnel (forwarded from wg0 to lan)
+Phase 25 router gate passed

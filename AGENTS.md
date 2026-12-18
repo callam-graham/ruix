@@ -222,8 +222,24 @@ Rosenpass (`scheme/lib/services/network.scm`, example
 `bootstrap/test-qemu-network.sh` (two QEMU machines on a socket LAN)
 passed 2026-12-18 (`docs/phase24-records/`). `steelman` creates `/dev/fd`
 and `/dev/std*` at boot (Rosenpass passes keys to `wg` by `/dev/stdin`);
-R5's pinned `steelman` predates this. Next: Phase 25 (local
-infrastructure and hardware).
+R5's pinned `steelman` predates this. Phase 25 (local infrastructure and
+hardware, `docs/manual/src/router.md`, `hardware.md`, `build-host.md`):
+`networking-service-type` (several interfaces named by MAC, VLANs,
+bridges, DHCP per interface, forwarding), forward/NAT/port-forward rules in
+the firewall, dnsmasq and Unbound (`scheme/lib/network-services.scm`,
+`scheme/lib/services/router.scm`); every WireGuard peer needs Rosenpass or
+a static `(preshared-key)`, and `ruix wireguard keypair`/`peer` make keys,
+device configurations and QR codes; the desktop kernel with modules
+(`scheme/lib/linux-desktop.scm`, kmod), linux-firmware subsets and
+`scheme/lib/services/hardware.scm`; GRUB for UEFI (`scheme/lib/grub.scm`,
+`(syslinux-bootloader tools grub)`; ruix writes `grub.cfg` from
+`syslinux.cfg`); `ruix-daemon-service-type` and
+`substitute-server-service-type` (`scheme/lib/services/ruix.scm`, `ruix
+publish --all`, `ruix serve`); CI stage `hardware`. Gates
+`bootstrap/test-qemu-router.sh`, `test-qemu-uefi.sh` and
+`test-qemu-substitutes.sh` (`docs/phase25-records/`). The maintainer's
+hardware reports stay in `~/ruix-tmp/hw` (never committed). Next: Phase 26
+(CI).
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix

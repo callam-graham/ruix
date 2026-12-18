@@ -190,7 +190,7 @@ cost.
 
 **A substitute server is a published directory over HTTP** (Phase 25, 2026-12-18).
 - *Guix:* `guix publish` signs store items on request and serves them over HTTP.
-- *ruix:* `substitute-server-service-type` runs `ruix publish --all` every few minutes into a directory with the layout GitHub releases have, and BusyBox's `httpd` serves it. Clients trust it by its post-quantum public key in `ruix-daemon-configuration`, as they trust the GitHub releases; HTTP needs no TLS because every output is accepted only with a trusted signature and its content hash.
+- *ruix:* `substitute-server-service-type` runs `ruix publish --all` every few minutes into a directory with the layout GitHub releases have, and `ruix serve` (a read-only static file server; ruix's BusyBox has no `httpd`) serves it. Clients trust it by its post-quantum public key in `ruix-daemon-configuration`, as they trust the GitHub releases; HTTP needs no TLS because every output is accepted only with a trusted signature and its content hash.
 
 **No hypervisor layer** (decided 2026-12-11).
 - The homelab runs its services directly on one or a few ruix machines, isolated as ruix service containers behind a reverse proxy, instead of virtual machines under Proxmox.

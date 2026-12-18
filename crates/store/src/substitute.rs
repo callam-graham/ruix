@@ -349,7 +349,60 @@ impl Store {
         part_size: u64,
     ) -> Result<Vec<String>> {
         let closure = self.closure(roots)?;
-        self.publish_paths(&closure, key, dir, part_size)
+        let ordered = self.references_first(&closure)?;
+        self.publish_paths(&ordered, key, dir, part_size)
+    }
+
+    /// `paths` ordered so every output comes after the outputs it refers
+    /// to (depth first, in path order). An info document is then published
+    /// only once its references are, so a client never finds an output
+    /// whose closure is not there yet.
+    fn references_first(&self, paths: &[String]) -> Result<Vec<String>> {
+        let wanted: BTreeSet<&String> = paths.iter().collect();
+        let mut refs = std::collections::BTreeMap::new();
+        for path in paths {
+            let row: Option<String> = self
+                .db
+                .query_row(
+                    "SELECT refs FROM outputs WHERE path=?1",
+                    params![path],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let list: Vec<String> = match row {
+                Some(text) => serde_json::from_str(&text)
+                    .map_err(|e| Error::Build(format!("invalid reference metadata: {e}")))?,
+                None => Vec::new(),
+            };
+            refs.insert(path.clone(), list);
+        }
+        let mut done = BTreeSet::new();
+        let mut order = Vec::new();
+        let mut sorted: Vec<&String> = wanted.iter().copied().collect();
+        sorted.sort();
+        for start in sorted {
+            // Iterative post-order: (path, children pushed?).
+            let mut stack = vec![(start.clone(), false)];
+            while let Some((path, expanded)) = stack.pop() {
+                if done.contains(&path) {
+                    continue;
+                }
+                if expanded {
+                    done.insert(path.clone());
+                    order.push(path);
+                    continue;
+                }
+                stack.push((path.clone(), true));
+                if let Some(children) = refs.get(&path) {
+                    for child in children.iter().rev() {
+                        if child != &path && wanted.contains(child) && !done.contains(child) {
+                            stack.push((child.clone(), false));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(order)
     }
 
     /// Publish exactly `paths` (not their closure) into `dir`, as

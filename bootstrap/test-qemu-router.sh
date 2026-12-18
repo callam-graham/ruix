@@ -20,7 +20,7 @@ cd "$(dirname "$0")/.."
 # The checks: the DHCP leases on both sides; DNS for the LAN's names
 # (dnsmasq) and through Unbound; NAT (isp has no route back to the LAN,
 # yet lan-host reaches it); the port forward; a WAN connection to the LAN
-# dropped by the forward chain and logged; WireGuard refused with a wrong
+# (isp given a route to it) dropped by the forward chain and logged; WireGuard refused with a wrong
 # preshared key and working with the right one, reaching the LAN through
 # the tunnel.
 # Each machine also has QEMU's user network (mgmt, SSH forwarded from
@@ -125,7 +125,7 @@ system() {  # name services...
 (define (web name)
   (simple-service "web" steelman-root-service-type
     (list (steelman-service "web"
-            (list bb "sh" "-c" (string-append bb " mkdir -p /run/www && echo " name " > /run/www/index.html && exec " bb " httpd -f -p 80 -h /run/www"))
+            (list bb "sh" "-c" (string-append bb " mkdir -p /run/www && echo " name " > /run/www/index.html && exec /sbin/ruix serve /run/www --listen 0.0.0.0:80"))
             (user "root") (capabilities "net_bind_service") (writable-paths "/run")
             (requirement "networking")))))
 (operating-system
@@ -151,8 +151,9 @@ system isp "
                   (networking-configuration
                    (network-interface \"mgmt\" (interface-mac \"$(mac 1 0)\") (interface-addresses \"10.0.2.15/24\"))
                    (network-interface \"wan\" (interface-mac \"$(mac 1 1)\") (interface-addresses \"192.168.2.1/24\"))
-                   ;; So that a connection to the LAN reaches the router (which drops it).
-                   (network-route \"192.168.10.0/24\" \"192.168.2.10\")))
+                   ;; A static route (checked; nothing is sent there). isp has no
+                   ;; route to the LAN, so only masquerading lets the LAN reach it.
+                   (network-route \"192.168.99.0/24\" \"192.168.2.10\")))
          (service dnsmasq-service-type
                   (dnsmasq-configuration
                    (dnsmasq-interfaces \"wan\")
@@ -303,10 +304,26 @@ on lan "$bb ping -c 1 -W 2 192.168.20.1" >/dev/null && on lan "$bb nslookup nas.
   || { echo "the router does not answer on the iot VLAN" >&2; exit 1; }
 echo "DNS: lan-host resolves nas.home.arpa (dnsmasq, from its reservation) and gate.test (through Unbound) at the router, on lan and on the iot VLAN"
 
+# What the machines show when a check fails.
+diagnose() {
+  for m in "$@"; do
+    echo "--- $m" >&2
+    on "$m" "$bb ip address; $bb ip route; $bb cat /proc/sys/net/ipv4/ip_forward; $nft_on list ruleset; $bb dmesg | $bb tail -n 15; /sbin/ruix ctl status; $bb tail -n 5 /var/log/ruix/*.log" >&2 || true
+  done
+}
+
 # NAT and the port forward.
-[[ $(fetch lan http://192.168.2.1/) == isp ]] || { echo "lan-host cannot reach isp" >&2; exit 1; }
+[[ $(fetch lan http://192.168.2.1/) == isp ]] || {
+  echo "lan-host cannot reach isp: $(on lan "$bb wget -T 6 -O - http://192.168.2.1/ 2>&1")" >&2
+  diagnose router isp lan; exit 1
+}
 until_on isp 30 "the port forward" "[ \"\$($bb wget -T 6 -q -O - http://192.168.2.10:8080/)\" = lan-host ]"
-echo "NAT: lan-host fetches isp's page through the router (isp's only address for the LAN is the router's: masquerading); isp fetches lan-host's page from the router's WAN port 8080 (the port forward)"
+echo "NAT: lan-host fetches isp's page through the router, though isp has no route to the LAN (masquerading); isp fetches lan-host's page from the router's WAN port 8080 (the port forward)"
+on isp "$bb ip route" | grep -q "^192.168.99.0/24 via 192.168.2.10 dev wan" \
+  || { echo "isp's static route is missing: $(on isp "$bb ip route")" >&2; exit 1; }
+# A route to the LAN through the router, so isp's connection reaches the
+# router's forward chain.
+on isp "$bb ip route add 192.168.10.0/24 via 192.168.2.10"
 [[ -z $(fetch isp http://192.168.10.5/) ]] || { echo "isp reached lan-host directly" >&2; exit 1; }
 until_on router 30 "the forward drop to be logged" "$bb dmesg | $bb grep 'ruix-firewall-forward: IN=wan .*DST=192.168.10.5 .*DPT=80 '"
 echo "firewall: isp's direct connection to lan-host is dropped by the router's forward chain, and logged"

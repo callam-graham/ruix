@@ -1,0 +1,7 @@
+generation c42a055876352566cb8988f219da6232f9c72417743e99dc509b5829f24fbef3
+booted the build host
+build host: ruix-daemon runs; module loading is locked (kernel.modules_disabled = 1)
+substitute server: the build host serves signed substitutes of its store (7 info documents)
+client: with the build host's key, nftables and its closure come from the build host: built 0, substituted 1
+client: with another key, the build host's substitutes are refused (no valid signature from a trusted key)
+Phase 25 substitute gate passed

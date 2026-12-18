@@ -574,6 +574,8 @@ as an orchestrator of WebAssembly services, optional) is in
   are the desktop kernel's), and none missing from the desktop kernel
   (with its modules) on the desktop; CI builds the desktop kernel, the
   firmware subsets and GRUB (stage `hardware`).
+
+  Gates passed 2026-12-18 (`docs/phase25-records/`).
 - **Phase 26: CI.** Faster CI (evaluation, caching), and the design of a
   ruix-specific CI service in Rust (as Cuirass is for Guix).
 

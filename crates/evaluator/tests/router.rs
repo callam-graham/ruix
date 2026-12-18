@@ -183,11 +183,13 @@ fn router_serves_dhcp_and_dns() {
 fn unbound_can_forward_over_tls() {
     let source = router_source().replace(
         "(unbound-listen \"127.0.0.1\" \"::1\" \"127.0.0.1@5335\")",
-        "(unbound-listen \"127.0.0.1\") (unbound-forward-tls \"9.9.9.9@853#dns.quad9.net\")",
+        "(unbound-listen \"127.0.0.1\") (unbound-forward-tls \"9.9.9.9@853#dns.quad9.net\") \
+         (unbound-option \"local-data: \\\"gate.test. A 192.0.2.7\\\"\")",
     );
     let os = evaluate(&source).unwrap();
     let unbound = &os.manifest.static_files["/etc/unbound/unbound.conf"];
     assert!(unbound.contains("forward-tls-upstream: yes"));
     assert!(unbound.contains("forward-addr: 9.9.9.9@853#dns.quad9.net"));
     assert!(unbound.contains("ca-certificates.crt"));
+    assert!(unbound.contains("    local-data: \"gate.test. A 192.0.2.7\"\n"));
 }

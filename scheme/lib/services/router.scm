@@ -189,7 +189,8 @@
      (apply string-append
             (map (lambda (n) (string-append "    access-control: " n " allow\n")) (%ub-lists c "allow")))
      (apply string-append
-            (map (lambda (l) (string-append "    " l "\n")) (%ub-lists c "raw")))
+            (map (lambda (i) (string-append "    " (cadr i) "\n"))
+                 (filter (lambda (i) (equal? (car i) "raw")) (cadr c))))
      (if (null? (%ub-lists c "forward-tls"))
          ""
          (string-append

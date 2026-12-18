@@ -85,13 +85,16 @@ fn builder_runs_the_daemon_and_serves_substitutes() {
             .contains("/sbin/ruix publish --all ")
     );
     let http = &m.services["substitute-http"];
-    assert!(http.command.ends_with(&[
-        "-f".into(),
-        "-p".into(),
-        "8080".into(),
-        "-h".into(),
-        "/var/lib/ruix-substitutes".into()
-    ]));
+    assert_eq!(
+        http.command,
+        [
+            "/sbin/ruix",
+            "serve",
+            "/var/lib/ruix-substitutes",
+            "--listen",
+            "0.0.0.0:8080"
+        ]
+    );
     assert!(m.static_files["/etc/nftables.conf"].contains("tcp dport 8080 accept"));
 
     // Module loading is locked after activation.

@@ -107,8 +107,18 @@ fn publish() -> Published {
         .unwrap();
     let key = SecretKey::generate("test-ci").unwrap();
     let dir = temp.path().join("cache");
-    let written = store.publish(&[root.path], &key, &dir, 1 << 20).unwrap();
+    let written = store
+        .publish(&[root.path.clone()], &key, &dir, 1 << 20)
+        .unwrap();
     assert_eq!(written.len(), 2, "the root and its reference");
+    // References first: a client never finds an output before its closure.
+    assert_eq!(written[1], root.path);
+    // `ruix publish --all` lists every registered output.
+    let mut all = store.output_paths().unwrap();
+    all.sort();
+    let mut expected = written.clone();
+    expected.sort();
+    assert_eq!(all, expected);
     // Publishing again writes nothing new.
     let again = store
         .publish(&[written[0].clone()], &key, &dir, 1 << 20)
