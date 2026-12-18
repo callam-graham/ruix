@@ -132,8 +132,13 @@
           (%get opts "mount-options" (list))
           (%get opts "create-mount-point" 0)
           (%get opts "check" ""))))
-(define (syslinux-bootloader image-tools)
-  (list "syslinux" (%package-name image-tools)))
+;; Syslinux boots the image on BIOS machines; with a GRUB package for UEFI
+;; (grub-efi-2.14, scheme/lib/grub.scm), the same image also boots on UEFI
+;; machines.
+(define (syslinux-bootloader image-tools . uefi)
+  (if (null? uefi)
+      (list "syslinux" (%package-name image-tools))
+      (list "syslinux" (%package-name image-tools) (%package-name (car uefi)))))
 
 ;; Service types and services.
 (define (service-extension target compute) (list "service-extension" target compute))

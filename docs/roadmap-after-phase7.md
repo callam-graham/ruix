@@ -564,10 +564,16 @@ as an orchestrator of WebAssembly services, optional) is in
   DNS for a LAN machine, NAT to the WAN, a port forward, and a road-warrior
   machine on the WAN reaching the LAN machine through WireGuard with a
   static preshared key (a peer with neither key is refused at
-  evaluation). A UEFI QEMU gate installs, boots, switches and rolls back.
-  A machine substitutes from another's substitute server and refuses an
-  untrusted key. The hardware reports show no driver in use missing from
-  the server kernel on the servers and router.
+  evaluation) (`bootstrap/test-qemu-router.sh`). A UEFI QEMU gate boots an
+  image through GRUB, selects a generation and rolls back, and boots the
+  same image with BIOS (`bootstrap/test-qemu-uefi.sh`). A machine
+  substitutes from a build host's substitute server and refuses an
+  untrusted key (`bootstrap/test-qemu-substitutes.sh`). The hardware
+  reports show no storage, network or platform driver missing from the
+  server kernel on the servers and router (graphics, Wi-Fi and Bluetooth
+  are the desktop kernel's), and none missing from the desktop kernel
+  (with its modules) on the desktop; CI builds the desktop kernel, the
+  firmware subsets and GRUB (stage `hardware`).
 - **Phase 26: CI.** Faster CI (evaluation, caching), and the design of a
   ruix-specific CI service in Rust (as Cuirass is for Guix).
 

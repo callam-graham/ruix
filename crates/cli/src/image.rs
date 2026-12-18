@@ -489,6 +489,10 @@ pub struct ImageRequest<'a> {
     pub ssh_shim: Option<&'a str>,
     pub output: &'a Path,
     pub size_mib: u64,
+    /// GRUB's standalone `BOOTX64.EFI` (provenance `grub-efi`): the image
+    /// also boots on UEFI machines, its boot partition an EFI system
+    /// partition.
+    pub grub_efi: Option<&'a Path>,
 }
 
 pub fn assemble_image(
@@ -910,6 +914,22 @@ fn assemble_root(
     copies.dedup_by(|a, b| a.1 == b.1);
     copies.push((initrd_path.clone(), "::/initramfs.cpio.gz".into()));
     copies.push((config.clone(), "::/syslinux.cfg".into()));
+    // UEFI: GRUB at the removable-media path, reading grub.cfg (written
+    // from syslinux.cfg) from the same partition.
+    let mut trees = Vec::new();
+    if let Some(grub) = request.grub_efi {
+        let esp = scratch.join("esp");
+        fs::create_dir_all(esp.join("EFI/BOOT")).map_err(|e| format!("create EFI/BOOT: {e}"))?;
+        fs::create_dir_all(esp.join("grub")).map_err(|e| format!("create grub: {e}"))?;
+        fs::copy(grub, esp.join("EFI/BOOT/BOOTX64.EFI"))
+            .map_err(|e| format!("copy {}: {e}", grub.display()))?;
+        let syslinux =
+            fs::read_to_string(&config).map_err(|e| format!("read syslinux.cfg: {e}"))?;
+        fs::write(esp.join("grub/grub.cfg"), grub_config(&syslinux)?)
+            .map_err(|e| format!("write grub.cfg: {e}"))?;
+        trees.push(esp.join("EFI"));
+        trees.push(esp.join("grub"));
+    }
     for (source, target) in &copies {
         run_tool(
             Command::new(&tools.mcopy)
@@ -917,6 +937,16 @@ fn assemble_root(
                 .arg(&boot_image)
                 .arg(source)
                 .arg(target),
+            "mcopy",
+        )?;
+    }
+    for tree in &trees {
+        run_tool(
+            Command::new(&tools.mcopy)
+                .args(["-s", "-i"])
+                .arg(&boot_image)
+                .arg(tree)
+                .arg("::/"),
             "mcopy",
         )?;
     }
@@ -954,6 +984,7 @@ fn assemble_root(
         &root_image,
         root_sectors,
         device,
+        request.grub_efi.is_some(),
     )
     .and_then(|_| {
         disk.sync_all()
@@ -1134,8 +1165,13 @@ fn write_disk(
     root_image: &Path,
     root_sectors: u32,
     device: bool,
+    uefi: bool,
 ) -> Result<(), String> {
     let io = |e: std::io::Error| format!("write disk image: {e}");
+    // The boot partition: FAT32 (0x0c), or an EFI system partition (0xef)
+    // when the image also boots on UEFI; Syslinux's MBR code boots the
+    // active partition whatever its type.
+    let boot_type = if uefi { 0xef } else { 0x0c };
     let boot_sectors = (BOOT_MIB * 2048) as u32;
     let root_start = BOOT_START + boot_sectors;
     let total_bytes = (u64::from(root_start) + u64::from(root_sectors)) * 512;
@@ -1162,7 +1198,7 @@ fn write_disk(
         entry
     };
     for (offset, bytes) in [
-        (446, entry(0x80, 0x0c, BOOT_START, boot_sectors)),
+        (446, entry(0x80, boot_type, BOOT_START, boot_sectors)),
         (462, entry(0, 0x83, root_start, root_sectors)),
     ] {
         disk.seek(SeekFrom::Start(offset)).map_err(io)?;
@@ -1210,7 +1246,7 @@ pub fn select(image: &Path, label: &str, mcopy: &Path) -> Result<(), String> {
     )?;
     let contents = fs::read_to_string(&cfg).map_err(|e| format!("read syslinux.cfg: {e}"))?;
     let updated = select_in_config(&contents, label)?;
-    fs::write(&cfg, updated).map_err(|e| format!("write syslinux.cfg: {e}"))?;
+    fs::write(&cfg, &updated).map_err(|e| format!("write syslinux.cfg: {e}"))?;
     run_tool(
         Command::new(mcopy)
             .args(["-o", "-i"])
@@ -1218,7 +1254,108 @@ pub fn select(image: &Path, label: &str, mcopy: &Path) -> Result<(), String> {
             .arg(&cfg)
             .arg("::syslinux.cfg"),
         "update syslinux.cfg in image (mcopy)",
-    )
+    )?;
+    // An image that also boots on UEFI has GRUB's grub.cfg to match.
+    let grub = tmp.path().join("grub.cfg");
+    let has_grub = Command::new(mcopy)
+        .arg("-i")
+        .arg(&fat_partition)
+        .arg("::grub/grub.cfg")
+        .arg(&grub)
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if has_grub {
+        fs::write(&grub, grub_config(&updated)?).map_err(|e| format!("write grub.cfg: {e}"))?;
+        run_tool(
+            Command::new(mcopy)
+                .args(["-o", "-i"])
+                .arg(&fat_partition)
+                .arg(&grub)
+                .arg("::grub/grub.cfg"),
+            "update grub.cfg in image (mcopy)",
+        )?;
+    }
+    Ok(())
+}
+
+/// GRUB's configuration for UEFI boot, from the Syslinux one ruix writes
+/// (`DEFAULT`, `TIMEOUT` in tenths of a second, and per generation
+/// `LABEL`, `LINUX`, `INITRD` and `APPEND`): the same entries, default
+/// and timeout, on the screen and the first serial port.
+pub fn grub_config(syslinux: &str) -> Result<String, String> {
+    // Arguments are quoted for GRUB unless plainly safe (GRUB expands $).
+    let quote = |arg: &str| -> String {
+        if !arg.is_empty()
+            && arg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "=,._/:-+@".contains(c))
+        {
+            arg.to_owned()
+        } else {
+            format!("'{}'", arg.replace('\'', "'\\''"))
+        }
+    };
+    let mut default = None;
+    let mut timeout = 10u32;
+    let mut entries: Vec<(String, String, String, String)> = Vec::new();
+    for line in syslinux.lines() {
+        let line = line.trim();
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        let value = value.trim();
+        match key {
+            "DEFAULT" => default = Some(value.to_owned()),
+            "TIMEOUT" => timeout = value.parse().unwrap_or(10),
+            "LABEL" => entries.push((
+                value.to_owned(),
+                String::new(),
+                String::new(),
+                String::new(),
+            )),
+            "LINUX" | "INITRD" | "APPEND" => {
+                let entry = entries
+                    .last_mut()
+                    .ok_or_else(|| format!("syslinux.cfg: {key} before any LABEL"))?;
+                match key {
+                    "LINUX" => entry.1 = value.to_owned(),
+                    "INITRD" => entry.2 = value.to_owned(),
+                    _ => entry.3 = value.to_owned(),
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = String::from(
+        "# Written by ruix from syslinux.cfg, which lists the same generations.\n\
+         serial --unit=0 --speed=115200\n\
+         terminal_input console serial\n\
+         terminal_output console serial\n",
+    );
+    // TIMEOUT is in tenths of a second; GRUB's in seconds (0 boots at once).
+    out += &format!("set timeout={}\n", timeout.div_ceil(10));
+    // Entry IDs start with a letter: GRUB reads a default that starts
+    // with digits as an entry number.
+    if let Some(d) = default {
+        out += &format!("set default={}\n", quote(&format!("gen-{d}")));
+    }
+    for (label, kernel, initrd, append) in entries {
+        if label.is_empty() || kernel.is_empty() {
+            return Err(format!("syslinux.cfg: entry {label:?} has no kernel"));
+        }
+        let args: Vec<String> = append.split_whitespace().map(quote).collect();
+        out += &format!(
+            "menuentry {} --id {} {{\n    linux {} {}\n",
+            quote(&format!("ruix generation {label}")),
+            quote(&format!("gen-{label}")),
+            quote(&kernel),
+            args.join(" ")
+        );
+        if !initrd.is_empty() {
+            out += &format!("    initrd {}\n", quote(&initrd));
+        }
+        out += "}\n";
+    }
+    Ok(out)
 }
 
 /// Rewrite the `DEFAULT` line of a Syslinux configuration.
@@ -1229,7 +1366,7 @@ pub fn select(image: &Path, label: &str, mcopy: &Path) -> Result<(), String> {
 pub fn label_entry(id: &str, kernel: &str, arguments: &[String]) -> String {
     let extra: String = arguments.iter().map(|a| format!(" {a}")).collect();
     format!(
-        "LABEL {id}\n  LINUX /{kernel}\n  INITRD /initramfs.cpio.gz\n  APPEND console=ttyS0,115200n8 root=LABEL={ROOT_LABEL} rw ruix_generation={id}{extra}\n"
+        "LABEL {id}\n  LINUX /{kernel}\n  INITRD /initramfs.cpio.gz\n  APPEND console=tty0 console=ttyS0,115200n8 root=LABEL={ROOT_LABEL} rw ruix_generation={id}{extra}\n"
     )
 }
 
@@ -1423,6 +1560,44 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn grub_config_follows_syslinux_cfg() {
+        let syslinux = "DEFAULT bbb\nPROMPT 0\nTIMEOUT 10\n".to_owned()
+            + &label_entry("aaa", "vmlinuz", &[])
+            + &label_entry("bbb", "vmlinuz-bbb", &["quiet".into(), "x=$y".into()]);
+        let grub = grub_config(&syslinux).unwrap();
+        assert!(grub.contains("set timeout=1\n"));
+        assert!(grub.contains("set default=gen-bbb\n"));
+        assert!(
+            grub.contains("menuentry 'ruix generation aaa' --id gen-aaa {\n    linux /vmlinuz ")
+        );
+        assert!(
+            grub.contains(
+                "menuentry 'ruix generation bbb' --id gen-bbb {\n    linux /vmlinuz-bbb "
+            )
+        );
+        assert!(
+            grub.contains(" ruix_generation=bbb quiet 'x=$y'\n    initrd /initramfs.cpio.gz\n}")
+        );
+        assert!(grub.contains("terminal_output console serial"));
+        // Selecting another generation moves GRUB's default too.
+        let other = grub_config(&select_in_config(&syslinux, "aaa").unwrap()).unwrap();
+        assert!(other.contains("set default=gen-aaa\n"));
+        // Generation IDs are hex and may start with digits.
+        let numeric = grub_config(&format!(
+            "DEFAULT 5350a\n{}",
+            label_entry("5350a", "vmlinuz", &[])
+        ))
+        .unwrap();
+        assert!(numeric.contains("set default=gen-5350a\n"));
+        assert!(grub_config("LINUX /vmlinuz\n").is_err());
+        assert!(
+            grub_config("TIMEOUT 0\n")
+                .unwrap()
+                .contains("set timeout=0\n")
+        );
+    }
     use ruix_common::{AccountSpec, SystemManifest};
 
     #[test]
@@ -1601,6 +1776,7 @@ mod tests {
             ssh_shim: None,
             output: &image,
             size_mib: 64,
+            grub_efi: None,
         };
         assemble_image(&store, &tools, &request).unwrap();
         // A second run refuses to overwrite the finished image.

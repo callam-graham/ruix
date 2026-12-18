@@ -492,6 +492,18 @@ impl Store {
     /// Retained (rooted) generations in the order they were created
     /// (numbered from 1 in that order), with their creation times (Unix
     /// seconds). An unrooted generation stays registered until GC.
+    /// Every registered output's logical path, in path order (`ruix
+    /// publish --all`).
+    pub fn output_paths(&self) -> Result<Vec<String>> {
+        if !self.has_table("outputs")? {
+            return Ok(Vec::new());
+        }
+        let mut stmt = self.db.prepare("SELECT path FROM outputs ORDER BY path")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(Error::Database)
+    }
+
     pub fn generations_in_order(&self) -> Result<Vec<(Generation, String)>> {
         if !self.has_table("generations")? {
             return Ok(Vec::new());

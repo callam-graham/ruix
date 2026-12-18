@@ -10,11 +10,12 @@ Two steps, so the first can run on any machine without ruix:
       loaded kernel modules.
 
   python3 hardware-report.py compare machine.json --config <ruix kernel config> \\
-      --source <unpacked Linux source>
+      --source <unpacked Linux source> [--modules yes]
       Run in the ruix repository: maps every driver in use to the kernel
       option that builds it (from the source's Makefiles) and reports
-      whether ruix's kernel has it built in (=y). ruix's kernel installs no
-      loadable modules, so =m counts as missing.
+      whether ruix's kernel has it built in (=y). The server kernel installs
+      no loadable modules, so =m counts as missing; with --modules yes (the
+      desktop kernel, which installs its modules) =m counts as present.
 
 Inside a container (LXC), collect sees the host's devices and modules.
 The reports describe a particular machine: keep them out of the
@@ -150,7 +151,7 @@ def load_config(path):
     return values
 
 
-def compare(machine, config_path, source):
+def compare(machine, config_path, source, modules=False):
     config = load_config(config_path)
     options = driver_options(source)
     names = {}
@@ -178,6 +179,8 @@ def compare(machine, config_path, source):
             status = "unknown (core or not a module)"
         elif any(v == "y" for v in states.values()):
             status = "built in"
+        elif modules and any(v == "m" for v in states.values()):
+            status = "module"
         elif any(v == "m" for v in states.values()):
             status = "MISSING (module only; ruix installs no modules)"
         else:
@@ -191,7 +194,8 @@ def compare(machine, config_path, source):
             continue
         opts = sorted(options.get(module.replace("-", "_"), []))
         states = {o: config.get(o, "n") for o in opts}
-        if opts and not any(v == "y" for v in states.values()):
+        present = ("y", "m") if modules else ("y",)
+        if opts and not any(v in present for v in states.values()):
             extra.append({"module": module, "options": states})
     return rows, extra
 
@@ -234,7 +238,8 @@ def main():
     if args[:1] == ["compare"] and len(args) >= 2:
         opts = dict(zip(args[2::2], args[3::2]))
         machine = json.load(open(args[1]))
-        rows, extra = compare(machine, opts["--config"], opts["--source"])
+        rows, extra = compare(machine, opts["--config"], opts["--source"],
+                              opts.get("--modules") == "yes")
         print(markdown(machine, rows, extra))
         return
     sys.exit(__doc__)

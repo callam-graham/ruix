@@ -199,10 +199,10 @@ pub const GROUPS: &[Group] = &[
             CommandDoc {
                 name: "image",
                 synopsis: &[
-                    "image <generation>... --init <file> --output <disk.img> [--store <directory>] [--size-mib <n>] [--tools <directory>] [--ruix <static ruix>] [--kernel <file> --busybox <file>] [--ssh-shim <store-path>]",
+                    "image <generation>... --init <file> --output <disk.img> [--store <directory>] [--size-mib <n>] [--tools <directory>] [--ruix <static ruix>] [--kernel <file> --busybox <file>] [--ssh-shim <store-path>] [--grub-efi <BOOTX64.EFI>]",
                     "image select <disk.img> <generation> [--tools <directory> [--store <directory>]]",
                 ],
-                summary: "Write a bootable disk image holding the generations (the first is the default), or select a generation in an image.",
+                summary: "Write a bootable disk image holding the generations (the first is the default), or select a generation in an image. The image boots on BIOS machines (Syslinux), and also on UEFI ones when the generation's bootloader names a GRUB package (or --grub-efi gives GRUB's BOOTX64.EFI).",
             },
         ],
     },
@@ -356,8 +356,9 @@ pub const GROUPS: &[Group] = &[
                 name: "publish",
                 synopsis: &[
                     "publish <store-path>... --secret-key <file> --to <directory> [--part-size <bytes>] [--store <directory>]",
+                    "publish --all --secret-key <file> --to <directory> [--part-size <bytes>] [--store <directory>]",
                 ],
-                summary: "Write signed substitutes for store paths and their closure.",
+                summary: "Write signed substitutes for store paths and their closure (--all: every output of the store). Outputs already in <directory> are skipped.",
             },
             CommandDoc {
                 name: "substitute-key",

@@ -182,7 +182,15 @@ cost.
 - *ruix:* firmware blobs are packaged (as binary sources, which `ruix seeds` and `ruix lint` report as such), so ruix runs on common hardware: Wi-Fi, GPUs, CPU microcode.
 
 **Kernel modules: built in for servers, loadable for desktops** (decided 2026-12-11).
-- The kernel's modules are a separate output, loaded only from the read-only store. Servers build in what they need and can turn module loading off after boot (`kernel.modules_disabled`); desktops load modules on demand. Modules are not signed for now: a signing key in the build would break bit-for-bit reproducibility (Guix does not sign them either).
+- Modules come only with the desktop kernel (`linux-6.12.121-desktop`, Phase 25), installed in its own output and loaded only from the read-only store (`/lib/modules` links there); the server kernel has every driver its machines use built in and installs none. Servers can turn module loading off after boot (`kernel-module-lock-service-type`, `kernel.modules_disabled`); desktops load modules on demand (`kernel-modules-service-type`: coldplug at boot, then kernel uevents). Modules are not signed for now: a signing key in the build would break bit-for-bit reproducibility (Guix does not sign them either).
+
+**One image boots on BIOS and UEFI machines** (Phase 25, 2026-12-18).
+- *Guix:* `grub-bootloader` or `grub-efi-bootloader`, one or the other; `grub-install` registers a UEFI boot entry.
+- *ruix:* Syslinux stays the BIOS loader; naming GRUB in `syslinux-bootloader` adds GRUB's `BOOTX64.EFI` at the removable-media path on the same FAT partition, typed as an EFI system partition in the MBR. ruix writes GRUB's `grub.cfg` from `syslinux.cfg` whenever it changes the boot menu, so both loaders list the same generations and default. No firmware boot entry is written, so installing is the same on either firmware. Secure Boot is not supported yet.
+
+**A substitute server is a published directory over HTTP** (Phase 25, 2026-12-18).
+- *Guix:* `guix publish` signs store items on request and serves them over HTTP.
+- *ruix:* `substitute-server-service-type` runs `ruix publish --all` every few minutes into a directory with the layout GitHub releases have, and BusyBox's `httpd` serves it. Clients trust it by its post-quantum public key in `ruix-daemon-configuration`, as they trust the GitHub releases; HTTP needs no TLS because every output is accepted only with a trusted signature and its content hash.
 
 **No hypervisor layer** (decided 2026-12-11).
 - The homelab runs its services directly on one or a few ruix machines, isolated as ruix service containers behind a reverse proxy, instead of virtual machines under Proxmox.

@@ -163,8 +163,17 @@ fn with_boot_partition<T>(f: impl FnOnce(&Path) -> Result<T, String>) -> Result<
     result
 }
 
-/// Replace `syslinux.cfg` on the boot partition `dir` atomically.
+/// Replace `syslinux.cfg` on the boot partition `dir` atomically, and
+/// GRUB's `grub/grub.cfg` from it when the partition also boots on UEFI.
 fn write_boot_config(dir: &Path, contents: &str) -> Result<(), String> {
+    if dir.join("EFI/BOOT/BOOTX64.EFI").exists() {
+        let grub = image::grub_config(contents)?;
+        fs::create_dir_all(dir.join("grub")).map_err(|e| format!("create grub: {e}"))?;
+        let tmp = dir.join("grub/grub.new");
+        fs::write(&tmp, grub).map_err(|e| format!("write grub.cfg: {e}"))?;
+        fs::rename(&tmp, dir.join("grub/grub.cfg"))
+            .map_err(|e| format!("replace grub.cfg: {e}"))?;
+    }
     let tmp = dir.join("syslinux.new");
     fs::write(&tmp, contents).map_err(|e| format!("write syslinux.cfg: {e}"))?;
     fs::rename(&tmp, dir.join("syslinux.cfg")).map_err(|e| format!("replace syslinux.cfg: {e}"))

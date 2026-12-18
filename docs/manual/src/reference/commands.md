@@ -243,11 +243,11 @@ Print a generation's manifest, or the running system's.
 ### `ruix image`
 
 ```text
-ruix image <generation>... --init <file> --output <disk.img> [--store <directory>] [--size-mib <n>] [--tools <directory>] [--ruix <static ruix>] [--kernel <file> --busybox <file>] [--ssh-shim <store-path>]
+ruix image <generation>... --init <file> --output <disk.img> [--store <directory>] [--size-mib <n>] [--tools <directory>] [--ruix <static ruix>] [--kernel <file> --busybox <file>] [--ssh-shim <store-path>] [--grub-efi <BOOTX64.EFI>]
 ruix image select <disk.img> <generation> [--tools <directory> [--store <directory>]]
 ```
 
-Write a bootable disk image holding the generations (the first is the default), or select a generation in an image.
+Write a bootable disk image holding the generations (the first is the default), or select a generation in an image. The image boots on BIOS machines (Syslinux), and also on UEFI ones when the generation's bootloader names a GRUB package (or --grub-efi gives GRUB's BOOTX64.EFI).
 
 ## Machines
 
@@ -427,9 +427,10 @@ Unpack an archive with ruix's hardened extractor.
 
 ```text
 ruix publish <store-path>... --secret-key <file> --to <directory> [--part-size <bytes>] [--store <directory>]
+ruix publish --all --secret-key <file> --to <directory> [--part-size <bytes>] [--store <directory>]
 ```
 
-Write signed substitutes for store paths and their closure.
+Write signed substitutes for store paths and their closure (--all: every output of the store). Outputs already in <directory> are skipped.
 
 ### `ruix substitute-key`
 

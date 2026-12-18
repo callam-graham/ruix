@@ -1,0 +1,9 @@
+ruix: generation /ruix/store/e2f93ea3d0a52211c02e-uefi-a-generation
+ruix: generation /ruix/store/8c88f08bb0d08b2468a9-uefi-b-generation
+generations: A e2f93ea3d0a52211c02e12efc201c27b575e1c427c28e1025556fc046554fca1, B 8c88f08bb0d08b2468a9b30cad9a7ab76d87cada6a9f8baeb6c9b70873477374
+next boot generation: 8c88f08bb0d08b2468a9b30cad9a7ab76d87cada6a9f8baeb6c9b70873477374
+UEFI: B selected from this host (ruix image select); OVMF boots the image through GRUB into B (64-bit UEFI)
+rolled back to generation 1: switched from 8c88f08bb0d08b2468a9b30cad9a7ab76d87cada6a9f8baeb6c9b70873477374 to e2f93ea3d0a52211c02e12efc201c27b575e1c427c28e1025556fc046554fca1 (ok kept=networking,sshd stopped= started=)
+roll-back: ruix system roll-back on the machine made A GRUB's default; after a reboot A runs
+BIOS: the same image boots A, the same default, with SeaBIOS and Syslinux
+Phase 25 UEFI gate passed

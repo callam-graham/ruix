@@ -500,6 +500,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                     "--output",
                     "--tools",
                     "--size-mib",
+                    "--grub-efi",
                 ],
             )?;
             if pos.is_empty() {
@@ -546,6 +547,12 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                 .get("--ssh-shim")
                 .cloned()
                 .or_else(|| provenance("ssh-shim"));
+            // UEFI boot: GRUB from --grub-efi or the generation's provenance.
+            let grub_efi = match (opts.get("--grub-efi"), provenance("grub-efi")) {
+                (Some(path), _) => Some(PathBuf::from(path)),
+                (None, Some(logical)) => Some(image::resolve_store_file(&store, &logical)?),
+                (None, None) => None,
+            };
             let tools = match &tools_dir {
                 Some(dir) => image::ImageTools::from_dir(Path::new(dir), Some(&store))?,
                 None => image::ImageTools::discover()?,
@@ -562,6 +569,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                     ssh_shim: ssh_shim.as_deref(),
                     output: &output,
                     size_mib,
+                    grub_efi: grub_efi.as_deref(),
                 },
             )?;
         }
@@ -885,11 +893,14 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             println!("{result}");
         }
         "publish" => {
-            let (paths, opts) = options(rest, &["--store", "--secret-key", "--to", "--part-size"])?;
+            let (rest, flags) = take_flags(rest, &["--all"])?;
+            let (mut paths, opts) =
+                options(&rest, &["--store", "--secret-key", "--to", "--part-size"])?;
             let (Some(key), Some(to)) = (opts.get("--secret-key"), opts.get("--to")) else {
                 return Err(usage().into());
             };
-            if paths.is_empty() {
+            let all = flags.contains("--all");
+            if paths.is_empty() == !all {
                 return Err(usage().into());
             }
             let text = fs::read_to_string(key).map_err(|e| format!("{key}: {e}"))?;
@@ -903,6 +914,11 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                 opts.get("--store").map(String::as_str).unwrap_or(".ruix"),
             )
             .map_err(|e| format!("open store: {e}"))?;
+            if all {
+                paths = store
+                    .output_paths()
+                    .map_err(|e| format!("list outputs: {e}"))?;
+            }
             let written = store
                 .publish(&paths, &key, Path::new(to), part_size)
                 .map_err(|e| format!("publish: {e}"))?;

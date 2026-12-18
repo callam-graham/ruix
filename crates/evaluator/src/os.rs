@@ -214,6 +214,15 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
             let tools = r.package(string(tools)?)?;
             provenance.insert("image-tools".to_owned(), tools);
         }
+        [kind, tools, grub] if string(kind)? == "syslinux" => {
+            let tools = r.package(string(tools)?)?;
+            provenance.insert("image-tools".to_owned(), tools);
+            let grub = r.package(string(grub)?)?;
+            provenance.insert(
+                "grub-efi".to_owned(),
+                format!("{grub}/share/grub/BOOTX64.EFI"),
+            );
+        }
         _ => return Err(Error("unsupported bootloader".into())),
     }
     let profile = strings(get("packages")?, "packages")?;
