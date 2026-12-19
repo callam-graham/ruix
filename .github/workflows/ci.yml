@@ -40,6 +40,10 @@ jobs:
           # ruix-wasm's tests build their components (Phase 23).
           targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
+        with:
+          # The cache key does not see Cargo.toml's profiles: change this
+          # when they change (dependencies optimised in dev builds, Phase 26).
+          prefix-key: v1-opt-deps
       - name: Sandbox prerequisites
         run: |
           # Only Ubuntu's archive: the image's Microsoft repository has failed updates (403).

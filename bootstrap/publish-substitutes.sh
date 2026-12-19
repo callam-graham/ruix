@@ -19,6 +19,17 @@ set -euo pipefail
 stage=$1 roots=$2 store=$3
 : "${RUIX:?}" "${RUIX_SUBSTITUTE_KEY:?}" "${GITHUB_REPOSITORY:?}"
 tag="substitutes-$stage"
+# The workflow token has an hourly API allowance shared by every job of
+# the repository; wait for its reset rather than fail a stage.
+left=$(gh api rate_limit --jq '.resources.core.remaining' 2>/dev/null || echo 1000)
+if [ "$left" -lt 200 ]; then
+  reset=$(gh api rate_limit --jq '.resources.core.reset')
+  wait=$(( reset - $(date +%s) + 5 ))
+  if [ "$wait" -gt 0 ] && [ "$wait" -le 3700 ]; then
+    echo "GitHub API allowance low ($left requests left): waiting ${wait}s for its reset"
+    sleep "$wait"
+  fi
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 umask 077
