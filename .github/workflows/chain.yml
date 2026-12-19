@@ -1,16 +1,17 @@
-# Phase 7 source-chain builds on GitHub's runners, incrementally: the first
-# job restores the most recent `store` artifact (from any run), every job
-# builds its stage on top, reusing the outputs that are already there, and
-# saves the cumulative store as this run's `store` artifact, so a failed
-# stage keeps the earlier stages' work. One job per stage keeps each under
-# the 6-hour job limit. With no earlier store, the first job builds from
-# the hex0 seed. Dispatched with `from_stage`, a run skips the stages
-# before it and starts from the latest store (gh workflow run chain.yml -f
-# from_stage=wasm-rust), so a fix to a late stage does not wait for the
-# earlier ones. The from-scratch reproduction is reproduce.yml. On main,
-# each stage's roots (with their runtime closures) are published as signed
+# Phase 7 source-chain builds on GitHub's runners, incrementally, one job
+# per stage (each under the 6-hour job limit). On main, every stage
+# publishes every output it registers that no release has yet (its roots,
+# their runtime closures and the build-time tools under them) as signed
 # substitutes to the release `substitutes-<stage>`
-# (bootstrap/publish-substitutes.sh, key: the RUIX_SUBSTITUTE_KEY secret).
+# (bootstrap/publish-substitutes.sh, key: the RUIX_SUBSTITUTE_KEY secret),
+# so each stage starts from an empty store and substitutes only what it
+# needs from the releases (Phase 26: before, every stage restored and
+# saved the whole store, a 17 GB artifact, which took about 20 minutes a
+# stage). With `store: artifact` on dispatch, or off main, a stage restores
+# the most recent `store` artifact instead and saves the cumulative store
+# again. Dispatched with `from_stage`, a run skips the stages before it
+# (gh workflow run chain.yml -f from_stage=wasm-rust). The from-scratch
+# reproduction is reproduce.yml.
 name: chain
 
 on:
@@ -23,6 +24,13 @@ on:
         type: choice
         default: r2-system
         options: [r2-system, r3, r4-llvm, r4-rustc, r4-run, r4-1-91, r4-1-95, r4-llvm22, r4-1-98, r5, r6, glibc, build-systems, services, wasm-llvm, wasm-rust, wasm-services, databases, apps, hardware]
+      store:
+        description: >-
+          Where a stage's inputs come from: the substitutes-* releases (on
+          main), or the latest store artifact (saved again after the stage)
+        type: choice
+        default: substitutes
+        options: [substitutes, artifact]
   push:
     branches: [main]
     paths:
@@ -48,6 +56,13 @@ env:
   RUIX: target/release/ruix
   WORK: /mnt/ruix
   TMPDIR: /mnt/ruix/tmp
+  # `ruix build` reads its substitutes from $RUIX_CONFIG_DIR/substitutes.
+  RUIX_CONFIG_DIR: /mnt/ruix/config
+  # Release order for substitute lookups: the stages', then any others.
+  SUBSTITUTE_RELEASES: >-
+    r2-system r3 r4-llvm r4-rustc r4-run r4-1.91.1 r4-1.95.0 r4-llvm22
+    r4-1.98.1 r5 r6 glibc build-systems services hardware wasm-llvm
+    wasm-rust wasm-services databases apps
 
 jobs:
   r2-system:
@@ -78,7 +93,26 @@ jobs:
         name: Restore the store
         env:
           GH_TOKEN: ${{ github.token }}
+          STORE_SOURCE: ${{ inputs.store || 'substitutes' }}
         run: |
+          # On main, start from an empty store: ruix build substitutes what
+          # the stage needs from every substitutes-* release.
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$STORE_SOURCE" = substitutes ]; then
+            releases=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName \
+                         --jq '.[].tagName | select(startswith("substitutes-")) | ltrimstr("substitutes-")')
+            mkdir -p "$RUIX_CONFIG_DIR"
+            {
+              echo "[substitutes]"
+              for r in $SUBSTITUTE_RELEASES $releases; do
+                grep -qx "$r" <<<"$releases" || continue
+                echo "url = https://github.com/$GITHUB_REPOSITORY/releases/download/substitutes-$r"
+              done | awk '!seen[$0]++'
+              echo "trusted-key = $(cat keys/substitutes.pub)"
+            } > "$RUIX_CONFIG_DIR/substitutes"
+            cat "$RUIX_CONFIG_DIR/substitutes"
+            touch "$WORK/substituted"
+            exit 0
+          fi
           # This run's store (saved by the stage before), else the most
           # recent one from any run (the first stage, or a run started at a
           # later stage). store-r3 and store-r2-system: names used before
@@ -119,15 +153,20 @@ jobs:
           RUIX_KEEP_STORE: /mnt/ruix/store
           RUIX_REFERENCE_OUTPUTS: docs/phase7-records/r2.12-system/gate/outputs.txt
         run: bootstrap/test-source-chain.sh scheme/chains/r2-system.scm "$WORK/record"
-      # A publishing failure is reported but does not stop the bootstrap.
+      # Later stages substitute from the releases, so a publishing failure
+      # stops the run. A failed build still publishes what it built, so a
+      # rerun starts from there.
       - &publish
         name: Publish substitutes
-        if: ${{ success() && github.ref == 'refs/heads/main' }}
-        continue-on-error: true
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
           RUIX_SUBSTITUTE_KEY: ${{ secrets.RUIX_SUBSTITUTE_KEY }}
-        run: bootstrap/publish-substitutes.sh "$STAGE" "$WORK/roots.txt" "$WORK/store"
+        run: |
+          # Nothing to publish if the stage failed before its store existed.
+          [ -f "$WORK/store/metadata.sqlite" ] || exit 0
+          touch "$WORK/roots.txt"
+          bootstrap/publish-substitutes.sh "$STAGE" "$WORK/roots.txt" "$WORK/store"
       - &mirror
         name: Mirror sources
         if: ${{ success() && github.ref == 'refs/heads/main' }}
@@ -140,6 +179,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           test -d "$WORK/store" || exit 0
+          if [ -f "$WORK/substituted" ]; then
+            echo "built on substitutes: published to the releases, no store artifact"
+            exit 0
+          fi
           # A store that was not restored whole (an interrupted download
           # or unpack) must not replace the last good artifact.
           if [ ! -f "$WORK/store-whole" ] || [ ! -f "$WORK/store/.ruix-store-v1" ]; then

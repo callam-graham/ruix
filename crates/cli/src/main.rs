@@ -807,18 +807,54 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             if !lint_errors.is_empty() {
                 return Err(format!("check-recipes: {}", lint_errors.join("\n")));
             }
-            for f in &libraries {
-                ruix_evaluator::check_library(f).map_err(|e| format!("check-recipes: {e}"))?;
-                println!("checked library {}", f.display());
+            // Every file is evaluated on its own, so they are checked in
+            // parallel (each thread has its own Steel engine); results are
+            // reported in order, the first failure as the error.
+            let jobs: Vec<(&str, &PathBuf)> = libraries
+                .iter()
+                .map(|f| ("library ", f))
+                .chain(modules.iter().map(|f| ("", f)))
+                .chain(systems.iter().map(|f| ("system ", f)))
+                .collect();
+            let check = |(kind, f): &(&str, &PathBuf)| -> Result<(), String> {
+                match *kind {
+                    "library " => ruix_evaluator::check_library(f).map(|_| ()),
+                    "" => ruix_evaluator::evaluate_file(f).map(|_| ()),
+                    _ => ruix_evaluator::evaluate_operating_system_file(f).map(|_| ()),
+                }
+                .map_err(|e| format!("check-recipes: {e}"))
+            };
+            let workers = std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1)
+                .min(jobs.len().max(1));
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let mut results: Vec<Option<Result<(), String>>> = vec![None; jobs.len()];
+            let found: Vec<(usize, Result<(), String>)> = std::thread::scope(|scope| {
+                let handles: Vec<_> = (0..workers)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            let mut done = Vec::new();
+                            loop {
+                                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                let Some(job) = jobs.get(i) else { break };
+                                done.push((i, check(job)));
+                            }
+                            done
+                        })
+                    })
+                    .collect();
+                handles
+                    .into_iter()
+                    .flat_map(|h| h.join().expect("check-recipes worker panicked"))
+                    .collect()
+            });
+            for (i, result) in found {
+                results[i] = Some(result);
             }
-            for f in &modules {
-                ruix_evaluator::evaluate_file(f).map_err(|e| format!("check-recipes: {e}"))?;
-                println!("checked {}", f.display());
-            }
-            for f in &systems {
-                ruix_evaluator::evaluate_operating_system_file(f)
-                    .map_err(|e| format!("check-recipes: {e}"))?;
-                println!("checked system {}", f.display());
+            for ((kind, f), result) in jobs.iter().zip(results) {
+                result.expect("every job ran")?;
+                println!("checked {kind}{}", f.display());
             }
             println!(
                 "checked {} library file(s) and {} recipe module(s)",

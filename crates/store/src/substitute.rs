@@ -141,18 +141,42 @@ impl Substituter {
     /// and skipped.
     pub(crate) fn find(&self, path: &str) -> Option<(String, Info)> {
         let basename = path.rsplit('/').next()?;
-        for base in &self.urls {
-            let text = match self.open(base, &format!("{basename}.info")) {
+        let name = format!("{basename}.info");
+        let fetch = |base: &String| -> std::result::Result<Option<String>, String> {
+            match self.open(base, &name) {
                 Ok(Some(mut r)) => {
                     let mut text = String::new();
-                    match r.by_ref().take(1 << 20).read_to_string(&mut text) {
-                        Ok(_) => text,
-                        Err(e) => {
-                            eprintln!("ruix: substitute {base}: {basename}.info: {e}");
-                            continue;
-                        }
-                    }
+                    r.by_ref()
+                        .take(1 << 20)
+                        .read_to_string(&mut text)
+                        .map(|_| Some(text))
+                        .map_err(|e| format!("{base}: {name}: {e}"))
                 }
+                Ok(None) => Ok(None),
+                Err(e) => Err(e.to_string()),
+            }
+        };
+        // All servers are asked at once (a miss costs a round trip, and
+        // the chain's substitutes are spread over many releases); the
+        // answers are still taken in the servers' order.
+        let answers: Vec<std::result::Result<Option<String>, String>> = if self.urls.len() > 1 {
+            std::thread::scope(|scope| {
+                let handles: Vec<_> = self
+                    .urls
+                    .iter()
+                    .map(|base| scope.spawn(move || fetch(base)))
+                    .collect();
+                handles
+                    .into_iter()
+                    .map(|h| h.join().unwrap_or_else(|_| Err("lookup panicked".into())))
+                    .collect()
+            })
+        } else {
+            self.urls.iter().map(fetch).collect()
+        };
+        for (base, answer) in self.urls.iter().zip(answers) {
+            let text = match answer {
+                Ok(Some(text)) => text,
                 Ok(None) => continue,
                 Err(e) => {
                     eprintln!("ruix: substitute {e}");

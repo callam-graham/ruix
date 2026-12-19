@@ -28,10 +28,7 @@ pub use language::{PRELUDE, set_channel_resolver};
 fn run_entry(path: Option<&Path>, source: &str, entry: &'static str) -> Result<Value> {
     let core = language::core_names(CORE)?;
     let files = language::load(path, source, FileKind::Entry(entry), &core)?;
-    let mut engine = Engine::new_sandboxed();
-    engine
-        .run(CORE)
-        .map_err(|e| Error(format!("core contracts: {e}")))?;
+    let mut engine = core_engine()?;
     let mut last = None;
     for file in files {
         let where_ = file
@@ -48,6 +45,29 @@ fn run_entry(path: Option<&Path>, source: &str, entry: &'static str) -> Result<V
         &last.ok_or_else(|| Error(format!("{entry} returned no value")))?,
         0,
     )
+}
+thread_local! {
+    /// A sandboxed engine with Steel's prelude and ruix's core contracts,
+    /// made once per thread: making one takes most of a small evaluation.
+    /// Never dropped: at thread exit Steel's own thread-local values are
+    /// already gone, and dropping an engine then panics.
+    static CORE_ENGINE: std::cell::RefCell<Option<std::mem::ManuallyDrop<Engine>>> =
+        const { std::cell::RefCell::new(None) };
+}
+/// A fresh copy of the core engine. Each evaluation runs in its own copy,
+/// so nothing one defines is seen by another.
+fn core_engine() -> Result<Engine> {
+    CORE_ENGINE.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        if cell.is_none() {
+            let mut engine = Engine::new_sandboxed();
+            engine
+                .run(CORE)
+                .map_err(|e| Error(format!("core contracts: {e}")))?;
+            *cell = Some(std::mem::ManuallyDrop::new(engine));
+        }
+        Ok(Engine::clone(cell.as_ref().expect("made above")))
+    })
 }
 /// Bind a file's `include-text` values before its source runs.
 fn define_texts(engine: &mut Engine, texts: &[(String, String)]) {
@@ -172,6 +192,9 @@ struct Context<'a> {
     packages: BTreeMap<String, (&'a str, &'a Value)>,
     sources: BTreeMap<String, ruix_common::SourceSpec>,
     built: BTreeMap<String, Derivation>,
+    /// Derivation IDs of built packages: hashing a derivation is most of
+    /// lowering, and common inputs are referenced by every package.
+    ids: BTreeMap<String, String>,
     active: BTreeSet<String>,
     /// `(replacement old new)`: package names.
     replacements: BTreeMap<String, String>,
@@ -185,10 +208,23 @@ impl Context<'_> {
             packages: BTreeMap::new(),
             sources: BTreeMap::new(),
             built: BTreeMap::new(),
+            ids: BTreeMap::new(),
             active: BTreeSet::new(),
             replacements: BTreeMap::new(),
             identities: BTreeMap::new(),
         }
+    }
+    /// The derivation ID of package `name`, building it first if needed.
+    fn id_of(&mut self, name: &str) -> Result<String> {
+        if let Some(id) = self.ids.get(name) {
+            return Ok(id.clone());
+        }
+        if !self.built.contains_key(name) {
+            self.build(name)?;
+        }
+        let id = self.built[name].id().map_err(|e| Error(e.to_string()))?;
+        self.ids.insert(name.into(), id.clone());
+        Ok(id)
     }
     fn build(&mut self, name: &str) -> Result<Derivation> {
         if let Some(d) = self.built.get(name) {
@@ -276,8 +312,8 @@ impl Context<'_> {
                     let x = record(v, "package-input", 4)?;
                     let dependency = string(&x[2])?;
                     let output = string(&x[3])?;
-                    let d = self.build(dependency)?;
-                    if !d.outputs.contains_key(output) {
+                    let id = self.id_of(dependency)?;
+                    if !self.built[dependency].outputs.contains_key(output) {
                         return Err(Error(format!(
                             "package {name}: {dependency} has no output {output}"
                         )));
@@ -285,7 +321,7 @@ impl Context<'_> {
                     (
                         string(&x[1])?,
                         Input::Derivation {
-                            id: d.id().map_err(|e| Error(e.to_string()))?,
+                            id,
                             output: output.into(),
                         },
                     )
@@ -502,14 +538,6 @@ fn plan_version(derivations: &[Derivation]) -> u32 {
     }
 }
 /// Sort derivations by identity, as canonical plans require.
-fn sorted_by_id(derivations: Vec<Derivation>) -> Result<Vec<Derivation>> {
-    let mut keyed = derivations
-        .into_iter()
-        .map(|d| Ok((d.id().map_err(|e| Error(e.to_string()))?, d)))
-        .collect::<Result<Vec<_>>>()?;
-    keyed.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(keyed.into_iter().map(|(_, d)| d).collect())
-}
 /// Evaluate a module given as text. Imports need a file path; use
 /// [`evaluate_file`] for modules that import libraries.
 pub fn evaluate(source: &str) -> Result<BuildPlan> {
@@ -659,12 +687,7 @@ fn evaluate_entry(path: Option<&Path>, source: &str) -> Result<BuildPlan> {
 /// it (their new outputs become roots) and the security identities of its
 /// derivations (with the CVEs their vendored patches name).
 fn finish_plan(ctx: &mut Context, references: Vec<OutputRef>) -> Result<BuildPlan> {
-    let base = closure_plan(ctx, references.clone())?;
-    let in_plan: BTreeSet<String> = base
-        .derivations
-        .iter()
-        .map(|d| d.id().map_err(|e| Error(e.to_string())))
-        .collect::<Result<_>>()?;
+    let (base, in_plan) = closure_plan(ctx, references.clone())?;
     let mut replacements = Vec::new();
     let mut roots = references;
     for (old, new) in ctx.replacements.clone() {
@@ -679,11 +702,11 @@ fn finish_plan(ctx: &mut Context, references: Vec<OutputRef>) -> Result<BuildPla
                 "replacement {new} of {old}: the packages must have the same outputs"
             )));
         }
-        let old_id = old_d.id().map_err(|e| Error(e.to_string()))?;
+        let old_id = ctx.id_of(&old)?;
         if !in_plan.contains(&old_id) {
             continue;
         }
-        let new_id = new_d.id().map_err(|e| Error(e.to_string()))?;
+        let new_id = ctx.id_of(&new)?;
         for output in old_d.outputs.keys() {
             let r = ruix_common::Replacement {
                 old: OutputRef {
@@ -702,7 +725,7 @@ fn finish_plan(ctx: &mut Context, references: Vec<OutputRef>) -> Result<BuildPla
     let mut plan = if replacements.is_empty() {
         base
     } else {
-        closure_plan(ctx, roots)?
+        closure_plan(ctx, roots)?.0
     };
     replacements.sort();
     plan.replacements = replacements;
@@ -734,13 +757,20 @@ fn finish_plan(ctx: &mut Context, references: Vec<OutputRef>) -> Result<BuildPla
 }
 
 /// The build plan for `references`: their derivations' closure among
-/// those `ctx` has built, and the sources it uses.
-fn closure_plan(ctx: &Context, mut references: Vec<OutputRef>) -> Result<BuildPlan> {
-    let by_id: BTreeMap<String, Derivation> = ctx
-        .built
-        .values()
-        .map(|d| Ok((d.id().map_err(|e| Error(e.to_string()))?, d.clone())))
-        .collect::<Result<_>>()?;
+/// those `ctx` has built, and the sources it uses; also the IDs of its
+/// derivations.
+fn closure_plan(
+    ctx: &mut Context,
+    mut references: Vec<OutputRef>,
+) -> Result<(BuildPlan, BTreeSet<String>)> {
+    let names: Vec<String> = ctx.built.keys().cloned().collect();
+    let mut by_id: BTreeMap<String, &Derivation> = BTreeMap::new();
+    for name in &names {
+        ctx.id_of(name)?;
+    }
+    for (name, d) in &ctx.built {
+        by_id.insert(ctx.ids[name].clone(), d);
+    }
     let mut keep = BTreeSet::new();
     let mut stack: Vec<String> = references.iter().map(|r| r.id.clone()).collect();
     while let Some(id) = stack.pop() {
@@ -755,10 +785,11 @@ fn closure_plan(ctx: &Context, mut references: Vec<OutputRef>) -> Result<BuildPl
             }
         }
     }
+    // In ID order (by_id is sorted by ID).
     let derivations: Vec<Derivation> = by_id
         .into_iter()
         .filter(|(id, _)| keep.contains(id))
-        .map(|(_, d)| d)
+        .map(|(_, d)| d.clone())
         .collect();
     let used: BTreeSet<&str> = derivations
         .iter()
@@ -774,7 +805,6 @@ fn closure_plan(ctx: &Context, mut references: Vec<OutputRef>) -> Result<BuildPl
         .filter(|(name, _)| used.contains(name.as_str()))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    let derivations = sorted_by_id(derivations)?;
     references.sort();
     references.dedup();
     let mut version = plan_version(&derivations);
@@ -790,7 +820,7 @@ fn closure_plan(ctx: &Context, mut references: Vec<OutputRef>) -> Result<BuildPl
     };
     plan.validate()
         .map_err(|e| Error(format!("invalid build plan: {e}")))?;
-    Ok(plan)
+    Ok((plan, keep))
 }
 
 mod os;
@@ -1612,10 +1642,7 @@ pub fn check_library(path: &Path) -> Result<()> {
     let core = language::core_names(CORE)?;
     let files = language::load(Some(path), &text, FileKind::Library, &core)
         .map_err(|e| Error(format!("{}: {e}", path.display())))?;
-    let mut engine = Engine::new_sandboxed();
-    engine
-        .run(CORE)
-        .map_err(|e| Error(format!("core contracts: {e}")))?;
+    let mut engine = core_engine()?;
     for file in files {
         define_texts(&mut engine, &file.texts);
         engine

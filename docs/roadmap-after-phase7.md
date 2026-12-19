@@ -604,7 +604,28 @@ as an orchestrator of WebAssembly services, optional) is in
 
   Gate passed 2026-12-19 (`docs/phase25-records/ddns-gate.log`).
 - **Phase 26: CI.** Faster CI (evaluation, caching), and the design of a
-  ruix-specific CI service in Rust (as Cuirass is for Guix).
+  ruix-specific CI service in Rust (as Cuirass is for Guix). Scope (set
+  2026-12-19 from measurements: `ci.yml`'s test job took 16 minutes, 5 of
+  them `check-recipes`, both dominated by Steel evaluation in debug builds;
+  a chain stage spent about 20 minutes restoring and saving a 17 GB store
+  artifact of a 42 GB store, of which the `hardware` stage needed 51
+  derivations' outputs):
+  - Evaluation: dependencies optimised in dev and test builds (Steel is
+    about 15 times slower unoptimised); one Steel engine per thread,
+    copied for each evaluation instead of made (making one compiled
+    Steel's prelude, most of a small evaluation); derivation IDs memoised
+    while lowering; `check-recipes` evaluates its files in parallel.
+  - Caching: on main, each chain stage starts from an empty store and
+    substitutes only what it needs from the `substitutes-*` releases
+    (which already hold every output, build-time tools included); no
+    store artifact. A failed stage publishes what it built. Substitute
+    lookups ask every server at once.
+  - The design of the CI service: `docs/ci-service.md`.
+
+  *Gate:* `ci.yml`'s test job takes under half its former 16 minutes; a
+  chain stage on main runs without the store artifact, substituting its
+  inputs from the releases; `docs/ci-service.md` is reviewed by the
+  maintainer.
 
 - **Phase 27: a graphical desktop** (added 2026-12-19; the Rust userland
   became Phase 28). The niri Wayland compositor on the desktop kernel:

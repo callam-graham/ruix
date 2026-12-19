@@ -242,8 +242,13 @@ hardware reports stay in `~/ruix-tmp/hw` (never committed). Phase 25b
 (2026-12-19): `dynamic-dns-service-type` (`ruix ddns`: deSEC, Cloudflare,
 dyndns2), `unbound-local-address` (split-horizon), and `ruix wireguard
 watch` (re-resolves WireGuard peers named by host name and restarts
-Rosenpass); gate `bootstrap/test-qemu-ddns.sh`. Next: Phase 26 (CI), then
-Phase 27 (a graphical desktop: niri).
+Rosenpass); gate `bootstrap/test-qemu-ddns.sh`. Phase 26 (CI,
+2026-12-19): dependencies are optimised in dev and test builds (Steel is
+about 15 times slower unoptimised), the evaluator copies one prepared
+Steel engine per thread and memoises derivation IDs, `check-recipes` runs
+in parallel, substitute lookups ask every server at once, chain stages
+substitute instead of moving the store artifact; the CI service's design
+is `docs/ci-service.md`. Next: Phase 27 (a graphical desktop: niri).
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix
@@ -266,10 +271,12 @@ fetched-source-only seed closure; it needs network. The repository is
 public at github.com/callam-graham/ruix (`origin`; commit as the account's
 noreply address). `.github/workflows/ci.yml` runs fmt, check,
 `check-recipes` and the workspace tests with Bubblewrap on every push;
-`chain.yml` builds incrementally on the latest `store` artifact (R2.12
-compared with the recorded gate outputs, R3, R4 `r4-llvm.scm`, R4
-`r4.scm`), one 6-hour job per stage, saving the cumulative store after
-each (after a fix to a late stage, start there rather than replaying the
+`chain.yml` builds incrementally (R2.12 compared with the recorded gate
+outputs, R3, R4 `r4-llvm.scm`, R4 `r4.scm`, ...), one 6-hour job per
+stage; on main each stage starts from an empty store and substitutes its
+inputs from the `substitutes-*` releases (`$RUIX_CONFIG_DIR/substitutes`,
+Phase 26), and dispatch input `store: artifact` (or a branch) restores
+and saves the cumulative `store` artifact instead (after a fix to a late stage, start there rather than replaying the
 cached stages: `gh workflow run chain.yml -f from_stage=<stage>`; the
 roadmap's final phase before 1.0 rebuilds the whole chain from the seed); `reproduce.yml` rebuilds R2.12 from hex0 in a fresh store monthly or
 on demand (dispatch input `record` writes a new `outputs.txt` to commit
