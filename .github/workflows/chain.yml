@@ -152,7 +152,14 @@ jobs:
         env:
           RUIX_KEEP_STORE: /mnt/ruix/store
           RUIX_REFERENCE_OUTPUTS: docs/phase7-records/r2.12-system/gate/outputs.txt
-        run: bootstrap/test-source-chain.sh scheme/chains/r2-system.scm "$WORK/record"
+        run: |
+          # A store built on substitutes holds only what this stage needed,
+          # not the intermediate outputs the record lists.
+          if [ -f "$WORK/substituted" ]; then
+            echo "outputs substituted, not built here: reproduce.yml compares rebuilds"
+            exit 0
+          fi
+          bootstrap/test-source-chain.sh scheme/chains/r2-system.scm "$WORK/record"
       # Later stages substitute from the releases, so a publishing failure
       # stops the run. A failed build still publishes what it built, so a
       # rerun starts from there.

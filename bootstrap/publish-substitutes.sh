@@ -32,13 +32,19 @@ if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
 fi
 gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
   | sort > "$work/existing"
-# Every release's info documents make `ruix publish` skip those outputs.
+# `ruix publish` skips an output whose info document is in its directory:
+# an empty file named after each one already released is enough. Asset
+# names are listed (one query per release) rather than the documents
+# downloaded: one API request per document went past the workflow
+# token's hourly limit once stages took minutes instead of hours.
 gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName' \
-  | { grep '^substitutes-' || true; } | while read -r release; do
-  gh release download "$release" --repo "$GITHUB_REPOSITORY" -p '*.info' -D "$dir" --skip-existing \
-    2>/dev/null || true
-done
-ls "$dir" | sort > "$work/known"
+  | { grep '^substitutes-' || true; } > "$work/releases"
+while read -r release; do
+  gh release view "$release" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
+done < "$work/releases" | { grep '\.info$' || true; } | sort -u > "$work/known"
+[ -s "$work/known" ] || [ ! -s "$work/releases" ] \
+  || { echo "no info documents listed from $(wc -l < "$work/releases") release(s)" >&2; exit 1; }
+(cd "$dir" && xargs -r touch < "$work/known")
 # The roots, then every other registered output.
 python3 -I -c 'import sqlite3, sys
 for (path,) in sqlite3.connect(sys.argv[1]).execute("SELECT path FROM outputs ORDER BY path"):
