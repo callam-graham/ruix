@@ -627,6 +627,10 @@ as an orchestrator of WebAssembly services, optional) is in
   inputs from the releases; `docs/ci-service.md` is reviewed by the
   maintainer.
 
+  Measured 2026-12-19 (`docs/phase26-records/ci-timings.md`): the test job
+  takes about 3.7 minutes; a whole `chain.yml` run on substitutes passed,
+  every stage in 1 to 4 minutes. The design awaits the maintainer's review.
+
 - **Phase 27: a graphical desktop** (added 2026-12-19; the Rust userland
   became Phase 28). The niri Wayland compositor on the desktop kernel:
   Mesa (radeonsi, with LLVM's AMDGPU target, and iris), libdrm, libinput
