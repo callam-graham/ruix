@@ -44,6 +44,10 @@ python3 -I -c 'import sqlite3, sys
 for (path,) in sqlite3.connect(sys.argv[1]).execute("SELECT path FROM outputs ORDER BY path"):
     print(path)' "$store/metadata.sqlite" | cat "$roots" - | awk '!seen[$0]++' > "$work/paths"
 mapfile -t paths < "$work/paths"
+if [ "${#paths[@]}" -eq 0 ]; then
+  echo "no outputs in $store: nothing to publish"
+  exit 0
+fi
 "$RUIX" publish "${paths[@]}" --secret-key "$work/key" --to "$dir" --store "$store"
 ls "$dir" | sort | comm -13 "$work/known" - | comm -13 "$work/existing" - > "$work/new"
 grep -v '\.info$' "$work/new" > "$work/new-parts" || true

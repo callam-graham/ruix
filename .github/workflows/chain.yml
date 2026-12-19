@@ -107,7 +107,7 @@ jobs:
                 grep -qx "$r" <<<"$releases" || continue
                 echo "url = https://github.com/$GITHUB_REPOSITORY/releases/download/substitutes-$r"
               done | awk '!seen[$0]++'
-              echo "trusted-key = $(cat keys/substitutes.pub)"
+              grep -v '^#' keys/substitutes.pub | grep . | sed 's/^/trusted-key = /'
             } > "$RUIX_CONFIG_DIR/substitutes"
             cat "$RUIX_CONFIG_DIR/substitutes"
             touch "$WORK/substituted"
