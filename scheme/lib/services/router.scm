@@ -1,6 +1,7 @@
 ;; DHCP and DNS for a router's networks (Phase 25): dnsmasq and Unbound,
 ;; from scheme/lib/network-services.scm (add `network-services` to the
-;; operating system's definitions).
+;; operating system's definitions), and dynamic DNS for its public
+;; address (Phase 25b, at the end).
 ;;
 ;;   (service unbound-service-type
 ;;            (unbound-configuration
@@ -148,11 +149,22 @@
 (define (unbound-forward-tls . servers) (list "forward-tls" servers))
 ;; A raw line of the server: section.
 (define (unbound-option text) (list "raw" (string-field "unbound option" text)))
+;; Split-horizon DNS: answer `name` with these addresses (A or AAAA)
+;; instead of its public records, such as the router's public name (kept
+;; by dynamic-dns-service-type) with its LAN address, so machines at home
+;; reach it directly rather than through the ISP router's NAT loopback.
+;; Other record types of the name are still looked up.
+(define (unbound-local-address name . addresses)
+  (list "raw-lines"
+        (map (lambda (a)
+               (string-append "local-data: \"" (string-field "local name" name) ". "
+                              (if (string-contains? a ":") "AAAA" "A") " " (string-field "address" a) "\""))
+             addresses)))
 
 (define (%unbound-item i)
-  (if (and (list? i) (member (car i) (list "listen" "allow" "forward-tls" "raw")))
+  (if (and (list? i) (member (car i) (list "listen" "allow" "forward-tls" "raw" "raw-lines")))
       i
-      (error "unbound-configuration: expected unbound-listen, unbound-allow, unbound-forward-tls or unbound-option")))
+      (error "unbound-configuration: expected unbound-listen, unbound-allow, unbound-forward-tls, unbound-local-address or unbound-option")))
 (define (unbound-configuration . items) (list "unbound-configuration" (map %unbound-item items)))
 
 (define (%ub-lists c tag) (apply append (map cadr (filter (lambda (i) (equal? (car i) tag)) (cadr c)))))
@@ -191,6 +203,8 @@
      (apply string-append
             (map (lambda (i) (string-append "    " (cadr i) "\n"))
                  (filter (lambda (i) (equal? (car i) "raw")) (cadr c))))
+     (apply string-append
+            (map (lambda (line) (string-append "    " line "\n")) (%ub-lists c "raw-lines")))
      (if (null? (%ub-lists c "forward-tls"))
          ""
          (string-append
@@ -229,3 +243,88 @@
    (%refuse-extensions "unbound")
    (%refuse-extensions "unbound")
    (unbound-configuration)))
+
+;; --- Dynamic DNS (Phase 25b).
+;;
+;;   (service dynamic-dns-service-type
+;;            (dynamic-dns-configuration
+;;             (ddns-hostname "vpn.example.org")
+;;             (ddns-desec)
+;;             (ddns-interface "wan")))
+;;
+;; Keeps the name's A record at the machine's public IPv4 address (and its
+;; AAAA record at a global IPv6 address of (ddns-ipv6-interface NAME)),
+;; with `ruix ddns` (the service "dynamic-dns", as the dynamic-dns account,
+;; uid 128). The address is (ddns-interface NAME)'s when it is public (a
+;; router given the public address, by an ISP router's "advanced DMZ" for
+;; instance), else the one an HTTPS echo reports ((ddns-ip-url URL), by
+;; default the provider's): behind the ISP's router, the address it
+;; translates to. It is checked every (ddns-interval SECONDS) (300) and
+;; the record updated when it changes.
+;;
+;; Providers: (ddns-desec) (deSEC: free, with DNSSEC), (ddns-cloudflare
+;; ZONE-ID) (the record must exist), and (ddns-dyndns2 URL [USERNAME]),
+;; the protocol most others speak (the username defaults to the host
+;; name). The provider's token is the secret
+;; /run/secrets/dynamic-dns/token, sent with ruix deploy --secrets.
+;; (ddns-accept-private) publishes the interface's address even if it is
+;; private; (ddns-insecure-http) allows a plain-HTTP dyndns2 server, which
+;; would see the token in clear (for tests).
+
+(define (ddns-hostname name) (%option "hostname" (string-field "ddns-hostname" name)))
+(define (ddns-desec) (%option "provider" (list "desec")))
+(define (ddns-cloudflare zone-id) (%option "provider" (list "cloudflare" (string-field "Cloudflare zone ID" zone-id))))
+(define (ddns-dyndns2 url . username)
+  (%option "provider" (cons "dyndns2" (cons (string-field "dyndns2 URL" url) username))))
+(define (ddns-interface name) (%option "interface" (string-field "ddns-interface" name)))
+(define (ddns-ipv6-interface name) (%option "ipv6-interface" (string-field "ddns-ipv6-interface" name)))
+(define (ddns-ip-url url) (%option "ip-url" (string-field "ddns-ip-url" url)))
+(define (ddns-interval seconds) (%option "interval" seconds))
+(define (ddns-accept-private) (%option "allow-private" 1))
+(define (ddns-insecure-http) (%option "allow-http" 1))
+(define (dynamic-dns-configuration . options)
+  (let ((o (%options "dynamic-dns-configuration" options)))
+    (cond ((equal? (%get o "hostname" "") "")
+           (error "dynamic-dns-configuration: (ddns-hostname NAME) is required"))
+          ((equal? (%get o "provider" "") "")
+           (error "dynamic-dns-configuration: give a provider: (ddns-desec), (ddns-cloudflare ZONE-ID) or (ddns-dyndns2 URL)"))
+          (else (list "dynamic-dns-configuration" o)))))
+
+(define %ddns-token "/run/secrets/dynamic-dns/token")
+
+(define (%ddns-command c)
+  (let* ((o (cadr c))
+         (provider (%get o "provider" ""))
+         (value (lambda (key flag)
+                  (let ((v (%get o key ""))) (if (equal? v "") (list) (list flag v)))))
+         (flag (lambda (key name) (if (equal? (%get o key 0) 1) (list name) (list)))))
+    (append
+     (list "/sbin/ruix" "ddns" "--provider" (car provider) "--hostname" (%get o "hostname" "")
+           "--token-file" %ddns-token "--interval" (number->string (%get o "interval" 300)))
+     (cond ((equal? (car provider) "cloudflare") (list "--zone-id" (cadr provider)))
+           ((equal? (car provider) "dyndns2")
+            (append (list "--server" (cadr provider))
+                    (if (< (length provider) 3) (list) (list "--username" (list-ref provider 2)))))
+           (else (list)))
+     (value "interface" "--interface")
+     (value "ipv6-interface" "--ipv6-interface")
+     (value "ip-url" "--ip-url")
+     (flag "allow-private" "--allow-private")
+     (flag "allow-http" "--allow-http"))))
+
+(define dynamic-dns-service-type
+  (service-type
+   "dynamic-dns"
+   (list
+    (service-extension steelman-root-service-type
+      (lambda (c)
+        (list (steelman-service "dynamic-dns" (%ddns-command c)
+                (user "dynamic-dns") (secrets %ddns-token)))))
+    (service-extension secret-service-type
+      (lambda (c) (list (secret %ddns-token "dynamic-dns" "dynamic-dns" 256))))
+    (service-extension account-service-type
+      (lambda (c) (list (user-group "dynamic-dns" 128)
+                        (user-account "dynamic-dns" 128 "dynamic-dns" "/var/empty")))))
+   (%refuse-extensions "dynamic-dns")
+   (%refuse-extensions "dynamic-dns")
+   (list)))

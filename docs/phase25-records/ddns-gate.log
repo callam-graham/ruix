@@ -1,0 +1,12 @@
+generations: isp 24261c1d1bc2dd1ef668967ee3d1b68dafd4b99547b316881b45b841170c4a87, router 2717095dd69f45f66de50d422669240cb8465a215a4e13a4812811ed2385ab85
+booted isp and router
+dynamic DNS: the router published vpn.gate.test at its WAN address 192.168.2.10 (dyndns2, with its token)
+split-horizon DNS: the router's Unbound answers vpn.gate.test with its LAN address 192.168.10.1
+WireGuard: isp found the router as vpn.gate.test (endpoint 192.168.2.10:51820, set by its watcher); Rosenpass exchanged a key; isp pings 10.8.0.1
+ok
+the router's WAN address is now 192.168.2.20
+dynamic DNS: vpn.gate.test followed it to 192.168.2.20
+moving endpoint: isp's watcher restarted Rosenpass and moved WireGuard's endpoint to 192.168.2.20:51820; a fresh post-quantum key was exchanged and isp pings 10.8.0.1 again, with nothing changed on isp
+ok
+ok
+Phase 25b gate passed

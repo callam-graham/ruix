@@ -1,6 +1,8 @@
 mod channels;
 mod cve;
 mod daemon;
+mod ddns;
+mod endpoints;
 mod help;
 mod image;
 mod import;
@@ -603,6 +605,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
         "linkage" => linkage::linkage(rest)?,
         "wireguard" => wireguard::wireguard(rest)?,
         "serve" => serve::serve(rest)?,
+        "ddns" => ddns::ddns(rest)?,
         "help" | "--help" | "-h" => match rest {
             [] => println!("{}", usage()),
             [flag] if flag == "--markdown" => print!("{}", help::markdown()),

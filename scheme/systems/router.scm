@@ -4,11 +4,14 @@
 ;; other devices (IoT) apart. Remote devices join over WireGuard with a
 ;; static post-quantum preshared key each (phones cannot run Rosenpass).
 ;; The router hands out addresses on lan and iot and answers their DNS
-;; queries (dnsmasq), resolving names itself with DNSSEC (Unbound).
+;; queries (dnsmasq), resolving names itself with DNSSEC (Unbound). Its
+;; public address may change: dynamic DNS keeps vpn.example.dedyn.io at it
+;; (deSEC; the token is DIR/dynamic-dns/token), and machines at home get
+;; the router's LAN address for that name instead (split-horizon DNS).
 ;; Replace the MAC addresses with the router's own, and make the keys with
 ;;   ruix wireguard keypair --secrets DIR --interface wg0
 ;;   ruix wireguard peer phone --secrets DIR --interface wg0 \
-;;     --address 10.8.0.2/32 --endpoint <public address>:51820 --dns 10.8.0.1 --qr
+;;     --address 10.8.0.2/32 --endpoint vpn.example.dedyn.io:51820 --dns 10.8.0.1 --qr
 ;; which prints the wireguard-peer to put below; send DIR with
 ;;   ruix deploy <generation> ... --secrets DIR
 (import "../lib/linux-server.scm")
@@ -43,7 +46,13 @@
          ;; through Unbound.
          (service unbound-service-type
                   (unbound-configuration
-                   (unbound-listen "127.0.0.1" "::1" "127.0.0.1@5335")))
+                   (unbound-listen "127.0.0.1" "::1" "127.0.0.1@5335")
+                   (unbound-local-address "vpn.example.dedyn.io" "192.168.10.1")))
+         (service dynamic-dns-service-type
+                  (dynamic-dns-configuration
+                   (ddns-hostname "vpn.example.dedyn.io")
+                   (ddns-desec)
+                   (ddns-interface "wan")))
          (service dnsmasq-service-type
                   (dnsmasq-configuration
                    (dnsmasq-interfaces "lan" "iot" "wg0")

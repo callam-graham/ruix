@@ -576,10 +576,50 @@ as an orchestrator of WebAssembly services, optional) is in
   firmware subsets and GRUB (stage `hardware`).
 
   Gates passed 2026-12-18 (`docs/phase25-records/`).
+- **Phase 25b: dynamic DNS and moving endpoints** (added 2026-12-19). The
+  router's public address changes (an ISP's DHCP, behind its router with
+  or without its "advanced DMZ"), and machines away from home must follow
+  it:
+  - `dynamic-dns-service-type` (`ruix ddns`): keeps a name's A (and
+    optionally AAAA) record at the router's public address, read from the
+    WAN interface when it is public, else from an HTTPS address echo;
+    updates only on change, over post-quantum-preferring TLS, with the
+    provider's token a `/run/secrets` secret. Providers: deSEC (the
+    default: free, DNSSEC), Cloudflare, and the dyndns2 protocol.
+  - Split-horizon DNS: Unbound answers the router's public name with its
+    LAN address, so machines at home do not depend on the ISP router's
+    NAT loopback.
+  - Endpoint re-resolution in `wireguard-service-type`, ruix's version of
+    wireguard-tools' `reresolve-dns.sh`: a peer whose endpoint is a host
+    name is looked up again while it has no recent handshake, and its
+    endpoint changed when the address did (the interface comes up without
+    waiting for DNS); Rosenpass, which looks its peers up once at start,
+    is restarted when a peer's address changes.
+
+  *Gate:* a QEMU gate (`bootstrap/test-qemu-ddns.sh`): a router publishes
+  its WAN address under a name through a stand-in dyndns2 server; a remote
+  machine's WireGuard and Rosenpass peer names the router by that name;
+  the router's address changes, the record follows, and the tunnel (with
+  a fresh Rosenpass key) works again without touching the remote machine.
+
+  Gate passed 2026-12-19 (`docs/phase25-records/ddns-gate.log`).
 - **Phase 26: CI.** Faster CI (evaluation, caching), and the design of a
   ruix-specific CI service in Rust (as Cuirass is for Guix).
 
-- **Phase 27: a Rust userland** (to be discussed before it starts).
+- **Phase 27: a graphical desktop** (added 2026-12-19; the Rust userland
+  became Phase 28). The niri Wayland compositor on the desktop kernel:
+  Mesa (radeonsi, with LLVM's AMDGPU target, and iris), libdrm, libinput
+  and libevdev, libxkbcommon and xkeyboard-config, libdisplay-info,
+  seatd (no logind), a libudev for libinput without systemd's udev
+  (libudev-zero first, eudev if it falls short), pixman, cairo, pango,
+  fontconfig, freetype, harfbuzz and fonts, D-Bus, PipeWire (audio and
+  screen sharing), a login (greetd with a text greeter), and a terminal,
+  a launcher and xwayland-satellite. Service types for seatd, the
+  session and PipeWire. *Gate:* a QEMU desktop (virtio-gpu) logs in and
+  starts niri, and a screenshot from it shows a terminal; CI builds the
+  stack.
+
+- **Phase 28: a Rust userland** (to be discussed before it starts).
   Replace BusyBox on installed systems where practical: uutils
   (coreutils, findutils, diffutils), ntpd-rs (with NTS) for time, system
   logging folded into `steelman`, networking and DHCP (iproute2 and a

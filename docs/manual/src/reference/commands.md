@@ -381,6 +381,22 @@ ruix wireguard peer <name> --secrets <directory> --interface <name> --address <a
 
 Make a device's WireGuard keys and a static post-quantum preshared key: write the device's configuration to <out>/<name>.conf, the preshared key to <directory>/wireguard/<interface>/<name>.psk, and print the wireguard-peer to declare; --qr also prints the configuration as a QR code for phone apps. The server's public key comes from the interface's key in <directory> unless given. AllowedIPs defaults to all traffic.
 
+### `ruix wireguard watch`
+
+```text
+ruix wireguard watch <interface> --wg <wg> [--interval <seconds>] [--stale <seconds>] [--peer <public-key> <host:port>]... [--rosenpass <service> <host:port>]...
+```
+
+Follow WireGuard peers named by host name (run by wireguard-service-type): every --interval seconds (30), look up again each --peer without a handshake in the last --stale seconds (135) and change its endpoint when its address moved; restart each --rosenpass service when its peer's addresses change or it has stopped.
+
+### `ruix ddns`
+
+```text
+ruix ddns --provider <desec|cloudflare|dyndns2> --hostname <name> --token-file <file> [--server <url>] [--username <name>] [--zone-id <id>] [--interface <name>] [--allow-private] [--ip-url <url>] [--ipv6-interface <name>] [--interval <seconds>] [--allow-http]
+```
+
+Keep a DNS name at this machine's public address (run by dynamic-dns-service-type): the interface's IPv4 address when it is public (or --allow-private), else the one an HTTPS echo reports (--ip-url, by default the provider's), and a global IPv6 address of --ipv6-interface. Updates deSEC, Cloudflare (--zone-id; the record must exist) or a dyndns2 --server at start and whenever the address changes, checked every --interval seconds (once without). Plain HTTP is refused unless --allow-http.
+
 ### `ruix closure`
 
 ```text

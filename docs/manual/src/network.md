@@ -83,7 +83,9 @@ one of:
 
 - `(rosenpass-peer KEY ENDPOINT)`: Rosenpass exchanges the key, and
   replaces it every two minutes (below). Both ends must run Rosenpass,
-  as ruix machines can.
+  as ruix machines can. Leave out the endpoint for a peer that roams
+  (a laptop, from the router's side): Rosenpass then answers it at the
+  address its messages come from.
 - `(preshared-key)`: a static key, the secret
   `wireguard/<interface>/<peer>.psk`, entered on the device too. This is
   for devices that cannot run Rosenpass, such as phones. It protects
@@ -123,6 +125,30 @@ A Rosenpass public key is 524,160 bytes. Give it to the machine's peers
 as base64 text (`base64 -w0 public-key > peer.rosenpass.b64`) and read
 it with `include-text`, as above. Only one WireGuard interface per
 machine can use Rosenpass for now.
+
+### Peers named by host name
+
+A machine away from home names the router by its dynamic DNS name
+(`peer-endpoint "vpn.example.dedyn.io:51820"`, and the same name in
+`rosenpass-peer`). WireGuard and Rosenpass look a name up only once, so
+when the router's address changes they keep sending to the old one.
+ruix's version of wireguard-tools' `reresolve-dns.sh` follows the name.
+For an interface with such peers, the service `wireguard-wg0-endpoints`
+(`ruix wireguard watch`) works like this:
+
+- Every 30 seconds (`(endpoint-refresh-interval N)` on the interface),
+  each named peer without a handshake in the last 135 seconds is looked
+  up again. If its endpoint is not one of the addresses found, the
+  endpoint changes. A peer that answers is left alone: WireGuard follows
+  a peer that moves by itself.
+- Rosenpass is restarted when its peer's addresses change, or when it
+  stopped because the name could not be found at boot.
+- The interface comes up without waiting for DNS; the watcher sets the
+  named endpoints once they resolve.
+
+Set `(persistent-keepalive 25)` on such peers so that the tunnel shakes
+hands regularly and a lost router is noticed. Phones' WireGuard apps
+look names up again themselves.
 
 ## Phones and other devices
 

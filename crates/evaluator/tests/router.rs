@@ -1,7 +1,7 @@
 //! The router example (Phase 25), lowered from scheme/systems/router.scm:
 //! networking with several interfaces, forwarding and NAT in the
 //! firewall, and WireGuard peers that must have a post-quantum preshared
-//! key.
+//! key; dynamic DNS and WireGuard peers named by host name (Phase 25b).
 
 use std::path::{Path, PathBuf};
 
@@ -192,4 +192,111 @@ fn unbound_can_forward_over_tls() {
     assert!(unbound.contains("forward-addr: 9.9.9.9@853#dns.quad9.net"));
     assert!(unbound.contains("ca-certificates.crt"));
     assert!(unbound.contains("    local-data: \"gate.test. A 192.0.2.7\"\n"));
+}
+
+#[test]
+fn router_keeps_its_name_with_dynamic_dns() {
+    let os = evaluate(&router_source()).unwrap();
+    let m = &os.manifest;
+    let ddns = &m.services["dynamic-dns"];
+    assert_eq!(ddns.user, "dynamic-dns");
+    assert_eq!(
+        ddns.command,
+        [
+            "/sbin/ruix",
+            "ddns",
+            "--provider",
+            "desec",
+            "--hostname",
+            "vpn.example.dedyn.io",
+            "--token-file",
+            "/run/secrets/dynamic-dns/token",
+            "--interval",
+            "300",
+            "--interface",
+            "wan",
+        ]
+    );
+    assert!(
+        ddns.secrets
+            .iter()
+            .any(|s| s == "/run/secrets/dynamic-dns/token")
+    );
+    let unbound = &m.static_files["/etc/unbound/unbound.conf"];
+    assert!(unbound.contains("    local-data: \"vpn.example.dedyn.io. A 192.168.10.1\"\n"));
+
+    let dyn2 = router_source().replace(
+        "(ddns-desec)",
+        "(ddns-dyndns2 \"http://192.168.2.1:8053\" \"me\") (ddns-accept-private) (ddns-insecure-http) (ddns-interval 10)",
+    );
+    let os = evaluate(&dyn2).unwrap();
+    let command = os.manifest.services["dynamic-dns"].command.join(" ");
+    assert!(command.contains("--provider dyndns2"), "{command}");
+    assert!(
+        command.contains("--interval 10 --server http://192.168.2.1:8053 --username me"),
+        "{command}"
+    );
+    assert!(
+        command.ends_with("--interface wan --allow-private --allow-http"),
+        "{command}"
+    );
+
+    let without = router_source().replace("(ddns-desec)", "");
+    assert!(evaluate(&without).unwrap_err().contains("give a provider"));
+}
+
+fn vpn_source() -> String {
+    std::fs::read_to_string(scheme().join("systems/vpn.scm")).unwrap()
+}
+
+#[test]
+fn peers_named_by_host_name_are_watched() {
+    let os = evaluate(&vpn_source()).unwrap();
+    let m = &os.manifest;
+    // The interface comes up without the named endpoint (no DNS needed).
+    let up = m.services["wireguard-wg0"].command.last().unwrap();
+    assert!(!up.contains("peer.example.org"), "{up}");
+    assert!(up.contains("persistent-keepalive 25"), "{up}");
+    let watch = &m.services["wireguard-wg0-endpoints"];
+    let argv = watch.command.join(" ");
+    assert!(
+        argv.starts_with("/sbin/ruix wireguard watch wg0 --wg "),
+        "{argv}"
+    );
+    assert!(argv.contains("--interval 30"), "{argv}");
+    assert!(
+        argv.contains("--peer REPLACEwithTHEpeersWIREGUARDpublicKEYaaaaaa= peer.example.org:51820"),
+        "{argv}"
+    );
+    assert!(
+        argv.ends_with("--rosenpass rosenpass-wg0 peer.example.org:9999"),
+        "{argv}"
+    );
+    assert!(watch.requires.iter().any(|r| r == "wireguard-wg0"));
+    assert!(watch.capabilities.contains("net_admin"));
+
+    // Addresses need no watching.
+    let fixed = vpn_source()
+        .replace("peer.example.org:51820", "192.0.2.1:51820")
+        .replace("peer.example.org:9999", "[2001:db8::1]:9999");
+    let os = evaluate(&fixed).unwrap();
+    assert!(!os.manifest.services.contains_key("wireguard-wg0-endpoints"));
+    let up = os.manifest.services["wireguard-wg0"]
+        .command
+        .last()
+        .unwrap()
+        .clone();
+    assert!(up.contains(" endpoint 192.0.2.1:51820"), "{up}");
+
+    let faster = vpn_source().replace(
+        "(rosenpass-port 9999)",
+        "(rosenpass-port 9999) (endpoint-refresh-interval 10)",
+    );
+    let os = evaluate(&faster).unwrap();
+    assert!(
+        os.manifest.services["wireguard-wg0-endpoints"]
+            .command
+            .join(" ")
+            .contains("--interval 10")
+    );
 }

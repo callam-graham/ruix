@@ -22,6 +22,7 @@ pub fn wireguard(args: &[String]) -> Result<(), String> {
     match args.first().map(String::as_str) {
         Some("keypair") => keypair(&args[1..]),
         Some("peer") => peer(&args[1..]),
+        Some("watch") => crate::endpoints::watch(&args[1..]),
         _ => Err(usage()),
     }
 }
@@ -30,7 +31,9 @@ fn usage() -> String {
     "usage: ruix wireguard keypair --secrets <directory> --interface <name>\n       \
      ruix wireguard peer <name> --secrets <directory> --interface <name> --address <address/prefix>[,...] \
      --endpoint <host:port> [--server-public-key <key>] [--allowed-ips <networks>] [--dns <servers>] \
-     [--keepalive <seconds>] [--out <directory>] [--qr]"
+     [--keepalive <seconds>] [--out <directory>] [--qr]\n       \
+     ruix wireguard watch <interface> --wg <wg> [--interval <seconds>] [--stale <seconds>] \
+     [--peer <public-key> <host:port>]... [--rosenpass <service> <host:port>]..."
         .to_string()
 }
 

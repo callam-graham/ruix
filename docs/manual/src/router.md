@@ -162,12 +162,72 @@ it:
 - every other machine connects to the ruix router's LAN.
 
 Traffic from the LAN is translated twice, once by each router (double
-NAT). That is fine for browsing, streaming and WireGuard. It gets in the
-way of things that need incoming connections without a forward, such as
-some games and peer-to-peer calls. Forwarding only the ports you need,
-or the ISP router's DMZ setting pointing at the ruix router, avoids most
-of it.
+NAT). That is fine for browsing, streaming and WireGuard. Some things
+work less well:
 
-Your public address can change. Phones connect to an endpoint, so use a
-DNS name that follows the address (dynamic DNS) if your ISP does not give
-a fixed address.
+- Incoming connections need a forward on both routers. Automatic port
+  opening (UPnP) only reaches the inner one, so some games and
+  peer-to-peer calls report a "strict" NAT.
+- The ruix router's WAN address is private, so it cannot see its public
+  address itself (dynamic DNS asks an HTTPS echo instead, below).
+- Machines at home connecting to the router's public name rely on the
+  ISP router sending the traffic back in (NAT loopback), which many do
+  badly. Split-horizon DNS (below) avoids that.
+
+Some ISP routers have an "advanced DMZ" (Bell's Giga Hub calls it that):
+the chosen device gets the public address itself by DHCP, and the ISP
+router stops translating for it. The ruix router's `wan` keeps
+`(interface-dhcp)` and simply receives the public address, and the
+problems above go away. Turn off the ISP router's Wi-Fi then: devices
+still on it stay behind its own NAT. A plain DMZ only forwards every
+incoming connection to one address: it saves writing forwards, but the
+traffic is still translated twice.
+
+## Dynamic DNS
+
+ISPs change home addresses from time to time. Remote devices find the
+router by a name that `dynamic-dns-service-type` keeps at its public
+address:
+
+```scheme
+(service dynamic-dns-service-type
+         (dynamic-dns-configuration
+          (ddns-hostname "vpn.example.dedyn.io")
+          (ddns-desec)
+          (ddns-interface "wan")))
+```
+
+The service `dynamic-dns` (`ruix ddns`, as its own account) checks the
+address every five minutes (`(ddns-interval SECONDS)`) and updates the
+record when it changes. The address is `wan`'s when that is public (an
+advanced DMZ), else the one an HTTPS echo reports: the address the ISP
+router translates to. `(ddns-ipv6-interface "lan")` also keeps an AAAA
+record at a global IPv6 address of that interface.
+
+| Provider | Form | Token |
+|---|---|---|
+| [deSEC](https://desec.io) (free, with DNSSEC; names under `dedyn.io` or your own domain) | `(ddns-desec)` | a deSEC token |
+| Cloudflare | `(ddns-cloudflare "<zone ID>")`; create the record once first | an API token allowed to edit the zone's DNS |
+| any dyndns2 service | `(ddns-dyndns2 "https://..." ["<username>"])`; the username defaults to the host name | its password or token |
+
+The token is the secret `dynamic-dns/token`, sent with `ruix deploy
+--secrets DIR`. Updates go over TLS that prefers a post-quantum key
+exchange; plain HTTP is refused (`(ddns-insecure-http)` exists only for
+tests).
+
+### Split-horizon DNS
+
+At home, the router's own name should lead to its LAN address rather
+than out and back through the ISP router:
+
+```scheme
+(service unbound-service-type
+         (unbound-configuration
+          (unbound-listen "127.0.0.1" "::1" "127.0.0.1@5335")
+          (unbound-local-address "vpn.example.dedyn.io" "192.168.10.1")))
+```
+
+dnsmasq passes the name to Unbound, which answers with `192.168.10.1` on
+the LAN, while the rest of the world sees the public address. A laptop
+whose WireGuard peer is `vpn.example.dedyn.io:51820` then works the same
+at home and away (see [moving endpoints](network.md#peers-named-by-host-name)).

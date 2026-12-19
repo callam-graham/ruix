@@ -61,6 +61,22 @@
 ;; --public-key P`) are the secrets /run/secrets/rosenpass-<interface>/
 ;; secret-key and public-key; a peer's public key (524160 bytes) is given
 ;; as its base64 text (`base64 -w0 P`, read with include-text).
+;;
+;; A peer may be named by host name (a router at home, found by dynamic
+;; DNS: dynamic-dns-service-type):
+;;
+;;   (wireguard-peer "home" "<the router's public key>" (list "10.77.0.0/24")
+;;                   (peer-endpoint "vpn.example.org:51820")
+;;                   (rosenpass-peer home-rosenpass-key "vpn.example.org:9999")
+;;                   (persistent-keepalive 25))
+;;
+;; WireGuard and Rosenpass look host names up only once, so the service
+;; "wireguard-<interface>-endpoints" (`ruix wireguard watch`) looks them
+;; up again every 30 seconds ((endpoint-refresh-interval N) on the
+;; interface) while the peer has no recent handshake, changes the peer's
+;; endpoint when its address moved, and restarts Rosenpass when its
+;; peer's address changed. The interface comes up without these
+;; endpoints (not waiting for DNS); the service sets them.
 
 (define network-busybox "busybox-1.38.0")
 (define (%nbb) (file-append network-busybox "/bin/busybox"))
@@ -234,9 +250,11 @@
 (define (peer-endpoint address) (%option "endpoint" (string-field "endpoint" address)))
 (define (persistent-keepalive seconds) (%option "keepalive" seconds))
 ;; `public-key-base64`: the peer's Rosenpass public key as base64 text.
-(define (rosenpass-peer public-key-base64 endpoint)
+;; Without an endpoint (a roaming machine, whose address is not known)
+;; Rosenpass only answers the peer, at the address its messages come from.
+(define (rosenpass-peer public-key-base64 . endpoint)
   (%option "rosenpass" (list (string-field "Rosenpass public key" public-key-base64)
-                             (string-field "Rosenpass endpoint" endpoint))))
+                             (if (null? endpoint) "" (string-field "Rosenpass endpoint" (car endpoint))))))
 ;; The peer's static preshared key: the secret
 ;; /run/secrets/wireguard/<interface>/<peer>.psk (`wg genpsk`, or `ruix
 ;; wireguard peer`), for peers that cannot run Rosenpass (phones).
@@ -257,6 +275,9 @@
         (list-field "allowed IPs" allowed-ips)
         (%options (string-append "wireguard-peer " name) options)))
 (define (rosenpass-port port) (%option "rosenpass-port" port))
+;; How often (seconds, default 30) peers named by host name are looked up
+;; again while they have no recent handshake (`ruix wireguard watch`).
+(define (endpoint-refresh-interval seconds) (%option "endpoint-refresh" seconds))
 (define (rosenpass-listen-address address) (%option "rosenpass-listen" (string-field "listen address" address)))
 ;; Every peer needs a post-quantum preshared key: Rosenpass's (the
 ;; interface has a rosenpass-port) or a static one (preshared-key).
@@ -294,6 +315,21 @@
   (filter (lambda (p) (not (equal? (%get (%peer-opts p) "rosenpass" "") ""))) (%wg-peers c)))
 (define (%uses-rosenpass? c) (not (equal? (%get (%wg-opts c) "rosenpass-port" 0) 0)))
 (define (%wg-key c) (string-append "/run/secrets/wireguard/" (%wg-name c) ".key"))
+;; An endpoint naming its host (vpn.example.org:51820) rather than an
+;; address (192.0.2.1:51820, [2001:db8::1]:51820).
+(define %letters "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+(define (%hostname-endpoint? e)
+  (and (not (equal? e ""))
+       (not (equal? (substring e 0 1) "["))
+       (not (null? (filter (lambda (i) (string-contains? %letters (substring e i (+ i 1))))
+                           (range 0 (string-length e)))))))
+(define (%named-peers c)
+  (filter (lambda (p) (%hostname-endpoint? (%get (%peer-opts p) "endpoint" ""))) (%wg-peers c)))
+(define (%named-rosenpass-peers c)
+  (filter (lambda (p) (%hostname-endpoint? (cadr (%get (%peer-opts p) "rosenpass" ""))))
+          (%rosenpass-peers c)))
+(define (%watches-endpoints? c)
+  (not (and (null? (%named-peers c)) (null? (%named-rosenpass-peers c)))))
 (define (%rp-name c) (string-append "rosenpass-" (%wg-name c)))
 (define (%rp-secrets c) (string-append "/run/secrets/" (%rp-name c)))
 (define (%rp-state c) (string-append "/run/" (%rp-name c)))
@@ -314,7 +350,8 @@
                      (string-append
                       wg " set " dev " peer " (%peer-key p)
                       " allowed-ips " (string-join (%peer-ips p) ",")
-                      (let ((e (%get o "endpoint" ""))) (if (equal? e "") "" (string-append " endpoint " e)))
+                      (let ((e (%get o "endpoint" "")))
+                        (if (or (equal? e "") (%hostname-endpoint? e)) "" (string-append " endpoint " e)))
                       (let ((k (%get o "keepalive" 0)))
                         (if (equal? k 0) "" (string-append " persistent-keepalive " (number->string k))))
                       "; "
@@ -349,7 +386,8 @@
                    (string-append
                     "\n[[peers]]\n"
                     "public_key = " (%toml-string (string-append (%rp-state c) "/" (%peer-name p) ".pk")) "\n"
-                    "endpoint = " (%toml-string (cadr (%get (%peer-opts p) "rosenpass" ""))) "\n"
+                    (let ((e (cadr (%get (%peer-opts p) "rosenpass" ""))))
+                      (if (equal? e "") "" (string-append "endpoint = " (%toml-string e) "\n")))
                     "device = " (%toml-string (%wg-name c)) "\n"
                     "peer = " (%toml-string (%peer-key p)) "\n"))
                  (%rosenpass-peers c))))))
@@ -391,6 +429,19 @@
                        (writable-paths (%rp-state c))
                        (secrets (string-append (%rp-secrets c) "/secret-key")
                                 (string-append (%rp-secrets c) "/public-key"))
+                       (requirement (string-append "wireguard-" dev))))
+               (list))
+           (if (%watches-endpoints? c)
+               (list (steelman-service (string-append "wireguard-" dev "-endpoints")
+                       (append
+                        (list "/sbin/ruix" "wireguard" "watch" dev "--wg" (%wg)
+                              "--interval" (number->string (%get (%wg-opts c) "endpoint-refresh" 30)))
+                        (apply append (map (lambda (p) (list "--peer" (%peer-key p) (%get (%peer-opts p) "endpoint" "")))
+                                           (%named-peers c)))
+                        (apply append (map (lambda (p) (list "--rosenpass" (%rp-name c)
+                                                             (cadr (%get (%peer-opts p) "rosenpass" ""))))
+                                           (%named-rosenpass-peers c))))
+                       (user "root") (capabilities "net_admin")
                        (requirement (string-append "wireguard-" dev))))
                (list))))))
     (service-extension secret-service-type

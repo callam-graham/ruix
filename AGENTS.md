@@ -238,8 +238,12 @@ device configurations and QR codes; the desktop kernel with modules
 publish --all`, `ruix serve`); CI stage `hardware`. Gates
 `bootstrap/test-qemu-router.sh`, `test-qemu-uefi.sh` and
 `test-qemu-substitutes.sh` (`docs/phase25-records/`). The maintainer's
-hardware reports stay in `~/ruix-tmp/hw` (never committed). Next: Phase 26
-(CI).
+hardware reports stay in `~/ruix-tmp/hw` (never committed). Phase 25b
+(2026-12-19): `dynamic-dns-service-type` (`ruix ddns`: deSEC, Cloudflare,
+dyndns2), `unbound-local-address` (split-horizon), and `ruix wireguard
+watch` (re-resolves WireGuard peers named by host name and restarts
+Rosenpass); gate `bootstrap/test-qemu-ddns.sh`. Next: Phase 26 (CI), then
+Phase 27 (a graphical desktop: niri).
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix

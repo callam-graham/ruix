@@ -211,6 +211,10 @@ cost.
 - *Guix:* `static-networking-service-type` declares addresses, links (VLANs, bridges) and routes; DHCP is a separate service type.
 - *ruix:* `networking-service-type` declares interfaces (named by MAC address), VLANs, bridges, static addresses and routes, and which interfaces use DHCP, each of those getting its own client service. It also turns on forwarding for routers.
 
+**Dynamic DNS and endpoint re-resolution are ruix's own commands** (Phase 25b, 2026-12-19).
+- *Guix:* no dynamic DNS service; WireGuard endpoints are looked up once, when the interface comes up (wireguard-tools' `reresolve-dns.sh` is not used).
+- *ruix:* `dynamic-dns-service-type` runs `ruix ddns` (deSEC, Cloudflare, dyndns2), with ruix's post-quantum-preferring TLS and no extra client package (no ddclient or inadyn, which bring Perl or their own TLS stacks). An interface with peers named by host name runs `ruix wireguard watch`, which re-resolves a peer only while it has no recent handshake (as `reresolve-dns.sh` does) and also restarts Rosenpass, which resolves its peers once at start. Such interfaces come up without those endpoints rather than failing while DNS is not ready.
+
 ## Direction
 
 **ruix as an orchestrator of WebAssembly services** (the maintainer's long-term aim, recorded 2026-12-11).
