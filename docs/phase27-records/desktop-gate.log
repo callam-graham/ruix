@@ -1,0 +1,23 @@
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (21 server(s))
+built 0, substituted 0, reused 11 derivation(s)
+ruix: generation /ruix/store/36ab3413ee2c3ef91b55-desktop-a-generation
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (21 server(s))
+built 0, substituted 0, reused 11 derivation(s)
+ruix: generation /ruix/store/5aa6c113ec9993fdea63-desktop-b-generation
+generations: A 36ab3413ee2c3ef91b55695cd54c184b4962e3b0509abb5ac026f0a204dd1475, B 5aa6c113ec9993fdea63ffe27e9a4f01c5196fcbc0fa1d57999d3622469c13d0
+greetd Running restarts=0 failure=-
+networking Running restarts=0 failure=-
+seatd Running restarts=0 failure=-
+sshd Running restarts=0 failure=-
+login: agreety took alice's name and password; greetd started niri as alice, and niri started foot
+root     /ruix/store/rg6lq77lh2ukvpyd5mb7exdyjwfz3c3qbjmlyvu7otffhr2x6fwq-seatd-0.9.3-out/bin/seatd -g seat
+root     /ruix/store/bwbxiykolqdo7bsxy6bxvc2t53giuycdywoa5rxut375th7fgn4q-greetd-0.10.3-out/bin/greetd
+root     /ruix/store/bwbxiykolqdo7bsxy6bxvc2t53giuycdywoa5rxut375th7fgn4q-greetd-0.10.3-out/bin/greetd --session-worker 12
+alice    /ruix/store/icre67tqt4txfk3bsgtxhgsmkkl4xq7e2em7jkkezf62xitabieq-niri-26.04-out/bin/niri --config /etc/niri/config.kdl
+alice    foot
+screenshot: 1280x800, 145 colours; the largest areas cover 53% and 46%; saved as ~/ruix-tmp/p27/desktop.img.png
+passwd: password for alice changed by root
+passwords: alice's passwd change survived ruix system switch and a reboot into the new generation
+Phase 27 desktop gate passed
+kept ~/ruix-tmp/p27/tmp/tmp.BQsL0JsSa0
+rc=0

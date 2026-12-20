@@ -14,9 +14,10 @@ kernel (`hardware.md`). Everything is built from source against glibc:
 `scheme/chains/desktop.scm` builds the stack (CI stage `desktop`).
 
 Not there yet: Intel graphics (iris) and llvmpipe, which need LLVM;
-PipeWire (sound and screen sharing); Xwayland for X11 programs; and
-devices plugged in after the session starts (libudev-zero needs a uevent
-broadcaster for that).
+PipeWire (sound and screen sharing); Xwayland for X11 programs; a cursor
+theme (niri draws its built-in cursor); Compose tables (dead keys do not
+compose); and devices plugged in after the session starts (libudev-zero
+needs a uevent broadcaster for that).
 
 ## A desktop system
 
@@ -59,10 +60,23 @@ broadcaster for that).
 | `(niri-config "text")` | niri's configuration, as `/etc/niri/config.kdl`; without it, niri writes its default to `~/.config/niri/config.kdl` on first start |
 | `(greetd-session "command")` | another session command instead of niri |
 | `(greetd-vt 2)` | another virtual terminal |
+| `(niri-software-rendering)` | let niri render with Mesa's software renderer, for virtual machines whose GPU has no 3D acceleration (niri refuses it otherwise; a ruix patch) |
 
 The session script, `/etc/greetd/session`, sets `XDG_RUNTIME_DIR`,
-`XDG_SESSION_TYPE=wayland`, `LIBSEAT_BACKEND=seatd` and `PATH` (the
-system profile first) and runs the command.
+`XDG_SESSION_TYPE=wayland`, `LIBSEAT_BACKEND=seatd`, `LANG` (`C.UTF-8`
+unless set; `LOCPATH` names `glibc-locales-2.44`, which has `C.UTF-8` and
+`en_US.UTF-8`) and `PATH` (the system profile first) and runs the
+command. Its errors, and niri's log, go to
+`/run/user/<name>/session.log`.
+
+Passwords are set by root (`passwd alice`): BusyBox's `passwd` is not
+setuid in the store, so people cannot change their own yet. A password
+changed that way is kept across deployments and reboots.
+
+To try the desktop in QEMU without a 3D-capable host, give the machine
+`-vga none -device virtio-gpu-pci -device virtio-keyboard-pci` and the
+system `(niri-software-rendering)`; `bootstrap/test-qemu-desktop.sh` does
+this (its record and screenshot are in `docs/phase27-records/`).
 
 niri's default configuration opens Alacritty with Mod+T; ruix has foot
 instead:

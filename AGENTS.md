@@ -250,7 +250,7 @@ in parallel, substitute lookups ask every server at once, chain stages
 substitute instead of moving the store artifact; the CI service's design
 is `docs/ci-service.md` (reviewed 2026-12-19: substitutes stay on GitHub
 releases for now; CI on the maintainer's machines is a 1.0 goal). Phase 27
-(the graphical desktop, in progress; `docs/manual/src/desktop.md`): pkgconf
+(the graphical desktop; steps 1–4 done, gate passed 2026-12-20; `docs/manual/src/desktop.md`): pkgconf
 as `pkg-config` (`scheme/lib/pkgconf.scm`; the C build systems set
 `PKG_CONFIG_PATH` when it is a build input), `cargo-package`'s
 `(link-against-glibc)` (standard library `rust-std-1.98.1-gnu`,
@@ -260,7 +260,12 @@ text and session libraries (`scheme/lib/graphics.scm`, `text.scm`,
 require), seatd and greetd service types (`scheme/lib/services/desktop.scm`),
 account passwords (`(password "<crypt hash>")`, kept across activation and
 boots when changed with `passwd`), chain entry `scheme/chains/desktop.scm`
-(CI stage `desktop`) and gate `bootstrap/test-qemu-desktop.sh`.
+(CI stage `desktop`) and gate `bootstrap/test-qemu-desktop.sh` (run it with
+TMPDIR on the store's file system; `(niri-software-rendering)` for VMs
+without 3D). `steelman` mounts devpts on `/dev/pts`; `glibc-locales-2.44`
+holds the UTF-8 locales (LOCPATH). The glibc GCC is a cross compiler: it
+ignores LIBRARY_PATH and finds libraries' libraries only by `-rpath-link`.
+Next: Phase 27 step 5 (D-Bus, PipeWire, Xwayland, LLVM).
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix

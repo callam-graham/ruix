@@ -672,6 +672,20 @@ as an orchestrator of WebAssembly services, optional) is in
      SPIR-V tools) and for niri's screencast (its PipeWire bindings need
      libclang to generate).
 
+  Steps 1 to 4 done 2026-12-20; the gate passed (`bootstrap/test-qemu-desktop.sh`,
+  `docs/phase27-records/`): in QEMU with a virtio GPU without 3D, agreety
+  took a typed name and password, greetd started niri, niri started foot
+  (the screenshot shows its window), and a password changed with `passwd`
+  survived `ruix deploy` and a reboot. niri refuses software renderers;
+  a ruix patch accepts them with `(niri-software-rendering)`, for virtual
+  machines. Found on the way and fixed: ruix systems had no
+  pseudo-terminals (`steelman` mounts `/dev/pts` now), glibc had no
+  compiled locales (`glibc-locales-2.44`), the desktop kernel had no
+  console on DRM devices, `ruix build --keep-going` dropped failures that
+  happen before a builder runs, and ruix's HTTP client sent no User-Agent
+  (sourcehut refuses such requests). Step 5 remains, with no cursor theme
+  and no Compose tables yet (X11's locale data).
+
 - **Phase 28: a Rust userland** (to be discussed before it starts).
   Replace BusyBox on installed systems where practical: uutils
   (coreutils, findutils, diffutils), ntpd-rs (with NTS) for time, system
