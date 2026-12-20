@@ -10,7 +10,8 @@ cd "$(dirname "$0")/.."
 # - greetd starts niri for alice; niri's configuration starts foot.
 # - niri and foot run as alice (checked over SSH), and a screenshot of the
 #   screen (QEMU's screendump) shows the terminal: it is saved as
-#   $RUIX_DESKTOP_SCREENSHOT (PNG) and must not be a single colour.
+#   $RUIX_DESKTOP_SCREENSHOT (PNG), and a window must cover at least 5%
+#   of niri's background.
 # - alice changes her password with passwd; after `ruix system switch` to
 #   a new generation and a reboot, the new password logs in.
 #
@@ -211,15 +212,22 @@ parts = data.split(maxsplit=4)
 assert parts[0] == b"P6", parts[0]
 width, height, pixels = int(parts[1]), int(parts[2]), parts[4]
 assert len(pixels) >= width * height * 3, "short screendump"
-colours = {pixels[i:i + 3] for i in range(0, width * height * 3, 3 * 97)}
+counts = {}
+for i in range(0, width * height * 3, 3):
+    colour = pixels[i:i + 3]
+    counts[colour] = counts.get(colour, 0) + 1
+shares = sorted((n / (width * height) for n in counts.values()), reverse=True)
 rows = b"".join(b"\0" + pixels[y * width * 3:(y + 1) * width * 3] for y in range(height))
 def chunk(kind, body):
     return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
 png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
        + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
 open(sys.argv[2], "wb").write(png)
-print(f"screenshot: {width}x{height}, {len(colours)} colours sampled, saved as {sys.argv[2]}")
-assert len(colours) > 8, "the screen is (nearly) a single colour"
+print(f"screenshot: {width}x{height}, {len(counts)} colours; the largest areas cover "
+      f"{shares[0]:.0%} and {shares[1] if len(shares) > 1 else 0:.0%}; saved as {sys.argv[2]}")
+# niri's background alone fills the screen; a terminal window covers a
+# good part of it with its own background.
+assert shares[0] < 0.95 and len(shares) > 1 and shares[1] >= 0.05, "no window on the screen"
 PY
 
 # A password changed with passwd survives a new generation and a reboot.

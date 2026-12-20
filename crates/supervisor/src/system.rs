@@ -274,8 +274,44 @@ pub fn dev_fd_links(dev: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Pseudo-terminals (Phase 27; terminals such as foot, and SSH sessions
+/// with a terminal, need them): devpts on `/dev/pts`, each terminal
+/// readable and writable by its owner only (`mode=0600`: no `tty` group
+/// writing to others' terminals), and `/dev/ptmx` a link to its
+/// multiplexer, replacing devtmpfs's root-only node.
+fn pseudo_terminals(dev: &Path) -> io::Result<()> {
+    let pts = dev.join("pts");
+    match fs::create_dir(&pts) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+        _ => {}
+    }
+    if !is_mount_point(&pts.to_string_lossy()) {
+        mount(
+            "devpts",
+            &pts,
+            "devpts",
+            libc::MS_NOSUID | libc::MS_NOEXEC,
+            "mode=0600,ptmxmode=0666",
+        )?;
+    }
+    ptmx_link(dev)
+}
+
+/// `/dev/ptmx` as a link to `pts/ptmx`; an existing device node is
+/// replaced, a link left alone.
+pub fn ptmx_link(dev: &Path) -> io::Result<()> {
+    let ptmx = dev.join("ptmx");
+    match fs::symlink_metadata(&ptmx) {
+        Ok(m) if m.file_type().is_symlink() => return Ok(()),
+        Ok(_) => fs::remove_file(&ptmx)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    std::os::unix::fs::symlink("pts/ptmx", &ptmx)
+}
+
 /// Boot-time setup as PID 1: a tmpfs `/run`, the RAM-only `/run/secrets`,
-/// the `/dev/fd` links,
+/// the `/dev/fd` links, pseudo-terminals (`/dev/pts`),
 /// the host name, the manifest's file systems and swap. Returns one
 /// message per step that failed; the others still run.
 pub fn boot(manifest: &SystemManifest) -> Vec<String> {
@@ -302,6 +338,7 @@ pub fn boot(manifest: &SystemManifest) -> Vec<String> {
         "create /dev/fd and /dev/std*".into(),
         dev_fd_links(Path::new("/dev")),
     );
+    note("mount /dev/pts".into(), pseudo_terminals(Path::new("/dev")));
     // ramfs, unlike tmpfs, is never written to swap.
     note(
         format!("create {SECRETS_DIR}"),
@@ -717,6 +754,22 @@ mod tests {
         // A symlink in a parent position is refused.
         std::os::unix::fs::symlink("/tmp", root.path().join("run/secrets/link")).unwrap();
         assert!(install_secret(root.path(), "/run/secrets/link/x", uid, gid, 0o400, b"x").is_err());
+    }
+
+    #[test]
+    fn ptmx_becomes_a_link_into_devpts() {
+        let dev = tempfile::tempdir().unwrap();
+        // devtmpfs's own node, here a plain file.
+        std::fs::write(dev.path().join("ptmx"), "").unwrap();
+        ptmx_link(dev.path()).unwrap();
+        ptmx_link(dev.path()).unwrap();
+        assert_eq!(
+            std::fs::read_link(dev.path().join("ptmx")).unwrap(),
+            Path::new("pts/ptmx")
+        );
+        let empty = tempfile::tempdir().unwrap();
+        ptmx_link(empty.path()).unwrap();
+        assert!(empty.path().join("ptmx").is_symlink());
     }
 
     #[test]

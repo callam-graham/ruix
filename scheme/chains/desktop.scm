@@ -18,4 +18,5 @@
         (root "fuzzel-1.15.1" "out")
         (root "greetd-0.10.3" "out")
         (root "niri-26.04" "out")
+        (root "glibc-locales-2.44" "out")
         (root "desktop-profile" "out"))

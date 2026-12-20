@@ -13,8 +13,10 @@
 ;;   bash/niri-26.04-software-rendering.patch: niri refuses software
 ;;   renderers (Mesa's softpipe); NIRI_ALLOW_SOFTWARE_RENDERING=1 accepts
 ;;   them, for virtual machines whose GPU has no 3D acceleration.
+;; - glibc-locales-2.44: C.UTF-8 and en_US.UTF-8, compiled by glibc's
+;;   localedef (the session's LOCPATH).
 ;; - desktop-profile: a system profile with the core profile's programs,
-;;   niri, foot, fuzzel and the DejaVu fonts.
+;;   BusyBox's everyday commands, niri, foot, fuzzel and the DejaVu fonts.
 ;; - foot (the terminal) and fuzzel (the launcher), with fcft and tllist;
 ;;   scdoc writes fuzzel's manual pages.
 ;; - Linux-PAM (its configuration is read from /etc/pam.d), libxcrypt
@@ -53,6 +55,7 @@
 (define linux-pam-package "linux-pam-1.7.4")
 (define greetd-package "greetd-0.10.3")
 (define niri-package "niri-26.04")
+(define glibc-locales-package "glibc-locales-2.44")
 (define smithay-archive "smithay-ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef.tar.gz")
 
 (define %session-requires
@@ -65,9 +68,18 @@
 ;; The desktop's system profile: the core profile's programs, niri, foot,
 ;; fuzzel and the fonts (share/).
 (define desktop-profile-name "desktop-profile")
+;; BusyBox's everyday commands, for shells in the terminal (the core
+;; profile links only busybox and sh).
+(define %desktop-busybox-applets
+  (list "ls" "cat" "cp" "mv" "rm" "mkdir" "rmdir" "ln" "chmod" "touch" "pwd" "echo" "printf"
+        "head" "tail" "less" "more" "grep" "sed" "awk" "sort" "uniq" "wc" "cut" "tr" "find"
+        "xargs" "du" "df" "ps" "kill" "top" "free" "uptime" "date" "sleep" "id" "whoami"
+        "env" "which" "tar" "gzip" "gunzip" "vi" "clear" "basename" "dirname"))
 (define desktop-profile
   (system-profile desktop-profile-name
                   (append core-profile-links
+                          (map (lambda (a) (list (string-append "bin/" a) "busybox" "bin/busybox"))
+                               %desktop-busybox-applets)
                           (list (list "bin/niri" "niri" "bin/niri")
                                 (list "bin/foot" "foot" "bin/foot")
                                 (list "bin/footclient" "foot" "bin/footclient")
@@ -85,6 +97,17 @@
    (security-identity libxcrypt-package "cpe:2.3:a:besser82:libxcrypt:4.5.2")
    (security-identity greetd-package "cpe:2.3:a:kennylevinsen:greetd:0.10.3")
    (security-identity niri-package "cpe:2.3:a:yalter:niri:26.04")
+   ;; UTF-8 locales for sessions (foot needs one): glibc's own localedef
+   ;; compiles C.UTF-8 and en_US.UTF-8 from glibc's source tree into
+   ;; lib/locale, which the session names with LOCPATH (glibc has no
+   ;; compiled locales; Guix's glibc-utf8-locales does the same).
+   (gnu-package glibc-locales-package "glibc-2.44.tar.xz"
+                "37f600f2bef3c5e8300147059568b2a2e40a7ad6ccc65ce942556d49429cc667"
+                (gnu-mirror "glibc/glibc-2.44.tar.xz")
+                (source-directory "glibc-2.44")
+                (configure-command
+                 "printf 'all:\\ninstall:\\n\\tmkdir -p \"$(PREFIX)/lib/locale\"\\n\\tI18NPATH=localedata localedef --no-archive -c -i C -f UTF-8 \"$(PREFIX)/lib/locale/C.utf8\"\\n\\tI18NPATH=localedata localedef --no-archive -c -i en_US -f UTF-8 \"$(PREFIX)/lib/locale/en_US.utf8\"\\n' > Makefile")
+                (without-tests "it is compiled locale data only"))
    ;; A build tool: static, as its Makefile links it.
    (gnu-package scdoc-package "scdoc-1.11.4.tar.gz"
                 "e1a9c2000f855123a1a50c8f897073e0ee95fc41787431efe3864c2f1c2e7092"

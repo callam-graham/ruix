@@ -25,7 +25,8 @@
 ;;                                renderer (virtual machines without 3D)
 ;;
 ;; The session runs `/etc/greetd/session`: it sets XDG_RUNTIME_DIR,
-;; XDG_SESSION_TYPE=wayland, LIBSEAT_BACKEND=seatd and PATH (the system
+;; XDG_SESSION_TYPE=wayland, LIBSEAT_BACKEND=seatd, LANG (C.UTF-8 unless
+;; set; LOCPATH names glibc-locales-2.44's C.UTF-8 and en_US.UTF-8) and PATH (the system
 ;; profile first), then runs the command, its errors going to
 ;; $XDG_RUNTIME_DIR/session.log. It uses only the shell's builtins (the
 ;; system profile need not have `id`). greetd authenticates through
@@ -80,6 +81,9 @@
    "export XDG_RUNTIME_DIR\n"
    "export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=niri XDG_SESSION_DESKTOP=niri\n"
    "export LIBSEAT_BACKEND=seatd\n"
+   ;; A UTF-8 locale (foot needs one), from glibc-locales-2.44.
+   "export LOCPATH=" (file-append "glibc-locales-2.44" "/lib/locale") "\n"
+   "export LANG=\"${LANG:-C.UTF-8}\"\n"
    (if (equal? (%greetd-get c "niri-software-rendering" 0) 1)
        "export NIRI_ALLOW_SOFTWARE_RENDERING=1\n"
        "")
