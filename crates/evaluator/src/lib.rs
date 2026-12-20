@@ -5,7 +5,7 @@ use ruix_common::{
     Output, OutputRef, RuntimeMount,
 };
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     path::Path,
 };
 use steel::{SteelVal, steel_vm::engine::Engine};
@@ -44,6 +44,7 @@ fn run_entry(path: Option<&Path>, source: &str, entry: &'static str) -> Result<V
     lower_value(
         &last.ok_or_else(|| Error(format!("{entry} returned no value")))?,
         0,
+        &mut HashSet::new(),
     )
 }
 thread_local! {
@@ -77,36 +78,57 @@ fn define_texts(engine: &mut Engine, texts: &[(String, String)]) {
 }
 /// Flatten `declarations` groups and merge identical repeated declarations.
 fn flatten_declarations(items: &[Value], out: &mut Vec<Value>, depth: usize) -> Result<()> {
+    let mut seen: HashSet<Value> = out.iter().cloned().collect();
+    flatten_into(items, out, &mut seen, depth)
+}
+fn flatten_into(
+    items: &[Value],
+    out: &mut Vec<Value>,
+    seen: &mut HashSet<Value>,
+    depth: usize,
+) -> Result<()> {
     if depth > 64 {
         return Err(Error("declaration groups nest too deeply".into()));
     }
     for item in items {
         if tag(item)? == "declarations" {
-            flatten_declarations(&list(item)?[1..], out, depth + 1)?;
-        } else if !out.contains(item) {
+            flatten_into(&list(item)?[1..], out, seen, depth + 1)?;
+        } else if seen.insert(item.clone()) {
             out.push(item.clone());
         }
     }
     Ok(())
 }
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Value {
     String(String),
     Integer(isize),
     List(Vec<Value>),
 }
-fn lower_value(value: &SteelVal, depth: usize) -> Result<Value> {
+/// Lower a Steel result. A `declarations` group that recipes share (a
+/// library's `text`, say, which many others include) is the same Steel list
+/// wherever it appears: it is lowered once, and later appearances become
+/// empty groups, so a module's result does not grow with every repetition.
+/// `groups` holds the addresses of groups already lowered; the result is
+/// alive throughout, so an address is never reused.
+fn lower_value(value: &SteelVal, depth: usize, groups: &mut HashSet<usize>) -> Result<Value> {
     if depth > 128 {
         return Err(Error("result nesting exceeds 128".into()));
     }
     match value {
         SteelVal::StringV(s) => Ok(Value::String(s.to_string())),
         SteelVal::IntV(n) => Ok(Value::Integer(*n)),
-        SteelVal::ListV(v) => Ok(Value::List(
-            v.iter()
-                .map(|v| lower_value(v, depth + 1))
-                .collect::<Result<_>>()?,
-        )),
+        SteelVal::ListV(v) => {
+            let group = matches!(v.iter().next(), Some(SteelVal::StringV(t)) if t.as_str() == "declarations");
+            if group && !groups.insert(v.as_ptr_usize()) {
+                return Ok(Value::List(vec![Value::String("declarations".into())]));
+            }
+            Ok(Value::List(
+                v.iter()
+                    .map(|v| lower_value(v, depth + 1, groups))
+                    .collect::<Result<_>>()?,
+            ))
+        }
         _ => Err(Error("declaration produced an unsupported value".into())),
     }
 }
@@ -1400,6 +1422,25 @@ mod language_tests {
             let e = err(source);
             assert!(e.contains(expected), "{source}: {e}");
         }
+    }
+
+    #[test]
+    fn shared_declaration_groups_are_lowered_once() {
+        // `chain` appears in every layer: 2^20 copies if each were lowered.
+        let mut source = format!(
+            r#"(define g0 (declarations (source "s" "{HASH}" (list "https://a.example/s.tgz") "source")
+                                         (unpack "s-tree" "{SYS}" "s" "tar.gz")))"#
+        );
+        for i in 1..=20 {
+            source.push_str(&format!(
+                "(define g{i} (declarations g{} g{}))",
+                i - 1,
+                i - 1
+            ));
+        }
+        source.push_str(r#"(module g20 (root "s-tree" "out"))"#);
+        let plan = evaluate(&source).unwrap();
+        assert_eq!(plan.derivations.len(), 1);
     }
 
     #[test]

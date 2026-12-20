@@ -18,6 +18,12 @@
 ;; The kernel argument and the operating-system's kernel must name the
 ;; same kernel.
 ;;
+;; Without udev, device files belong to root. `(device-group "snd" "audio")`
+;; gives the files under /dev/snd (sound cards) to the group audio, read
+;; and write (0660): those present once the boot's modules are loaded, and
+;; those added later. The group must be declared (operating-system's
+;; groups), and the service then also has CAP_CHOWN and CAP_FOWNER.
+;;
 ;; A server runs the server kernel, whose drivers are built in, and can
 ;; refuse every module from then on (kernel.modules_disabled, which only
 ;; a reboot clears):
@@ -33,6 +39,9 @@
 
 (define (kernel-firmware package) (%option "firmware" (%package-name package)))
 (define (load-modules . names) (%option "load" names))
+(define (device-group directory group)
+  (%option "device-group" (list (string-field "device directory" directory)
+                                (string-field "device group" group))))
 (define (kernel-modules-configuration kernel . options)
   (list "kernel-modules-configuration" (%package-name kernel)
         (%options "kernel-modules-configuration" options)))
@@ -44,14 +53,23 @@
                                " > /sys/module/firmware_class/parameters/path")))))
 
 ;; The uevent handler: load the module of a device being added.
-(define (%hotplug-script)
-  (string-append
-   "#!" (file-append hardware-busybox "/bin/busybox") " sh\n"
-   "# Written by ruix's kernel-modules-service-type: loads the modules of\n"
-   "# devices the kernel reports (BusyBox's uevent sets ACTION and MODALIAS).\n"
-   "[ \"$ACTION\" = add ] && [ -n \"$MODALIAS\" ] && exec " (file-append hardware-busybox "/bin/busybox")
-   " modprobe -q \"$MODALIAS\"\n"
-   "exit 0\n"))
+(define (%device-groups c)
+  (map caddr (filter (lambda (o) (equal? (cadr o) "device-group")) (list-ref c 2))))
+(define (%hotplug-script c)
+  (let ((bb (file-append hardware-busybox "/bin/busybox")))
+    (string-append
+     "#!" bb " sh\n"
+     "# Written by ruix's kernel-modules-service-type: loads the modules of\n"
+     "# devices the kernel reports (BusyBox's uevent sets ACTION, MODALIAS and\n"
+     "# DEVNAME), and gives device files to their groups (device-group).\n"
+     (apply string-append
+            (map (lambda (g)
+                   (string-append
+                    "case \"$ACTION:$DEVNAME\" in add:" (car g) "/*) "
+                    bb " chgrp " (cadr g) " \"/dev/$DEVNAME\" && " bb " chmod 660 \"/dev/$DEVNAME\" ;; esac\n"))
+                 (%device-groups c)))
+     "[ \"$ACTION\" = add ] && [ -n \"$MODALIAS\" ] && exec " bb " modprobe -q \"$MODALIAS\"\n"
+     "exit 0\n")))
 
 (define (%modules-start c)
   (let ((bb (file-append hardware-busybox "/bin/busybox"))
@@ -63,6 +81,12 @@
      (if (null? extra)
          ""
          (string-append bb " modprobe -a " (string-join extra " ") "; "))
+     ;; Device files made while the modules loaded.
+     (apply string-append
+            (map (lambda (g)
+                   (string-append bb " find /dev/" (car g) " -type c -exec " bb " chgrp " (cadr g)
+                                  " {} + -exec " bb " chmod 660 {} + 2>/dev/null; "))
+                 (%device-groups c)))
      "exec " bb " uevent /etc/ruix/hotplug")))
 
 (define kernel-modules-service-type
@@ -76,12 +100,15 @@
            (list (activation-link (file-append (list-ref c 1) "/lib/modules") "/lib/modules"))
            (if (equal? firmware "") (list) (%firmware-activation firmware))))))
     (service-extension etc-service-type
-      (lambda (c) (list (etc-file "/etc/ruix/hotplug" (%hotplug-script) 493))))
+      (lambda (c) (list (etc-file "/etc/ruix/hotplug" (%hotplug-script c) 493))))
     (service-extension steelman-root-service-type
       (lambda (c)
         (list (steelman-service "kernel-modules"
                 (list (file-append hardware-busybox "/bin/busybox") "sh" "-c" (%modules-start c))
-                (user "root") (capabilities "sys_module"))))))
+                (user "root")
+                (if (null? (%device-groups c))
+                    (capabilities "sys_module")
+                    (capabilities "sys_module" "chown" "fowner")))))))
    (%refuse-extensions "kernel-modules")
    (%refuse-extensions "kernel-modules")
    (list)))

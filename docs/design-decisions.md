@@ -219,9 +219,17 @@ cost.
 - *Guix:* GNOME and other desktops run elogind (logind without systemd) for seats and eudev for devices; login managers are GDM or SDDM.
 - *ruix:* seatd hands the display and input devices to the session (libseat), libudev-zero answers libinput's and Mesa's udev questions from `/sys` and `/dev` without a daemon, and greetd with its text greeter logs people in through PAM. Fewer and smaller privileged parts; devices plugged in during a session need a uevent broadcaster, which comes later.
 
-**Rust programs that load glibc libraries link against glibc** (Phase 27, 2026-12-19).
+**Rust programs that load glibc libraries link against glibc** (Phase 27, 2026-12-19; revised 2026-12-20).
 - *Guix:* every Rust program is built for the glibc target.
-- *ruix:* Rust programs stay static against musl, except those that load glibc libraries (niri loads Mesa's), built with `(link-against-glibc)`. Their standard library is built by the source-built rustc from its own source archive, as Xargo built sysroots, rather than by rebuilding rustc with a second target.
+- *ruix:* Rust programs stay static against musl, except those that load glibc libraries (niri loads Mesa's), built with `(link-against-glibc)` by a second rustc and cargo that run on glibc (`rustc-1.98.1-gnu`, against the desktop's LLVM 23). A glibc standard library under the musl compiler (Xargo-style, the first approach) left build scripts and proc macros musl, and a musl build script cannot load the glibc libclang that bindgen needs.
+
+**Set-user-ID programs live on a tmpfs of their own** (Phase 27, 2026-12-20).
+- *Guix:* `privileged-programs` copies programs set-user-ID to `/run/privileged/bin` at activation.
+- *ruix:* the same place and service (`privileged-program-service-type`), but `/run` is mounted nosuid, so `steelman` mounts `/run/privileged` as a separate tmpfs that allows set-user-ID files (still nodev). The passwd program is a BusyBox with only that applet, statically linked, so the set-user-ID binary runs nothing else whatever name it is started by.
+
+**Device files get their groups from the module loader** (Phase 27, 2026-12-20).
+- *Guix:* udev rules give sound cards to the audio group (and logind grants the session's seat).
+- *ruix:* with no udev, `kernel-modules-service-type`'s uevent handler, which already loads modules for new devices, also applies `(device-group "snd" "audio")`: the device files under `/dev/snd` go to the group audio, at boot and when added.
 
 ## Direction
 

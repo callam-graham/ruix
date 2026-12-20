@@ -12,8 +12,15 @@ cd "$(dirname "$0")/.."
 #   screen (QEMU's screendump) shows the terminal: it is saved as
 #   $RUIX_DESKTOP_SCREENSHOT (PNG), and a window must cover at least 5%
 #   of niri's background.
-# - alice changes her password with passwd; after `ruix system switch` to
-#   a new generation and a reboot, the new password logs in.
+# - Step 5: D-Bus's system bus runs, and the session has a bus of its own;
+#   PipeWire, its PulseAudio server and WirePlumber run as alice, and
+#   WirePlumber finds the machine's sound card (QEMU's Intel HDA), whose
+#   device files belong to the audio group; an X program (xkbcomp,
+#   reading the display's keymap), typed into foot, reaches Xwayland
+#   through xwayland-satellite.
+# - alice changes their own password with passwd (set-user-ID, from
+#   /run/privileged/bin), typed into foot; after `ruix system switch` to a
+#   new generation and a reboot, the new password logs in.
 #
 #   RUIX_SOURCE_STORE  a store holding the desktop chain
 #                      (scheme/chains/desktop.scm), the R2.12 system, the
@@ -89,6 +96,7 @@ system() {  # host name
 (import "channel:ruix/scheme/lib/session.scm")
 (import "channel:ruix/scheme/lib/services/openssh.scm")
 (import "channel:ruix/scheme/lib/services/base.scm")
+(import "channel:ruix/scheme/lib/services/hardware.scm")
 (import "channel:ruix/scheme/lib/services/desktop.scm")
 (operating-system
   (host-name "$1")
@@ -99,17 +107,23 @@ system() {  # host name
   (definitions linux-desktop image-tools session)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (authorized-keys (list "$deploy_pub"))
-  (groups (list (user-group "users" 100)))
+  (groups (list (user-group "users" 100) (user-group "audio" 63)))
   (users (list (user-account "alice" 1000 "users" "/home/alice"
                              (shell "/ruix/current/profile/bin/sh")
-                             (supplementary-groups "seat")
+                             (supplementary-groups "seat" "audio")
                              (password "$hash"))))
   (services
    (list (service dhcp-client-service-type (dhcp-client "eth0"))
+         (service kernel-modules-service-type
+                  (kernel-modules-configuration "linux-6.12.121-desktop"
+                    (device-group "snd" "audio")))
          (service seatd-service-type)
+         (service dbus-service-type)
+         (service privileged-program-service-type (list %passwd-program))
          (service greetd-service-type
                   (greetd-configuration
                    (greetd-users "alice")
+                   (session-pipewire)
                    (niri-software-rendering)
                    (niri-config "spawn-at-startup \"foot\"
 hotkey-overlay { skip-at-startup; }
@@ -154,7 +168,13 @@ type_line() {  # type a line on the machine's keyboard
     c=${text:i:1}
     case $c in
       -) key=minus ;;
+      _) key=shift-minus ;;
       ' ') key=spc ;;
+      .) key=dot ;;
+      /) key=slash ;;
+      '>') key=shift-dot ;;
+      '$') key=shift-4 ;;
+      [A-Z]) key=shift-${c,} ;;
       *) key=$c ;;
     esac
     monitor "sendkey $key"
@@ -168,6 +188,7 @@ start() {  # boot; wait for SSH
     -netdev "user,id=net0,hostfwd=tcp::2222-:22" -device e1000,netdev=net0 \
     -drive "file=$image,format=raw,if=ide,index=0" -boot c \
     -vga none -device virtio-gpu-pci,xres=1280,yres=800 -device virtio-keyboard-pci \
+    -audiodev none,id=snd0 -device intel-hda -device hda-duplex,audiodev=snd0 \
     -display none -serial "file:$work/serial-$boot.log" \
     -monitor "unix:$work/monitor.sock,server,nowait" -no-reboot &
   pid=$!
@@ -197,6 +218,7 @@ start
 vm "/sbin/ruix ctl status" | tee "$work/status-1.txt"
 grep -q '^seatd Running' "$work/status-1.txt" || { echo "seatd is not running" >&2; exit 1; }
 grep -q '^greetd Running' "$work/status-1.txt" || { echo "greetd is not running" >&2; exit 1; }
+grep -q '^dbus Running' "$work/status-1.txt" || { echo "dbus is not running" >&2; exit 1; }
 login "$first_password"
 wait_for "^alice .*niri" 300 || { echo "niri did not start"; processes; vm "/bin/busybox cat /var/log/messages" | tail -n 40; exit 1; } >&2
 wait_for "^alice .*foot" 300 || { echo "foot did not start"; processes; exit 1; } >&2
@@ -230,8 +252,40 @@ print(f"screenshot: {width}x{height}, {len(counts)} colours; the largest areas c
 assert shares[0] < 0.95 and len(shares) > 1 and shares[1] >= 0.05, "no window on the screen"
 PY
 
-# A password changed with passwd survives a new generation and a reboot.
-vm "printf '%s\n%s\n' '$second_password' '$second_password' | /bin/busybox passwd -a sha512 alice" >/dev/null
+# Step 5: the session's bus, PipeWire, the sound card, X programs.
+wait_for "^alice .*dbus-daemon" 60 || { echo "the session has no bus"; processes; exit 1; } >&2
+for program in "bin/pipewire\$" wireplumber "pipewire -c pipewire-pulse.conf"; do
+  wait_for "^alice .*$program" 120 || { echo "$program is not running"; processes; vm "/bin/busybox cat /run/user/alice/session.log"; exit 1; } >&2
+done
+vm "/bin/busybox ls -l /dev/snd" | tee "$work/snd.txt"
+grep -q "audio.*pcmC0D0p" "$work/snd.txt" || { echo "the sound card's device files are not the audio group's" >&2; exit 1; }
+type_line "wpctl status > /tmp/wpctl.txt"
+sleep 10
+vm "/bin/busybox cat /tmp/wpctl.txt" | tee "$work/wpctl.txt"
+grep -q "Sinks:" "$work/wpctl.txt" && grep -qi "analog" "$work/wpctl.txt" ||
+  { echo "WirePlumber found no sound card"; vm "/bin/busybox cat /run/user/alice/session.log"; exit 1; } >&2
+echo "sound: PipeWire, its PulseAudio server and WirePlumber run as alice; WirePlumber found the sound card"
+type_line "xkbcomp \$DISPLAY /tmp/x11-keymap.xkb"
+wait_for "^alice .*Xwayland" 120 || { echo "Xwayland did not start"; processes; vm "/bin/busybox cat /run/user/alice/session.log"; exit 1; } >&2
+sleep 10
+vm "/bin/busybox grep -q xkb_keymap /tmp/x11-keymap.xkb" ||
+  { echo "the X program got no keymap"; processes; vm "/bin/busybox cat /run/user/alice/session.log"; exit 1; } >&2
+processes | grep -E "dbus-daemon|pipewire|wireplumber|xwayland-satellite|Xwayland"
+echo "X11: xkbcomp read the display's keymap through xwayland-satellite and Xwayland"
+
+# alice changes their own password; it survives a new generation and a
+# reboot.
+type_line "passwd"
+sleep 3
+type_line "$first_password"
+sleep 3
+type_line "$second_password"
+sleep 3
+type_line "$second_password"
+sleep 10
+vm "/bin/busybox grep -q '^alice:\\\$6\\\$ruixgate' /etc/shadow" &&
+  { echo "alice's passwd did not change the password"; vm "/bin/busybox ls -l /run/privileged/bin"; exit 1; } >&2
+echo "passwd: alice changed their own password"
 "$ruix" deploy "$gen_b" --target root@127.0.0.1 --port 2222 --identity "$work/clientkey" \
   --ssh-option StrictHostKeyChecking=no --ssh-option UserKnownHostsFile=/dev/null \
   --ssh-option LogLevel=ERROR --secret-key "$work/deploykey" --store "$store" --remote-ruix /sbin/ruix \
@@ -244,6 +298,6 @@ start
 [[ $(vm "/bin/busybox hostname") == desktop-b ]] || { echo "the new generation did not boot" >&2; exit 1; }
 login "$second_password"
 wait_for "^alice .*niri" 300 || { echo "the changed password did not log in after the reboot"; processes; exit 1; } >&2
-echo "passwords: alice's passwd change survived ruix system switch and a reboot into the new generation"
+echo "passwords: alice's own passwd change survived ruix system switch and a reboot into the new generation"
 stop
 echo "Phase 27 desktop gate passed"

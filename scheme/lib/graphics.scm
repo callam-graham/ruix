@@ -7,13 +7,16 @@
 ;;   udev: it reads the kernel's uevents itself) and libinput; seatd and
 ;;   libseat (seats without logind); hwdata and libdisplay-info (EDID;
 ;;   0.3, as niri's libdisplay-info-sys 0.3 requires below 0.4);
-;;   pixman; xkeyboard-config and libxkbcommon.
-;; - Mesa 26.3 without LLVM: radeonsi (AMD; ACO compiles its shaders),
-;;   virgl (QEMU's virtio-gpu with 3D) and softpipe (the software renderer,
-;;   also for virtio-gpu without 3D), with EGL, GBM and GLES for Wayland.
-;;   llvmpipe and iris (whose shaders are precompiled by Mesa's OpenCL C
-;;   compiler) need LLVM, which comes later. Mako, MarkupSafe and PyYAML
-;;   run Mesa's code generators; libelf (elfutils) is radeonsi's.
+;;   pixman; xkeyboard-config and libxkbcommon (with libX11's Compose
+;;   tables).
+;; - Mesa 26.3 with LLVM 23 (llvm.scm): radeonsi (AMD; ACO compiles its
+;;   shaders), iris (Intel; its kernels precompiled by Mesa's OpenCL C
+;;   compiler, with Clang, the SPIR-V translator and SPIRV-Tools), virgl
+;;   (QEMU's virtio-gpu with 3D), and llvmpipe and softpipe (software
+;;   renderers, also for virtio-gpu without 3D), with EGL, GBM and GLES for
+;;   Wayland, and GLX and EGL for X programs under Xwayland (x11.scm's
+;;   libraries). Mako, MarkupSafe and PyYAML run Mesa's code generators;
+;;   libelf (elfutils) is radeonsi's.
 ;;
 ;; Packages naming others in their .pc files list them as build inputs
 ;; too: `graphics-inputs` gives a list of packages with what their .pc
@@ -32,6 +35,8 @@
 (import "libraries.scm")
 (import "network-services.scm")
 (import "pkgconf.scm")
+(import "x11.scm")
+(import "llvm.scm")
 
 (define wayland-package "wayland-1.26.0")
 (define wayland-protocols-package "wayland-protocols-1.50")
@@ -54,30 +59,23 @@
 
 ;; What each package's .pc files require (Requires and Requires.private).
 (define %graphics-requires
-  (list (list wayland-package "libffi-3.8.3" expat-package)
+  (append
+   %x11-requires
+   (list (list wayland-package "libffi-3.8.3" expat-package)
         (list libinput-package libudev-zero-package libevdev-package mtdev-package)
         (list libdisplay-info-package hwdata-package)
         (list elfutils-gnu-package "zlib-1.4-gnu")
-        (list mesa-package libdrm-package wayland-package)))
+        (list mesa-package libdrm-package wayland-package libx11-package libxcb-package
+              libxext-package libxfixes-package libxxf86vm-package libxshmfence-package
+              xorgproto-package elfutils-gnu-package))))
 
-;; `names` with everything their .pc files require (in `table`, a list
-;; of (package required ...)), and pkgconf: the build inputs of a
-;; package using them through pkg-config.
-(define (pkg-config-inputs table names)
-  (define (requires name rest)
-    (cond ((null? rest) (list))
-          ((equal? (car (car rest)) name) (cdr (car rest)))
-          (else (requires name (cdr rest)))))
-  (let loop ((todo names) (seen (list)))
-    (cond ((null? todo) (cons pkgconf-package-name (reverse seen)))
-          ((member (car todo) seen) (loop (cdr todo) seen))
-          (else (loop (append (requires (car todo) table) (cdr todo))
-                      (cons (car todo) seen))))))
 (define (graphics-inputs . names) (pkg-config-inputs %graphics-requires names))
 
 (define graphics
   (declarations
    pkgconf
+   x11
+   llvm
    libraries
    network-services
    python-bootstrap
@@ -162,8 +160,11 @@
                   "b50339154ec5351fe985cfa874cd3367e1e656b2688a1f23f3ed856fbb94d6f2"
                   (list "https://github.com/xkbcommon/libxkbcommon/archive/refs/tags/xkbcommon-1.13.3.tar.gz")
                   (source-directory "libxkbcommon-xkbcommon-1.13.3")
-                  (build-inputs pkgconf-package-name xkeyboard-config-package)
+                  (build-inputs pkgconf-package-name xkeyboard-config-package libx11-package)
                   (configure-flags "-Denable-x11=false" "-Denable-wayland=false" "-Denable-docs=false"
+                                   ;; Compose tables: libX11's locale data.
+                                   (string-append "-Dx-locale-root=@input:" libx11-package
+                                                  "/share/X11/locale")
                                    "-Denable-bash-completion=false" "-Denable-xkbregistry=false"
                                    (string-append "-Dxkb-config-root=@input:" xkeyboard-config-package
                                                   "/share/xkeyboard-config-2"))
@@ -203,11 +204,19 @@
                   (list "https://archive.mesa3d.org/mesa-26.3.2.tar.xz")
                   (apply build-inputs (append (graphics-inputs libdrm-package wayland-package
                                                          wayland-protocols-package elfutils-gnu-package
-                                                         "zlib-1.4-gnu" expat-package)
+                                                         "zlib-1.4-gnu" expat-package libx11-package
+                                                         libxcb-package libxext-package libxfixes-package
+                                                         libxxf86vm-package
+                                                         libxshmfence-package xorgproto-package)
                                         (list python-mako-name python-markupsafe-name
-                                              python-pyyaml-name python-packaging-name)))
-                  (configure-flags "-Dplatforms=wayland" "-Dgallium-drivers=radeonsi,virgl,softpipe"
-                                   "-Dvulkan-drivers=" "-Dllvm=disabled" "-Dglx=disabled"
+                                              python-pyyaml-name python-packaging-name
+                                              llvm-package spirv-tools-package
+                                              spirv-llvm-translator-package)))
+                  (configure-flags "-Dplatforms=wayland,x11"
+                                   "-Dgallium-drivers=radeonsi,iris,virgl,llvmpipe,softpipe"
+                                   "-Dvulkan-drivers=" "-Dllvm=enabled" "-Dshared-llvm=enabled"
+                                   "-Dgallium-rusticl=false" "-Dglx=dri"
+                                   "-Dxlib-lease=disabled"
                                    "-Degl=enabled" "-Dgbm=enabled" "-Dgles1=disabled" "-Dgles2=enabled"
                                    "-Dglvnd=disabled" "-Dlibunwind=disabled" "-Dvalgrind=disabled"
                                    "-Dzstd=disabled" "-Dvideo-codecs=" "-Dbuild-tests=false"

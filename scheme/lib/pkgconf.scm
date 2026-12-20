@@ -13,3 +13,17 @@
                (list "https://distfiles.ariadne.space/pkgconf/pkgconf-3.0.11.tar.xz")
                (configure-flags "--disable-static")
                (post-install-commands "ln -s pkgconf \"${PREFIX}/bin/pkg-config\"")))
+
+;; `names` with everything their .pc files require (in `table`, a list
+;; of (package required ...)), and pkgconf: the build inputs of a
+;; package using them through pkg-config.
+(define (pkg-config-inputs table names)
+  (define (requires name rest)
+    (cond ((null? rest) (list))
+          ((equal? (car (car rest)) name) (cdr (car rest)))
+          (else (requires name (cdr rest)))))
+  (let loop ((todo names) (seen (list)))
+    (cond ((null? todo) (cons pkgconf-package-name (reverse seen)))
+          ((member (car todo) seen) (loop (cdr todo) seen))
+          (else (loop (append (requires (car todo) table) (cdr todo))
+                      (cons (car todo) seen))))))

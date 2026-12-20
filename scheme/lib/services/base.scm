@@ -8,12 +8,52 @@
 ;;   (service ntp-service-type (ntp-configuration (list "pool.ntp.org")))
 ;;   (service syslog-service-type)
 ;;
+;; Privileged programs (Phase 27): set-user-ID root copies of store
+;; programs in /run/privileged/bin, remade at every activation (steelman
+;; mounts /run/privileged without nosuid at boot; the store has no
+;; set-user-ID files). %passwd-program lets people change their own
+;; passwords (a BusyBox with only passwd):
+;;
+;;   (service privileged-program-service-type (list %passwd-program))
+;;
+;; Other services may extend it with lists of (privileged-program name file).
+;; Put /run/privileged/bin first on PATH (the desktop session does).
+;;
 ;; The networking services are named "networking", so others can require
 ;; it: (requirement "networking"). DNS servers go to /run/ruix/net/resolv.conf,
 ;; which /etc/resolv.conf points at.
 
 (define base-busybox "busybox-1.38.0")
 (define (%busybox) (file-append base-busybox "/bin/busybox"))
+
+(define (privileged-program name file)
+  (list "privileged-program" (string-field "program name" name) (string-field "program file" file)))
+(define %passwd-program
+  (privileged-program "passwd" (file-append "busybox-1.38.0-passwd" "/bin/passwd")))
+(define %privileged-bin "/run/privileged/bin")
+;; Copied under a temporary name and renamed, so the program is never
+;; there without its owner and mode.
+(define (%privileged-activation program)
+  (let ((name (cadr program))
+        (file (caddr program))
+        (bb (%busybox))
+        (new (string-append %privileged-bin "/." (cadr program) ".new")))
+    (activation-program
+     (string-append "privileged-" name)
+     (list bb "sh" "-c"
+           (string-append "set -e; " bb " mkdir -p " %privileged-bin "; "
+                          bb " cp " file " " new "; "
+                          bb " chown 0:0 " new "; "
+                          bb " chmod 4755 " new "; "
+                          bb " mv -f " new " " %privileged-bin "/" name)))))
+(define privileged-program-service-type
+  (service-type
+   "privileged-programs"
+   (list (service-extension activation-service-type
+           (lambda (programs) (map %privileged-activation programs))))
+   %concatenate
+   (lambda (programs extra) (append programs extra))
+   (list)))
 
 ;; /etc/resolv.conf links to a file the networking service may write.
 (define (%resolver-activation)

@@ -310,8 +310,35 @@ pub fn ptmx_link(dev: &Path) -> io::Result<()> {
     std::os::unix::fs::symlink("pts/ptmx", &ptmx)
 }
 
+/// Where privileged (setuid) programs are copied at activation
+/// (`privileged-program-service-type`): a tmpfs of its own, as `/run` is
+/// mounted nosuid.
+pub const PRIVILEGED_DIR: &str = "/run/privileged";
+
+/// The mount options of [`PRIVILEGED_DIR`]: no device files, but set-user-ID
+/// and executable files allowed.
+pub const PRIVILEGED_FLAGS: libc::c_ulong = libc::MS_NODEV;
+
+fn privileged_dir(dir: &Path) -> io::Result<()> {
+    fs::DirBuilder::new()
+        .mode(0o755)
+        .recursive(true)
+        .create(dir)?;
+    if !is_mount_point(&dir.to_string_lossy()) {
+        mount(
+            "tmpfs",
+            dir,
+            "tmpfs",
+            PRIVILEGED_FLAGS,
+            "mode=0755,size=16m",
+        )?;
+    }
+    Ok(())
+}
+
 /// Boot-time setup as PID 1: a tmpfs `/run`, the RAM-only `/run/secrets`,
-/// the `/dev/fd` links, pseudo-terminals (`/dev/pts`),
+/// `/run/privileged` for setuid programs, the `/dev/fd` links,
+/// pseudo-terminals (`/dev/pts`),
 /// the host name, the manifest's file systems and swap. Returns one
 /// message per step that failed; the others still run.
 pub fn boot(manifest: &SystemManifest) -> Vec<String> {
@@ -365,6 +392,10 @@ pub fn boot(manifest: &SystemManifest) -> Vec<String> {
             ),
         );
     }
+    note(
+        format!("mount {PRIVILEGED_DIR}"),
+        privileged_dir(Path::new(PRIVILEGED_DIR)),
+    );
     if let Some(host) = &manifest.host_name {
         let rc = unsafe { libc::sethostname(host.as_ptr().cast(), host.len()) };
         note(
@@ -754,6 +785,14 @@ mod tests {
         // A symlink in a parent position is refused.
         std::os::unix::fs::symlink("/tmp", root.path().join("run/secrets/link")).unwrap();
         assert!(install_secret(root.path(), "/run/secrets/link/x", uid, gid, 0o400, b"x").is_err());
+    }
+
+    #[test]
+    fn privileged_programs_may_be_setuid_and_executable() {
+        assert_eq!(PRIVILEGED_FLAGS & libc::MS_NOSUID, 0);
+        assert_eq!(PRIVILEGED_FLAGS & libc::MS_NOEXEC, 0);
+        assert_ne!(PRIVILEGED_FLAGS & libc::MS_NODEV, 0);
+        assert!(PRIVILEGED_DIR.starts_with("/run/"));
     }
 
     #[test]

@@ -12,6 +12,12 @@
 ;;   (user-account "alice" 1000 "users" "/home/alice" (shell ...)
 ;;                 (supplementary-groups "seat") (password "$6$..."))
 ;;
+;; D-Bus: dbus-service-type runs the system bus; every session runs in a
+;; session bus of its own (dbus-run-session). PipeWire (sound, and screens
+;; for screen sharing) runs in the session with (session-pipewire): people
+;; using it need the "audio" group, and the sound cards' device files that
+;; group (kernel-modules-service-type's `(device-group "snd" "audio")`).
+;;
 ;; greetd-configuration options:
 ;;   (greetd-users "alice" ...)   who gets a runtime directory
 ;;                                (/run/user/<name>, XDG_RUNTIME_DIR)
@@ -23,12 +29,15 @@
 ;;   (greetd-vt 1)                the virtual terminal (default 1)
 ;;   (niri-software-rendering)    let niri render with Mesa's software
 ;;                                renderer (virtual machines without 3D)
+;;   (session-pipewire)           start PipeWire, its PulseAudio server and
+;;                                WirePlumber with the session
 ;;
 ;; The session runs `/etc/greetd/session`: it sets XDG_RUNTIME_DIR,
 ;; XDG_SESSION_TYPE=wayland, LIBSEAT_BACKEND=seatd, LANG (C.UTF-8 unless
-;; set; LOCPATH names glibc-locales-2.44's C.UTF-8 and en_US.UTF-8) and PATH (the system
-;; profile first), then runs the command, its errors going to
-;; $XDG_RUNTIME_DIR/session.log. It uses only the shell's builtins (the
+;; set; LOCPATH names glibc-locales-2.44's C.UTF-8 and en_US.UTF-8),
+;; XCURSOR_PATH and XCURSOR_THEME (the profile's Adwaita) and PATH (privileged programs,
+;; then the system profile), starts a session bus and runs the command
+;; (and PipeWire), errors going to $XDG_RUNTIME_DIR/session.log. It uses only the shell's builtins (the
 ;; system profile need not have `id`). greetd authenticates through
 ;; PAM (/etc/pam.d/greetd: pam_unix).
 
@@ -36,6 +45,50 @@
 (define %greetd "greetd-0.10.3")
 (define %linux-pam "linux-pam-1.7.4")
 (define %niri "niri-26.04")
+(define %dbus "dbus-1.16.6")
+(define %pipewire "pipewire-1.6.12")
+(define %wireplumber "wireplumber-0.5.21")
+
+;; D-Bus's machine ID, which its buses need (/var/lib/dbus/machine-id).
+(define (%dbus-machine-id)
+  (list (create-directory "/var/lib/dbus" 493)
+        (activation-program "dbus-machine-id"
+          (list (file-append %dbus "/bin/dbus-uuidgen") "--ensure=/var/lib/dbus/machine-id"))))
+
+;; The system bus's configuration: D-Bus's own, and policies services put
+;; in /etc/dbus-1/system.d.
+(define (%dbus-system-conf)
+  (string-append
+   "<!DOCTYPE busconfig PUBLIC \"-//freedesktop//DTD D-BUS Bus Configuration 1.0//EN\"\n"
+   " \"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\n"
+   "<busconfig>\n"
+   "  <include>" (file-append %dbus "/share/dbus-1/system.conf") "</include>\n"
+   "  <includedir>/etc/dbus-1/system.d</includedir>\n"
+   "</busconfig>\n"))
+
+(define dbus-service-type
+  (service-type
+   "dbus"
+   (list
+    ;; dbus-daemon opens its socket as root and then runs as messagebus.
+    (service-extension steelman-root-service-type
+      (lambda (c)
+        (list (steelman-service "dbus"
+                (list (file-append %dbus "/bin/dbus-daemon") "--system" "--nofork" "--nopidfile"
+                      "--config-file=/etc/dbus-1/system.conf")
+                (user "root") (no-sandbox)))))
+    (service-extension account-service-type
+      (lambda (c) (list (user-group "messagebus" 131)
+                        (user-account "messagebus" 131 "messagebus" "/var/empty"))))
+    (service-extension etc-service-type
+      (lambda (c) (list (etc-file "/etc/dbus-1/system.conf" (%dbus-system-conf)))))
+    (service-extension activation-service-type
+      (lambda (c) (append (list (create-directory "/var/empty" 493)
+                                (create-directory "/run/dbus" 493))
+                          (%dbus-machine-id)))))
+   (%refuse-extensions "dbus")
+   (%refuse-extensions "dbus")
+   (list)))
 
 (define seatd-service-type
   (service-type
@@ -58,6 +111,7 @@
 (define (niri-config text) (%option "niri-config" (string-field "niri configuration" text)))
 (define (greetd-vt n) (%option "greetd-vt" n))
 (define (niri-software-rendering) (%option "niri-software-rendering" 1))
+(define (session-pipewire) (%option "session-pipewire" 1))
 (define (greetd-configuration . options)
   (list "greetd-configuration" (%options "greetd-configuration" options)))
 
@@ -70,25 +124,48 @@
                                   " --config /etc/niri/config.kdl"))))
 
 (define (%greetd-session-script c)
-  (string-append
-   "#!/bin/sh\n"
-   "# The desktop session, started by greetd as the person logged in.\n"
-   "XDG_RUNTIME_DIR=\"/run/user/$USER\"\n"
-   "if [ ! -d \"$XDG_RUNTIME_DIR\" ] || [ ! -O \"$XDG_RUNTIME_DIR\" ]; then\n"
-   "  echo \"session: $XDG_RUNTIME_DIR is missing or not yours (greetd-users)\" >&2\n"
-   "  exit 1\n"
-   "fi\n"
-   "export XDG_RUNTIME_DIR\n"
-   "export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=niri XDG_SESSION_DESKTOP=niri\n"
-   "export LIBSEAT_BACKEND=seatd\n"
-   ;; A UTF-8 locale (foot needs one), from glibc-locales-2.44.
-   "export LOCPATH=" (file-append "glibc-locales-2.44" "/lib/locale") "\n"
-   "export LANG=\"${LANG:-C.UTF-8}\"\n"
-   (if (equal? (%greetd-get c "niri-software-rendering" 0) 1)
-       "export NIRI_ALLOW_SOFTWARE_RENDERING=1\n"
-       "")
-   "export PATH=\"/ruix/current/profile/bin:$PATH\"\n"
-   "exec " (%greetd-command c) " 2>>\"$XDG_RUNTIME_DIR/session.log\"\n"))
+  (let ((pipewire (equal? (%greetd-get c "session-pipewire" 0) 1)))
+    (string-append
+     "#!/bin/sh\n"
+     "# The desktop session, started by greetd as the person logged in.\n"
+     "XDG_RUNTIME_DIR=\"/run/user/$USER\"\n"
+     "if [ ! -d \"$XDG_RUNTIME_DIR\" ] || [ ! -O \"$XDG_RUNTIME_DIR\" ]; then\n"
+     "  echo \"session: $XDG_RUNTIME_DIR is missing or not yours (greetd-users)\" >&2\n"
+     "  exit 1\n"
+     "fi\n"
+     "export XDG_RUNTIME_DIR\n"
+     "export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=niri XDG_SESSION_DESKTOP=niri\n"
+     "export LIBSEAT_BACKEND=seatd\n"
+     ;; A UTF-8 locale (foot needs one), from glibc-locales-2.44.
+     "export LOCPATH=" (file-append "glibc-locales-2.44" "/lib/locale") "\n"
+     "export LANG=\"${LANG:-C.UTF-8}\"\n"
+     "export XCURSOR_PATH=\"$HOME/.local/share/icons:/ruix/current/profile/share/icons\"\n"
+     "export XCURSOR_THEME=\"${XCURSOR_THEME:-Adwaita}\"\n"
+     (if (equal? (%greetd-get c "niri-software-rendering" 0) 1)
+         "export NIRI_ALLOW_SOFTWARE_RENDERING=1\n"
+         "")
+     "export PATH=\"/run/privileged/bin:/ruix/current/profile/bin:$PATH\"\n"
+     "log=\"$XDG_RUNTIME_DIR/session.log\"\n"
+     ;; The rest runs again inside a session bus of its own.
+     "if [ -z \"${DBUS_SESSION_BUS_ADDRESS:-}\" ]; then\n"
+     "  exec " (file-append %dbus "/bin/dbus-run-session") " -- \"$0\" 2>>\"$log\"\n"
+     "fi\n"
+     (if pipewire
+         (string-append
+          (file-append %pipewire "/bin/pipewire") " 2>>\"$log\" &\n"
+          "pids=$!\n"
+          ;; WirePlumber and the PulseAudio server connect to PipeWire.
+          "i=0\n"
+          "while [ ! -S \"$XDG_RUNTIME_DIR/pipewire-0\" ] && [ $i -lt 10 ]; do sleep 1; i=$((i + 1)); done\n"
+          (file-append %wireplumber "/bin/wireplumber") " 2>>\"$log\" &\n"
+          "pids=\"$pids $!\"\n"
+          (file-append %pipewire "/bin/pipewire") " -c pipewire-pulse.conf 2>>\"$log\" &\n"
+          "pids=\"$pids $!\"\n"
+          (%greetd-command c) " 2>>\"$log\"\n"
+          "status=$?\n"
+          "kill $pids 2>/dev/null\n"
+          "exit $status\n")
+         (string-append "exec " (%greetd-command c) " 2>>\"$log\"\n")))))
 
 (define (%greetd-config c)
   (string-append
@@ -134,6 +211,7 @@
       (lambda (c)
         (append
          (list (create-directory "/var/empty" 493) (create-directory "/run/user" 493))
+         (%dbus-machine-id)
          (map (lambda (name)
                 (create-directory (string-append "/run/user/" name) 448 (owner name)))
               (%greetd-get c "greetd-users" (list)))))))

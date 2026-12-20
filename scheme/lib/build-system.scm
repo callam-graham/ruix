@@ -267,7 +267,11 @@ src_unpack() {
                                                      ;; cross linker: it finds the libraries
                                                      ;; libraries need only by -rpath-link.
                                                      (if (member pkgconf-package-name inputs)
-                                                         (string-append " " (%input-paths inputs "lib" "-Wl,-rpath-link,"))
+                                                         (string-append " " (%input-paths inputs "lib" "-Wl,-rpath-link,")
+                                                                        ;; libstdc++, which C++
+                                                                        ;; libraries need.
+                                                                        " -Wl,-rpath-link,@input:" gnu-gcc
+                                                                        "/x86_64-unknown-linux-gnu/lib64")
                                                          ""))))
                      (environment "RUNPATH" (if static "" (%runpath inputs))))
                (%pkg-config-env inputs)

@@ -42,14 +42,19 @@ fn desktop_loads_modules_with_firmware() {
     assert!(firmware.ends_with("> /sys/module/firmware_class/parameters/path"));
     let modules = &m.services["kernel-modules"];
     assert_eq!(modules.user, "root");
+    // (device-group "snd" "audio"): changing device files' group and mode.
     assert_eq!(
         modules.capabilities.iter().collect::<Vec<_>>(),
-        vec!["sys_module"]
+        vec!["chown", "fowner", "sys_module"]
     );
     let script = modules.command.last().unwrap();
     assert!(script.contains("-name modalias"));
+    assert!(script.contains("find /dev/snd -type c"));
     assert!(script.ends_with("uevent /etc/ruix/hotplug"));
-    assert!(m.static_files["/etc/ruix/hotplug"].contains("modprobe -q \"$MODALIAS\""));
+    let hotplug = &m.static_files["/etc/ruix/hotplug"];
+    assert!(hotplug.contains("modprobe -q \"$MODALIAS\""));
+    assert!(hotplug.contains("add:snd/*)"));
+    assert!(hotplug.contains("chgrp audio \"/dev/$DEVNAME\""));
 }
 
 #[test]
@@ -101,4 +106,48 @@ fn builder_runs_the_daemon_and_serves_substitutes() {
     assert!(m.activation.iter().any(|a| matches!(a,
         ruix_common::ActivationAction::Exec { name, argv, .. }
             if name == "kernel-module-lock" && argv.last().unwrap().contains("modules_disabled"))));
+}
+
+#[test]
+fn desktop_runs_dbus_pipewire_and_privileged_passwd() {
+    let os = system("desktop.scm");
+    let m = &os.manifest;
+    let dbus = &m.services["dbus"];
+    assert!(dbus.command[0].ends_with("-dbus-1.16.6-out/bin/dbus-daemon"));
+    assert!(
+        dbus.command
+            .contains(&"--config-file=/etc/dbus-1/system.conf".to_string())
+    );
+    assert!(
+        m.static_files["/etc/dbus-1/system.conf"].contains("/share/dbus-1/system.conf</include>")
+    );
+    let execs: Vec<_> = m
+        .activation
+        .iter()
+        .filter_map(|a| match a {
+            ruix_common::ActivationAction::Exec { name, argv, .. } => Some((name, argv)),
+            _ => None,
+        })
+        .collect();
+    let (_, machine_id) = execs.iter().find(|(n, _)| *n == "dbus-machine-id").unwrap();
+    assert_eq!(machine_id[1], "--ensure=/var/lib/dbus/machine-id");
+    // passwd: copied set-user-ID root, under a temporary name first.
+    let (_, passwd) = execs
+        .iter()
+        .find(|(n, _)| *n == "privileged-passwd")
+        .unwrap();
+    let script = passwd.last().unwrap();
+    assert!(
+        script.contains("-busybox-1.38.0-passwd-out/bin/passwd /run/privileged/bin/.passwd.new")
+    );
+    assert!(script.contains("chmod 4755 /run/privileged/bin/.passwd.new"));
+    assert!(script.ends_with("/run/privileged/bin/passwd"));
+    let session = &m.static_files["/etc/greetd/session"];
+    assert!(
+        session.contains("export PATH=\"/run/privileged/bin:/ruix/current/profile/bin:$PATH\"")
+    );
+    assert!(session.contains("/bin/dbus-run-session -- \"$0\""));
+    assert!(session.contains("-pipewire-1.6.12-out/bin/pipewire -c pipewire-pulse.conf"));
+    assert!(session.contains("-wireplumber-0.5.21-out/bin/wireplumber"));
+    assert!(session.contains("export XCURSOR_THEME=\"${XCURSOR_THEME:-Adwaita}\""));
 }

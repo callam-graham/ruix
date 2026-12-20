@@ -51,6 +51,11 @@ operating-system's kernel.
   `CAP_SYS_MODULE`.
 - The kernel loads firmware from the firmware package.
 
+Without udev, device files belong to root. `(device-group "snd" "audio")`
+gives the files under `/dev/snd` (sound cards) to the group audio (mode
+0660), those present after the boot's modules load and those added
+later; the group must be declared in the operating system's `groups`.
+
 Firmware comes from linux-firmware (`scheme/lib/linux-firmware.scm`), in
 subsets:
 

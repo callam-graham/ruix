@@ -70,8 +70,12 @@ is `*`, and they log in with SSH keys. `(password "<hash>")` gives an
 account an initial password as a crypt(3) hash (`openssl passwd -6`, or
 `mkpasswd -m yescrypt`). The hash is in the store, readable by every user
 of the machine, so change the password with `passwd` after the first
-login (as root, `passwd <name>`: BusyBox's `passwd` is not setuid in the
-store, so people cannot change their own yet). A password set on the machine is kept: activation (`ruix system
+login: root with `passwd <name>`, and people their own with
+`/run/privileged/bin/passwd` when the system has
+`(service privileged-program-service-type (list %passwd-program))`
+(`scheme/lib/services/base.scm`: a set-user-ID BusyBox with only
+`passwd`, copied there at activation; `steelman` mounts `/run/privileged`
+without nosuid). A password set on the machine is kept: activation (`ruix system
 switch`, `ruix deploy`) and every boot keep the running system's hash for
 each account that still exists, as Guix does, so the declared one is only
 the initial password. Graphical logins (greetd) need one.

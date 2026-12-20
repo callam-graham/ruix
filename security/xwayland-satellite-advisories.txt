@@ -1,0 +1,13 @@
+# Crate advisories in xwayland-satellite 0.8.3's Cargo.lock (after
+# scheme/lib/bash/xwayland-satellite-0.8.3-advisories.patch, which moves
+# time to 0.3.55) that have no semver-compatible fix
+# (scheme/lib/session.scm).
+#
+#   ruix lint --cve --cargo-lock Cargo.lock --baseline security/xwayland-satellite-advisories.txt
+
+# quick-xml 0.30.0 and 0.37.5 (quadratic time on duplicate attribute names,
+# unbounded namespace declarations: denial of service by hostile XML; fixed
+# in 0.41, a breaking release). xcb's and wayland-scanner's build scripts
+# parse the X and Wayland protocol files of the build, at build time.
+RUSTSEC-2026-0194
+RUSTSEC-2026-0195
