@@ -21,10 +21,14 @@
 ;;                                without it, niri's default, written to
 ;;                                ~/.config/niri/config.kdl on first start
 ;;   (greetd-vt 1)                the virtual terminal (default 1)
+;;   (niri-software-rendering)    let niri render with Mesa's software
+;;                                renderer (virtual machines without 3D)
 ;;
 ;; The session runs `/etc/greetd/session`: it sets XDG_RUNTIME_DIR,
 ;; XDG_SESSION_TYPE=wayland, LIBSEAT_BACKEND=seatd and PATH (the system
-;; profile first), then runs the command. greetd authenticates through
+;; profile first), then runs the command, its errors going to
+;; $XDG_RUNTIME_DIR/session.log. It uses only the shell's builtins (the
+;; system profile need not have `id`). greetd authenticates through
 ;; PAM (/etc/pam.d/greetd: pam_unix).
 
 (define %seatd "seatd-0.9.3")
@@ -52,6 +56,7 @@
 (define (greetd-session command) (%option "greetd-session" (string-field "session command" command)))
 (define (niri-config text) (%option "niri-config" (string-field "niri configuration" text)))
 (define (greetd-vt n) (%option "greetd-vt" n))
+(define (niri-software-rendering) (%option "niri-software-rendering" 1))
 (define (greetd-configuration . options)
   (list "greetd-configuration" (%options "greetd-configuration" options)))
 
@@ -67,7 +72,7 @@
   (string-append
    "#!/bin/sh\n"
    "# The desktop session, started by greetd as the person logged in.\n"
-   "XDG_RUNTIME_DIR=\"/run/user/$(id -un)\"\n"
+   "XDG_RUNTIME_DIR=\"/run/user/$USER\"\n"
    "if [ ! -d \"$XDG_RUNTIME_DIR\" ] || [ ! -O \"$XDG_RUNTIME_DIR\" ]; then\n"
    "  echo \"session: $XDG_RUNTIME_DIR is missing or not yours (greetd-users)\" >&2\n"
    "  exit 1\n"
@@ -75,8 +80,11 @@
    "export XDG_RUNTIME_DIR\n"
    "export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=niri XDG_SESSION_DESKTOP=niri\n"
    "export LIBSEAT_BACKEND=seatd\n"
+   (if (equal? (%greetd-get c "niri-software-rendering" 0) 1)
+       "export NIRI_ALLOW_SOFTWARE_RENDERING=1\n"
+       "")
    "export PATH=\"/ruix/current/profile/bin:$PATH\"\n"
-   "exec " (%greetd-command c) "\n"))
+   "exec " (%greetd-command c) " 2>>\"$XDG_RUNTIME_DIR/session.log\"\n"))
 
 (define (%greetd-config c)
   (string-append

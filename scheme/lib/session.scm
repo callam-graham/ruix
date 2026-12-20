@@ -10,6 +10,9 @@
 ;;   GitHub's archive of it (bash/niri-26.04-smithay-path.patch makes it a
 ;;   path dependency); its other crates are pinned in niri-crates.scm.
 ;;   niri's default configuration is installed as share/niri/config.kdl.
+;;   bash/niri-26.04-software-rendering.patch: niri refuses software
+;;   renderers (Mesa's softpipe); NIRI_ALLOW_SOFTWARE_RENDERING=1 accepts
+;;   them, for virtual machines whose GPU has no 3D acceleration.
 ;; - desktop-profile: a system profile with the core profile's programs,
 ;;   niri, foot, fuzzel and the DejaVu fonts.
 ;; - foot (the terminal) and fuzzel (the launcher), with fcft and tllist;
@@ -38,6 +41,7 @@
 
 (include-text niri-smithay-path-patch "bash/niri-26.04-smithay-path.patch")
 (include-text niri-advisories-patch "bash/niri-26.04-advisories.patch")
+(include-text niri-software-rendering-patch "bash/niri-26.04-software-rendering.patch")
 (include-text greetd-advisories-patch "bash/greetd-0.10.3-advisories.patch")
 
 (define scdoc-package "scdoc-1.11.4")
@@ -153,7 +157,13 @@
                    (list smithay-archive
                          "2df0f01fd83ee01dc2fcd5976ac0004334b03ef567f467b6c511f11fc1c8a7b9"
                          (list "https://github.com/Smithay/smithay/archive/ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef.tar.gz")))
-                  (patches niri-smithay-path-patch niri-advisories-patch)
+                  (patches niri-smithay-path-patch niri-advisories-patch niri-software-rendering-patch)
+                  ;; libwayland-server is loaded with dlopen (winit's wayland-dlopen
+                  ;; turns it on for every libwayland): linked, so that niri's
+                  ;; RUNPATH keeps its directory.
+                  (build-environment
+                   (environment "CARGO_GLIBC_RUSTFLAGS"
+                                "-C link-arg=-Wl,--no-as-needed -C link-arg=-lwayland-server -C link-arg=-Wl,--as-needed"))
                   (apply build-inputs (session-inputs libudev-zero-package libinput-package seatd-package
                                                       mesa-package libxkbcommon-package libdisplay-info-package
                                                       pixman-package pango-package wayland-package))

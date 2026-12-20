@@ -27,7 +27,8 @@ cargo_env() {
         rpath="${rpath} -L native=${dir} -C link-arg=-Wl,-rpath-link,${dir}"
     done
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-unknown-linux-gnu-gcc
-    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="--sysroot=${RUST_STD_GNU}${rpath}"
+    # CARGO_GLIBC_RUSTFLAGS: the recipe's own (build-environment).
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="--sysroot=${RUST_STD_GNU}${rpath} ${CARGO_GLIBC_RUSTFLAGS:-}"
     export CC_x86_64_unknown_linux_gnu=x86_64-unknown-linux-gnu-gcc
     export CXX_x86_64_unknown_linux_gnu=x86_64-unknown-linux-gnu-g++
     export AR_x86_64_unknown_linux_gnu=ar

@@ -2,7 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Phase 27 gate, the graphical desktop: a QEMU machine with a virtio GPU
-# (no 3D: Mesa's softpipe renders), the desktop kernel, seatd and greetd.
+# (no 3D: Mesa's softpipe renders, with (niri-software-rendering)), the
+# desktop kernel, seatd and greetd.
 # - greetd's text greeter (agreety) asks for a name and password on the
 #   first virtual terminal; the keys are typed through QEMU's monitor
 #   (sendkey), as a person would type them.
@@ -108,6 +109,7 @@ system() {  # host name
          (service greetd-service-type
                   (greetd-configuration
                    (greetd-users "alice")
+                   (niri-software-rendering)
                    (niri-config "spawn-at-startup \"foot\"
 hotkey-overlay { skip-at-startup; }
 prefer-no-csd
