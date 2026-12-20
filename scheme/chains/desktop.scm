@@ -8,7 +8,7 @@
         (root "libdrm-2.4.134" "out")
         (root "libinput-1.33.1" "out")
         (root "seatd-0.9.3" "out")
-        (root "libdisplay-info-0.4.0" "out")
+        (root "libdisplay-info-0.3.0" "out")
         (root "pixman-0.46.4" "out")
         (root "libxkbcommon-1.13.3" "out")
         (root "mesa-26.3.2" "out")

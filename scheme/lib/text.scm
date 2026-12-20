@@ -15,13 +15,16 @@
 ;; download.gnome.org for GLib and Pango, savannah for FreeType,
 ;; SourceForge for libpng, GitHub releases for HarfBuzz, PCRE2, FriBidi and
 ;; DejaVu, freedesktop.org's GitLab packages for Fontconfig, and
-;; cairographics.org for cairo.
+;; cairographics.org for cairo. gperf (Fontconfig's) by its signature
+;; from Bruno Haible (E0FFBD975397F77A32AB76ECB6301D9E1BBEAC08), checked
+;; 2026-12-19.
 (import "graphics.scm")
 
 (define libpng-package "libpng-1.6.59")
 (define freetype-package "freetype-2.15.0")
 (define harfbuzz-package "harfbuzz-15.2.0")
 (define fontconfig-package "fontconfig-2.18.4")
+(define gperf-package "gperf-3.3")
 (define pcre2-package "pcre2-10.50")
 (define glib-package "glib-2.90.3")
 (define cairo-package "cairo-1.18.6")
@@ -89,10 +92,15 @@
                                    "-Dcairo=disabled" "-Dchafa=disabled" "-Dicu=disabled"
                                    "-Dgraphite2=disabled" "-Dintrospection=disabled" "-Ddocs=disabled"
                                    "-Dutilities=disabled" "-Dbenchmark=disabled"))
+   ;; Fontconfig generates its object hash with it.
+   (gnu-package gperf-package "gperf-3.3.tar.gz"
+                "fd87e0aba7e43ae054837afd6cd4db03a3f2693deb3619085e6ed9d8d9604ad8"
+                (gnu-mirror "gperf/gperf-3.3.tar.gz"))
    (meson-package fontconfig-package "fontconfig-2.18.4.tar.xz"
                   "95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3"
                   (list "https://gitlab.freedesktop.org/api/v4/projects/fontconfig%2Ffontconfig/packages/generic/fontconfig/2.18.4/fontconfig-2.18.4.tar.xz")
-                  (apply build-inputs (text-inputs freetype-package expat-package))
+                  (apply build-inputs (append (text-inputs freetype-package expat-package)
+                                              (list gperf-package)))
                   (configure-flags "-Ddoc=disabled" "-Dnls=disabled" "-Dcache-build=disabled"
                                    "-Dtests-bwrap=disabled" "-Dxml-backend=expat"
                                    "-Ddefault-fonts-dirs=/ruix/current/profile/share/fonts"

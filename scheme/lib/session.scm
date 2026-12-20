@@ -140,6 +140,8 @@
                   greetd-crates
                   (link-against-glibc)
                   (patches greetd-advisories-patch)
+                  ;; Not the doc tests: R4's Rust has no rustdoc.
+                  (cargo-test-flags "--lib" "--bins" "--tests")
                   (build-inputs linux-pam-package libxcrypt-package)
                   (cargo-install-paths "greetd" "agreety"))
    (cargo-package niri-package "niri-26.04.tar.gz"

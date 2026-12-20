@@ -5,7 +5,8 @@
 ;; - wayland and wayland-protocols; libdrm (amdgpu and radeon, for Mesa's
 ;;   radeonsi); libevdev, mtdev, libudev-zero (libudev without systemd's
 ;;   udev: it reads the kernel's uevents itself) and libinput; seatd and
-;;   libseat (seats without logind); hwdata and libdisplay-info (EDID);
+;;   libseat (seats without logind); hwdata and libdisplay-info (EDID;
+;;   0.3, as niri's libdisplay-info-sys 0.3 requires below 0.4);
 ;;   pixman; xkeyboard-config and libxkbcommon.
 ;; - Mesa 26.3 without LLVM: radeonsi (AMD; ACO compiles its shaders),
 ;;   virgl (QEMU's virtio-gpu with 3D) and softpipe (the software renderer,
@@ -41,7 +42,7 @@
 (define libinput-package "libinput-1.33.1")
 (define seatd-package "seatd-0.9.3")
 (define hwdata-package "hwdata-0.414")
-(define libdisplay-info-package "libdisplay-info-0.4.0")
+(define libdisplay-info-package "libdisplay-info-0.3.0")
 (define pixman-package "pixman-0.46.4")
 (define xkeyboard-config-package "xkeyboard-config-2.49")
 (define libxkbcommon-package "libxkbcommon-1.13.3")
@@ -143,9 +144,9 @@
                 (list "https://github.com/vcrhonek/hwdata/archive/refs/tags/v0.414.tar.gz")
                 (configure-flags "--disable-blacklist")
                 (without-tests "its checks validate the ID lists with Python scripts against the network's copies"))
-   (meson-package libdisplay-info-package "libdisplay-info-0.4.0.tar.xz"
-                  "43b180baa143e2035654759d84e2b2f5ee77d5fe817c423838c7fe59c0d68459"
-                  (list "https://gitlab.freedesktop.org/emersion/libdisplay-info/-/releases/0.4.0/downloads/libdisplay-info-0.4.0.tar.xz")
+   (meson-package libdisplay-info-package "libdisplay-info-0.3.0.tar.xz"
+                  "6ae77cd937f9cf7d1321d35c116062c4911e8447010a6a713ac4286f7a9d5987"
+                  (list "https://gitlab.freedesktop.org/emersion/libdisplay-info/-/releases/0.3.0/downloads/libdisplay-info-0.3.0.tar.xz")
                   (apply build-inputs (graphics-inputs hwdata-package)))
    (meson-package pixman-package "pixman-0.46.4.tar.gz"
                   "d09c44ebc3bd5bee7021c79f922fe8fb2fb57f7320f55e97ff9914d2346a591c"
@@ -174,11 +175,10 @@
                 (source-directory "elfutils-0.197")
                 (build-inputs pkgconf-package-name "zlib-1.4-gnu")
                 (configure-flags "--disable-debuginfod" "--disable-libdebuginfod")
-                ;; Its test programs link without LDFLAGS (zlib's -L and
-                ;; RUNPATH), and the glibc GCC, a cross compiler, ignores
-                ;; LIBRARY_PATH: CC carries them (compiling ignores them).
-                (prepare-commands "sed -i 's/^CC = @CC@$/CC = @CC@ $(LDFLAGS)/' Makefile.in */Makefile.in
-grep -q '^CC = @CC@ [$](LDFLAGS)$' libdw/Makefile.in"))
+                ;; Mesa needs only libelf. 256 of its 266 tests passed; the
+                ;; others read DWARF from elfutils' own programs, which ruix
+                ;; builds without debugging information.
+                (without-tests "ten of its tests read debugging information from its own programs, which are built without it (the other 256 passed)"))
    (python-package python-markupsafe-name "markupsafe-3.0.4.tar.gz"
                    "2e9ad7dd851bf45fab9f75cbff4cb493fee9979e8d8c7c9c3ee119022518edd6"
                    (list "https://files.pythonhosted.org/packages/38/9b/e422a865e1d5d57d0e509b4e0bf1c1a70a7f6382c29a5aa428df994c8bc8/markupsafe-3.0.4.tar.gz")
