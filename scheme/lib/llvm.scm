@@ -32,7 +32,10 @@
                   "3c29e3e3f31b01df916fabbbf3590bb1901e6e88f96daa1891f9722a33916433"
                   (list "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/llvm-project-23.1.8.src.tar.xz")
                   (source-directory "llvm-project-23.1.8.src")
-                  (build-inputs "python-3.13.18")
+                  ;; pkgconf for its linker flags: -rpath-link to GCC's
+                  ;; libraries, as C programs linking libLLVM (clang's fuzzer
+                  ;; dictionary) need libstdc++ found for it.
+                  (build-inputs "python-3.13.18" pkgconf-package-name)
                   ;; The build is LLVM's own directory of the monorepo.
                   (prepare-commands "cd llvm")
                   (configure-flags "-DLLVM_ENABLE_PROJECTS=clang"
