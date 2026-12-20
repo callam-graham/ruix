@@ -1,6 +1,6 @@
 --- a/src/backend/tty.rs	2026-12-20 01:36:14.975730937 -0500
-+++ b/src/backend/tty.rs	2026-12-20 01:36:14.991416222 -0500
-@@ -784,9 +784,12 @@
++++ b/src/backend/tty.rs	2026-12-20 04:15:46.052157266 -0500
+@@ -784,15 +784,21 @@
              // Software EGL devices (e.g., llvmpipe/softpipe) are rejected for now. They have some
              // problems (segfault on importing dmabufs from other renderers) and need to be
              // excluded from some places like DRM leasing.
@@ -14,4 +14,13 @@
 +                "software EGL renderers are skipped (NIRI_ALLOW_SOFTWARE_RENDERING=1 allows them)"
              );
  
++            // ruix: a software EGL device has no render node of its own; it renders for this
++            // card, so it is filed under the card's render node, as the primary GPU is.
              let render_node = egl_device
+                 .try_get_render_node()
+                 .ok()
+                 .flatten()
++                .or_else(|| node.node_with_type(NodeType::Render).and_then(Result::ok))
+                 .unwrap_or(node);
+             self.gpu_manager
+                 .as_mut()
