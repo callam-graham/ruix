@@ -112,6 +112,38 @@ fn keep_going_builds_what_does_not_depend_on_a_failure() {
     assert!(strict.build(&p, bwrap).is_err());
 }
 
+/// With keep_going, a derivation that fails before its builder runs (a
+/// source that cannot be fetched, an input that is not there) is reported
+/// as failed too, not dropped silently.
+#[test]
+fn keep_going_reports_failures_before_the_builder() {
+    let (_fixture, hash, file) = seed();
+    let seed = Input::Seed {
+        sha256: hash.clone(),
+        name: "fixture".into(),
+    };
+    let absent = drv(&seed, "absent", &["write-out", "never"], None);
+    let broken = drv(&seed, "broken", &["copy-in"], Some(&absent));
+    let good = drv(&seed, "good", &["write-out", "fine"], None);
+    let p = plan(&[&broken, &good], &[&broken, &good]);
+    let temp = tempfile::tempdir().unwrap();
+    let mut store = Store::open(temp.path().join("s")).unwrap();
+    store.import_seed(&file, &hash, "fixture").unwrap();
+    store.set_build_settings(BuildSettings {
+        keep_going: true,
+        ..BuildSettings::default()
+    });
+    let report = store.build(&p, Path::new("/usr/bin/bwrap")).unwrap();
+    assert_eq!(report.built, vec![good.id().unwrap()]);
+    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+    assert_eq!(report.failed[0].0, broken.id().unwrap());
+    assert!(
+        report.failed[0].1.contains("missing external input"),
+        "{:?}",
+        report.failed
+    );
+}
+
 /// A build sees its inputs' run-time closures, as in Guix and Nix: here
 /// `user` reads `c` through `a`, which refers to it, without declaring it.
 #[test]

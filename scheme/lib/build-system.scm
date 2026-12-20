@@ -259,7 +259,13 @@ src_unpack() {
                                       ;; Dynamic: libraries found at run time by store path.
                                       (string-append (%input-paths inputs "lib" "-L") " "
                                                      (%input-paths inputs "lib" "-Wl,-rpath,")
-                                                     " -Wl,-rpath,@output:out/lib")))
+                                                     " -Wl,-rpath,@output:out/lib"
+                                                     ;; The glibc linker is configured as a
+                                                     ;; cross linker: it finds the libraries
+                                                     ;; libraries need only by -rpath-link.
+                                                     (if (member pkgconf-package-name inputs)
+                                                         (string-append " " (%input-paths inputs "lib" "-Wl,-rpath-link,"))
+                                                         ""))))
                      (environment "RUNPATH" (if static "" (%runpath inputs))))
                (%pkg-config-env inputs)
                (%compiler-env static)

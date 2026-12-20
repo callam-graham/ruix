@@ -627,7 +627,9 @@ pub fn http_client_builder() -> reqwest::blocking::ClientBuilder {
     PROVIDER.call_once(|| {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     });
-    reqwest::blocking::Client::builder()
+    // A generic client name: some sites (sourcehut) refuse requests
+    // without a User-Agent.
+    reqwest::blocking::Client::builder().user_agent(concat!("ruix/", env!("CARGO_PKG_VERSION")))
 }
 
 /// Root may not write a store another account owns: the files it created

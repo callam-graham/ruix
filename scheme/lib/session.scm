@@ -18,6 +18,16 @@
 ;;   (glibc no longer has crypt()), and greetd 0.10.3 with agreety, its
 ;;   text greeter.
 ;;
+;; Advisories (`ruix lint --cve --cargo-lock`): bash/niri-26.04-advisories.patch
+;; moves crossbeam-epoch to 0.9.20 and serde_json to 1.0.157; quick-xml's
+;; fix is a breaking release, so its advisories (slow or memory-hungry
+;; parsing of hostile XML) are in security/niri-advisories.txt: niri parses
+;; only the Wayland protocol files of its build and D-Bus introspection
+;; data. bash/greetd-0.10.3-advisories.patch moves bytes to 1.11.1,
+;; serde_json to 1.0.157 and rpassword to 7.5 (agreety's prompt call
+;; changes with it), and gives agreety the nix feature it uses (it built
+;; only as part of the whole workspace).
+;;
 ;; Archives as served (2026-12-19): Codeberg's for foot (release) and for
 ;; the tags of fcft, tllist and fuzzel; sourcehut's for the tags of
 ;; greetd and scdoc; GitHub releases for Linux-PAM and libxcrypt; GitHub's
@@ -27,6 +37,8 @@
 (import "greetd-crates.scm")
 
 (include-text niri-smithay-path-patch "bash/niri-26.04-smithay-path.patch")
+(include-text niri-advisories-patch "bash/niri-26.04-advisories.patch")
+(include-text greetd-advisories-patch "bash/greetd-0.10.3-advisories.patch")
 
 (define scdoc-package "scdoc-1.11.4")
 (define tllist-package "tllist-1.1.0")
@@ -111,7 +123,7 @@
    (gnu-package libxcrypt-package "libxcrypt-4.5.2.tar.xz"
                 "71513a31c01a428bccd5367a32fd95f115d6dac50fb5b60c779d5c7942aec071"
                 (list "https://github.com/besser82/libxcrypt/releases/download/v4.5.2/libxcrypt-4.5.2.tar.xz")
-                (configure-flags "--disable-static" "--enable-obsolete-api=no"))
+                (configure-flags "--disable-static" "--enable-obsolete-api=no" "--disable-werror"))
    (meson-package linux-pam-package "Linux-PAM-1.7.4.tar.xz"
                   "c343f85891c6fbdd039599612a63144a4c6ebc1b74cad7cfd1e49315d67c0ab2"
                   (list "https://github.com/linux-pam/linux-pam/releases/download/v1.7.4/Linux-PAM-1.7.4.tar.xz")
@@ -120,12 +132,14 @@
                   (configure-flags "-Ddocs=disabled" "-Daudit=disabled" "-Deconf=disabled"
                                    "-Dlogind=disabled" "-Delogind=disabled" "-Dselinux=disabled"
                                    "-Dnis=disabled" "-Dexamples=false" "-Dxtests=false"
-                                   "-Di18n=disabled" "-Dpam_userdb=disabled" "-Dpam_lastlog=disabled"))
+                                   "-Di18n=disabled" "-Dpam_userdb=disabled" "-Dpam_lastlog=disabled")
+                  (without-tests "its tests read service configurations from /etc/pam.d, which builds do not have"))
    (cargo-package greetd-package "greetd-0.10.3.tar.gz"
                   "ee5cb70e0add4ca9c9fe57e47581ab0002d44c07743fb5492469f3b570db640b"
                   (list "https://git.sr.ht/~kennylevinsen/greetd/archive/0.10.3.tar.gz")
                   greetd-crates
                   (link-against-glibc)
+                  (patches greetd-advisories-patch)
                   (build-inputs linux-pam-package libxcrypt-package)
                   (cargo-install-paths "greetd" "agreety"))
    (cargo-package niri-package "niri-26.04.tar.gz"
@@ -137,7 +151,7 @@
                    (list smithay-archive
                          "2df0f01fd83ee01dc2fcd5976ac0004334b03ef567f467b6c511f11fc1c8a7b9"
                          (list "https://github.com/Smithay/smithay/archive/ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef.tar.gz")))
-                  (patches niri-smithay-path-patch)
+                  (patches niri-smithay-path-patch niri-advisories-patch)
                   (apply build-inputs (session-inputs libudev-zero-package libinput-package seatd-package
                                                       mesa-package libxkbcommon-package libdisplay-info-package
                                                       pixman-package pango-package wayland-package))

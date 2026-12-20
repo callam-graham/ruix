@@ -487,6 +487,32 @@ impl Store {
         if let Some(e) = dependency_failed {
             return Err(e);
         }
+        // Every error from here on is this derivation's own: recorded, so
+        // that with keep_going it is reported rather than lost.
+        let result = self.realise(id, d, plan, all, done, report, bwrap, substituter);
+        if let Err(e) = &result
+            && !matches!(e, Error::Cancelled)
+            && !report.failed.iter().any(|(f, _)| f == id)
+        {
+            report.failed.push((id.to_owned(), e.to_string()));
+        }
+        result
+    }
+
+    /// Realise derivation `id`, whose input derivations are realised:
+    /// reuse its registered outputs, or fetch its sources and build it.
+    #[allow(clippy::too_many_arguments)]
+    fn realise(
+        &mut self,
+        id: &str,
+        d: &Derivation,
+        plan: &BuildPlan,
+        all: &BTreeMap<String, &Derivation>,
+        done: &mut BTreeSet<String>,
+        report: &mut BuildReport,
+        bwrap: &Path,
+        substituter: Option<&crate::Substituter>,
+    ) -> Result<()> {
         for input in d.inputs.values() {
             if let Input::Derivation {
                 id: dependency,
@@ -512,13 +538,7 @@ impl Store {
         if substituter.is_some() {
             self.prepare_seeds(d, plan, bwrap)?;
         }
-        let result = self.build_new(id, d, all, report, bwrap);
-        if let Err(e) = &result
-            && !matches!(e, Error::Cancelled)
-        {
-            report.failed.push((id.to_owned(), e.to_string()));
-        }
-        result?;
+        self.build_new(id, d, all, report, bwrap)?;
         done.insert(id.into());
         Ok(())
     }

@@ -1,0 +1,13 @@
+# Crate advisories in niri 26.04's Cargo.lock (after
+# scheme/lib/bash/niri-26.04-advisories.patch) that have no
+# semver-compatible fix (scheme/lib/session.scm).
+#
+#   ruix lint --cve --cargo-lock Cargo.lock --baseline security/niri-advisories.txt
+
+# quick-xml 0.38.4 and 0.39.2 (quadratic time on duplicate attribute names,
+# unbounded namespace declarations: denial of service by hostile XML; fixed
+# in 0.41, a breaking release). wayland-scanner parses the Wayland protocol
+# files of niri's own build, at build time; zbus_xml parses D-Bus
+# introspection data, which niri serves rather than reads from others.
+RUSTSEC-2026-0194
+RUSTSEC-2026-0195

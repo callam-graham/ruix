@@ -165,13 +165,18 @@
                   (configure-flags "-Denable-x11=false" "-Denable-wayland=false" "-Denable-docs=false"
                                    "-Denable-bash-completion=false" "-Denable-xkbregistry=false"
                                    (string-append "-Dxkb-config-root=@input:" xkeyboard-config-package
-                                                  "/share/xkeyboard-config-2")))
+                                                  "/share/xkeyboard-config-2"))
+                  ;; Its tool tests read HOME.
+                  (prepare-commands "export HOME=\"${PWD}/ruix-home\"; mkdir -p \"${HOME}\""))
    (gnu-package elfutils-gnu-package "elfutils-0.197.tar.bz2"
                 "1fdf525f22dcf796d99a99ba3ea00a1f7b1ae5421bc62e8443a708920b99b904"
                 (list "https://sourceware.org/elfutils/ftp/0.197/elfutils-0.197.tar.bz2")
                 (source-directory "elfutils-0.197")
-                (build-inputs "zlib-1.4-gnu")
-                (configure-flags "--disable-debuginfod" "--disable-libdebuginfod"))
+                (build-inputs pkgconf-package-name "zlib-1.4-gnu")
+                (configure-flags "--disable-debuginfod" "--disable-libdebuginfod")
+                ;; A test program links without LDFLAGS (zlib's -L).
+                (prepare-commands "sed -i 's/[$](libelf_so_LDLIBS)$/$(libelf_so_LDLIBS) $(LDFLAGS)/' libelf/Makefile.in
+grep -q 'libelf_so_LDLIBS) [$](LDFLAGS)' libelf/Makefile.in"))
    (python-package python-markupsafe-name "markupsafe-3.0.4.tar.gz"
                    "2e9ad7dd851bf45fab9f75cbff4cb493fee9979e8d8c7c9c3ee119022518edd6"
                    (list "https://files.pythonhosted.org/packages/38/9b/e422a865e1d5d57d0e509b4e0bf1c1a70a7f6382c29a5aa428df994c8bc8/markupsafe-3.0.4.tar.gz")
