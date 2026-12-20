@@ -55,7 +55,8 @@
    (security-identity pango-package "cpe:2.3:a:gnome:pango:1.58.3")
    (gnu-package libpng-package "libpng-1.6.59.tar.xz"
                 "d80dd2a38a37f803cb9b6ac7b14bd6e74ddc3b654780a8380bdf93523fdb4389"
-                (list "https://download.sourceforge.net/libpng/libpng-1.6.59.tar.xz")
+                (list "https://download.sourceforge.net/libpng/libpng-1.6.59.tar.xz"
+                      "https://downloads.sourceforge.net/project/libpng/libpng16/1.6.59/libpng-1.6.59.tar.xz")
                 (build-inputs "zlib-1.4-gnu")
                 (configure-flags "--disable-static"))
    (meson-package freetype-package "freetype-2.15.0.tar.xz"

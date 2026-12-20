@@ -365,7 +365,8 @@ cargo_vendor() {
                    (if glibc
                        (append (list (environment "RUST_STD_GNU" (string-append "@input:" rust-std-gnu))
                                      (environment "RUNPATH" (%runpath inputs))
-                                     ;; Libraries crates link without pkg-config.
+                                     ;; Libraries crates link without pkg-config
+                                     ;; (cargo-glibc.sh passes them by -L).
                                      (environment "LIBRARY_PATH"
                                                   (string-join (map (lambda (p) (string-append "@input:" p "/lib"))
                                                                     inputs)

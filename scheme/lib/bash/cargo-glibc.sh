@@ -19,6 +19,11 @@ cargo_env() {
     for dir in $(printf '%s' "${RUNPATH}" | tr ':' ' '); do
         rpath="${rpath} -C link-arg=-Wl,-rpath,${dir}"
     done
+    # The glibc GCC is a cross compiler, which ignores LIBRARY_PATH: the
+    # inputs' libraries (crates linking without pkg-config) by -L.
+    for dir in $(printf '%s' "${LIBRARY_PATH}" | tr ':' ' '); do
+        rpath="${rpath} -L native=${dir}"
+    done
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=x86_64-unknown-linux-gnu-gcc
     export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="--sysroot=${RUST_STD_GNU}${rpath}"
     export CC_x86_64_unknown_linux_gnu=x86_64-unknown-linux-gnu-gcc

@@ -174,9 +174,11 @@
                 (source-directory "elfutils-0.197")
                 (build-inputs pkgconf-package-name "zlib-1.4-gnu")
                 (configure-flags "--disable-debuginfod" "--disable-libdebuginfod")
-                ;; A test program links without LDFLAGS (zlib's -L).
-                (prepare-commands "sed -i 's/[$](libelf_so_LDLIBS)$/$(libelf_so_LDLIBS) $(LDFLAGS)/' libelf/Makefile.in
-grep -q 'libelf_so_LDLIBS) [$](LDFLAGS)' libelf/Makefile.in"))
+                ;; Its test programs link without LDFLAGS (zlib's -L and
+                ;; RUNPATH), and the glibc GCC, a cross compiler, ignores
+                ;; LIBRARY_PATH: CC carries them (compiling ignores them).
+                (prepare-commands "sed -i 's/^CC = @CC@$/CC = @CC@ $(LDFLAGS)/' Makefile.in */Makefile.in
+grep -q '^CC = @CC@ [$](LDFLAGS)$' libdw/Makefile.in"))
    (python-package python-markupsafe-name "markupsafe-3.0.4.tar.gz"
                    "2e9ad7dd851bf45fab9f75cbff4cb493fee9979e8d8c7c9c3ee119022518edd6"
                    (list "https://files.pythonhosted.org/packages/38/9b/e422a865e1d5d57d0e509b4e0bf1c1a70a7f6382c29a5aa428df994c8bc8/markupsafe-3.0.4.tar.gz")
