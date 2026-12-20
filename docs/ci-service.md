@@ -1,7 +1,8 @@
 # A CI service for ruix (design, Phase 26)
 
-Status: design for review (2026-12-19). Nothing here is built yet; the
-milestones at the end say in which order it would be.
+Status: design reviewed by the maintainer (2026-12-19; decisions at the
+end). Nothing here is built yet; the milestones say in which order it
+would be. Hosting CI on the maintainer's own machines is a goal of 1.0.
 
 ## Why
 
@@ -159,13 +160,15 @@ passes when all are built (and its test passed).
    seed on devhost and publishes the substitutes; `chain.yml` is retired
    to a monthly check.
 
-## Open questions for the maintainer
+## Decisions (maintainer's review, 2026-12-19)
 
-- Should the public substitutes keep living on GitHub releases (mirrored
-  from devhost), or move to devhost's own server behind a public name?
-  GitHub releases cost nothing and are fast, but cap assets at 2 GB and
-  tie the project to GitHub.
-- Is devhost's uplink enough to mirror large outputs (the chain's
-  toolchains are a few GB) to GitHub?
-- Should the private homelab channel's outputs be published at all, or
-  kept on devhost only (its substitute server, reached over WireGuard)?
+- **Public substitutes stay on GitHub releases** for now, built by
+  `chain.yml` on GitHub's free runners. The service takes over the chain
+  (milestone 5) before 1.0: hosting CI on the maintainer's own machines
+  is a goal of the 1.0 release. GitHub releases may stay as a mirror.
+- **devhost's uplink** is ample for mirroring multi-GB outputs.
+- **Private channel outputs** are served by a substitute server
+  (`substitute-server-service-type`) that must run on any ruix machine,
+  not only devhost: the coordinator publishes into a directory, and that
+  directory may be served locally or copied to another machine's server.
+  At first devhost serves them, reached over WireGuard.

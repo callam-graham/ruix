@@ -15,6 +15,7 @@
 - [Firewall and WireGuard](network.md)
 - [Routers](router.md)
 - [Hardware and boot](hardware.md)
+- [The graphical desktop](desktop.md)
 - [Build host and substitutes](build-host.md)
 - [Building apps for ruix](building-apps.md)
 - [Live systems and deployment](deployment.md)

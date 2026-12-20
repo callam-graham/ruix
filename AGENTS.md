@@ -248,7 +248,19 @@ about 15 times slower unoptimised), the evaluator copies one prepared
 Steel engine per thread and memoises derivation IDs, `check-recipes` runs
 in parallel, substitute lookups ask every server at once, chain stages
 substitute instead of moving the store artifact; the CI service's design
-is `docs/ci-service.md`. Next: Phase 27 (a graphical desktop: niri).
+is `docs/ci-service.md` (reviewed 2026-12-19: substitutes stay on GitHub
+releases for now; CI on the maintainer's machines is a 1.0 goal). Phase 27
+(the graphical desktop, in progress; `docs/manual/src/desktop.md`): pkgconf
+as `pkg-config` (`scheme/lib/pkgconf.scm`; the C build systems set
+`PKG_CONFIG_PATH` when it is a build input), `cargo-package`'s
+`(link-against-glibc)` (standard library `rust-std-1.98.1-gnu`,
+`scheme/lib/rust-glibc.scm`) and `(extra-archives ...)`, the graphics,
+text and session libraries (`scheme/lib/graphics.scm`, `text.scm`,
+`session.scm`; `graphics-inputs` and friends add what `.pc` files
+require), seatd and greetd service types (`scheme/lib/services/desktop.scm`),
+account passwords (`(password "<crypt hash>")`, kept across activation and
+boots when changed with `passwd`), chain entry `scheme/chains/desktop.scm`
+(CI stage `desktop`) and gate `bootstrap/test-qemu-desktop.sh`.
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix

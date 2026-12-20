@@ -71,7 +71,7 @@ hash differs, so a wrong hash fails the build rather than producing it.
 | `(configure-flags "--without-x" ...)` | further `./configure` arguments |
 | `(make-flags "MAKEINFO=true" ...)` | further arguments to both `make` runs (here: skip rebuilding Info manuals) |
 | `(prepare-commands "sed -i 's/a/b/' Makefile.in")` | shell commands run in the source tree before `configure` |
-| `(build-inputs "zlib-1.4" ...)` | packages to build against: on `PATH`, and their `include/` and `lib/` in `CPPFLAGS`/`LDFLAGS` |
+| `(build-inputs "zlib-1.4" ...)` | packages to build against: on `PATH`, and their `include/` and `lib/` in `CPPFLAGS`/`LDFLAGS`; with `pkgconf-3.0.11` (`scheme/lib/pkgconf.scm`) among them, `pkg-config` finds their `.pc` files (list what those files require too: `graphics-inputs`, `text-inputs` and `session-inputs` add it) |
 | `(build-environment (environment "K" "V") ...)` | more environment variables |
 | `(source-directory "hello-2.12.2")` | the archive's top directory, when it differs from the package name |
 | `(test-target "test")` | the test suite's `make` target, when it is not `check` |
@@ -112,7 +112,11 @@ general options (`patches`, `prepare-commands`, `post-install-commands`,
   pinned, statically linked against musl, debug information stripped;
   `cargo test` then `cargo install`. Check the lock file with `ruix lint
   --cve --cargo-lock` first; ripgrep's recipe shows moving a vulnerable
-  crate to a fixed version with a lock-file patch.
+  crate to a fixed version with a lock-file patch. `(link-against-glibc)`
+  links dynamically against glibc instead, for programs that load glibc
+  libraries (niri: see [The graphical desktop](desktop.md));
+  `(extra-archives ...)` adds pinned archives such as a Git dependency's
+  (niri's Smithay).
 - **Python** (`python-package`, `scheme/lib/python-build-system.scm`,
   `scheme/packages/python-idna.scm`): Python 3.13.18 built against glibc.
   The package's PEP 517 backend builds a wheel, which ruix unpacks

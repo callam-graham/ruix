@@ -8,7 +8,8 @@
 //! writes it at boot. Activation manages exactly these entries:
 //!
 //! - `/etc/passwd`, `/etc/group` (mode 0644) and `/etc/shadow` (mode 0600),
-//!   rendered by [`SystemManifest::account_databases`];
+//!   rendered by [`SystemManifest::account_databases`], keeping the password
+//!   hashes the running system's `/etc/shadow` has (`keep_passwords`);
 //! - every manifest static file (mode 0644; the manifest has no mode field);
 //! - every `Link` activation action, as a relative symlink to
 //!   `<root>/profile/<source>` so it resolves both under an alternate staging
@@ -332,7 +333,15 @@ pub fn activate(
     })?;
     let root = root.as_ref();
     fs::create_dir_all(root).map_err(step("create activation root"))?;
-    let entries = desired_entries(manifest)?;
+    let mut entries = desired_entries(manifest)?;
+    // Passwords set on the running system are kept (keep_passwords).
+    if let (Ok(old), Some(Entry::File { content, .. })) = (
+        fs::read_to_string(root.join("etc/shadow")),
+        entries.get_mut("/etc/shadow"),
+    ) {
+        let new = String::from_utf8_lossy(content).into_owned();
+        *content = ruix_common::keep_passwords(&old, &new).into_bytes();
+    }
     let previous = previous_entries(root)?;
 
     // Recovery: clear temporaries left by an interrupted activation.

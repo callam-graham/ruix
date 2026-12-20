@@ -215,6 +215,14 @@ cost.
 - *Guix:* no dynamic DNS service; WireGuard endpoints are looked up once, when the interface comes up (wireguard-tools' `reresolve-dns.sh` is not used).
 - *ruix:* `dynamic-dns-service-type` runs `ruix ddns` (deSEC, Cloudflare, dyndns2), with ruix's post-quantum-preferring TLS and no extra client package (no ddclient or inadyn, which bring Perl or their own TLS stacks). An interface with peers named by host name runs `ruix wireguard watch`, which re-resolves a peer only while it has no recent handshake (as `reresolve-dns.sh` does) and also restarts Rosenpass, which resolves its peers once at start. Such interfaces come up without those endpoints rather than failing while DNS is not ready.
 
+**The desktop has no logind and no udev daemon** (Phase 27, 2026-12-19).
+- *Guix:* GNOME and other desktops run elogind (logind without systemd) for seats and eudev for devices; login managers are GDM or SDDM.
+- *ruix:* seatd hands the display and input devices to the session (libseat), libudev-zero answers libinput's and Mesa's udev questions from `/sys` and `/dev` without a daemon, and greetd with its text greeter logs people in through PAM. Fewer and smaller privileged parts; devices plugged in during a session need a uevent broadcaster, which comes later.
+
+**Rust programs that load glibc libraries link against glibc** (Phase 27, 2026-12-19).
+- *Guix:* every Rust program is built for the glibc target.
+- *ruix:* Rust programs stay static against musl, except those that load glibc libraries (niri loads Mesa's), built with `(link-against-glibc)`. Their standard library is built by the source-built rustc from its own source archive, as Xargo built sysroots, rather than by rebuilding rustc with a second target.
+
 ## Direction
 
 **ruix as an orchestrator of WebAssembly services** (the maintainer's long-term aim, recorded 2026-12-11).

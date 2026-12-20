@@ -380,6 +380,9 @@ if [ -z "$generation" ] || [ ! -d "$generations/$generation" ]; then
   generation=${{fallback##*/}}
 fi
 selected=$generations/$generation
+# Passwords set with passwd (hashes in the old /etc/shadow) are kept for
+# the accounts the generation has (ruix_common::keep_passwords).
+[ -f /newroot/etc/shadow ] && cp /newroot/etc/shadow /newroot/etc/.shadow.ruix-old
 if [ -f /newroot/etc/ruix/managed-files ]; then
   while IFS= read -r path; do
     case "$path" in
@@ -389,6 +392,14 @@ if [ -f /newroot/etc/ruix/managed-files ]; then
 fi
 mkdir -p /newroot/etc
 cp -a "$selected/etc/." /newroot/etc/
+if [ -f /newroot/etc/.shadow.ruix-old ]; then
+  awk -F: 'NR == FNR {{ if ($2 ~ /^[$][^:]+$/ && length($2) > 3) kept[$1] = $0; next }}
+           ($1 in kept) {{ print kept[$1]; next }} {{ print }}' \
+    /newroot/etc/.shadow.ruix-old "$selected/etc/shadow" > /newroot/etc/.shadow.ruix-new &&
+    chmod 600 /newroot/etc/.shadow.ruix-new &&
+    mv /newroot/etc/.shadow.ruix-new /newroot/etc/shadow
+  rm -f /newroot/etc/.shadow.ruix-old /newroot/etc/.shadow.ruix-new
+fi
 cp "$selected/managed-files" /newroot/etc/ruix/managed-files
 ln -sfn "generations/$generation" /newroot/ruix/current
 sync

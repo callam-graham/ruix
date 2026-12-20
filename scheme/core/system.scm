@@ -45,6 +45,10 @@
 (define (check-with program) (%option "check" (string-field "check program" program)))
 (define (shell path) (%option "shell" (string-field "shell" path)))
 (define (supplementary-groups . names) (%option "supplementary-groups" names))
+;; An account's initial password, as a crypt(3) hash (`mkpasswd`, or
+;; `openssl passwd -6`): it is in the store, readable by every user, so
+;; change it with `passwd` after the first login; that one is kept.
+(define (password hash) (%option "password" (string-field "password" hash)))
 (define (mount-options . options) (%option "mount-options" options))
 (define (create-mount-point) (%option "create-mount-point" 1))
 (define (owner name) (%option "owner" (string-field "owner" name)))
@@ -104,7 +108,8 @@
     (list "user-account" (string-field "account name" name) uid (string-field "group" group)
           (string-field "home directory" home)
           (%get opts "shell" "/bin/false")
-          (%get opts "supplementary-groups" (list)))))
+          (%get opts "supplementary-groups" (list))
+          (%get opts "password" ""))))
 (define (user-group name gid) (list "user-group" (string-field "group name" name) gid))
 ;; `mode` is optional: 420 (0644) by default, 493 (0755) for scripts.
 (define (etc-file path text . mode)

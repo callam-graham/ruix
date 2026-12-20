@@ -13,7 +13,7 @@
 ;; library is found through RUNPATHs to store paths, trimmed after
 ;; installation to the directories each file loads from (shrink-runpath).
 ;; `(static-musl)` builds with R2.12's GCC, statically against musl,
-;; instead. Rust is linked statically against musl. `ruix linkage` reports
+;; instead. Rust is linked statically against musl, or with `(link-against-glibc)` dynamically against glibc. `ruix linkage` reports
 ;; how an output is linked.
 ;;
 ;;   (import "channel:ruix/scheme/lib/build-system.scm")
@@ -29,7 +29,9 @@
 ;;   (post-install-commands "...")         shell run after installing (in the
 ;;                                         installed tree: "${PREFIX}")
 ;;   (build-inputs "zlib-1.4" ...)         more packages: on PATH, and their
-;;                                         include/ and lib/ in CPPFLAGS/LDFLAGS
+;;                                         include/ and lib/ in CPPFLAGS/LDFLAGS;
+;;                                         with pkgconf among them, pkg-config
+;;                                         finds their .pc files
 ;;   (build-environment (environment "K" "V") ...)
 ;;   (source-directory "hello-2.12.2")     the archive's top directory
 ;;                                         (default: the package name)
@@ -57,6 +59,14 @@
 ;;                                         (default: the workspace's default members)
 ;;   (unpack-in-build)                     unpack the archive in the build, not into
 ;;                                         the store first (sources naming store paths)
+;;   (link-against-glibc)                  link dynamically against glibc (the
+;;                                         default is static musl): for programs
+;;                                         that load glibc libraries; pkgconf in
+;;                                         build-inputs answers pkg-config
+;;   (extra-archives (list "x.tar.gz" "<sha256>" (list "<url>")) ...)
+;;                                         further pinned archives in DISTFILES
+;;                                         (a Git dependency's archive, say,
+;;                                         unpacked by prepare-commands)
 ;;   (crate-patches text ...)              patches to vendored crates, applied with
 ;;                                         patch -p1 in the vendor directory, whose
 ;;                                         entries are <name>-<version>/
@@ -71,12 +81,14 @@
 (import "ruix-self.scm")
 (import "python-cmake.scm")
 (import "meson-ninja.scm")
+(import "rust-glibc.scm")
 
 (include-text build-common-sh "bash/build-common.sh")
 (include-text gnu-build-sh "bash/gnu-build.sh")
 (include-text cmake-build-sh "bash/cmake-build.sh")
 (include-text meson-build-sh "bash/meson-build.sh")
 (include-text cargo-build-sh "bash/cargo-build.sh")
+(include-text cargo-glibc-sh "bash/cargo-glibc.sh")
 
 (define (patches . texts) (%option "patches" texts))
 (define (configure-flags . flags) (%option "configure-flags" flags))
@@ -101,6 +113,8 @@
 (define (cargo-packages . names) (%option "cargo-packages" names))
 (define (unpack-in-build) (%option "unpack-in-build" 1))
 (define (crate-patches . texts) (%option "crate-patches" texts))
+(define (link-against-glibc) (%option "link-against-glibc" 1))
+(define (extra-archives . archives) (%option "extra-archives" archives))
 
 ;; The options each build system accepts, so a misplaced one is an error
 ;; rather than silently ignored.
@@ -211,6 +225,23 @@ src_unpack() {
                        (map (lambda (p) (string-append "@input:" p "/lib")) inputs))
                ":"))
 
+;; pkg-config (Phase 27): when pkgconf is a build input, it answers for
+;; the inputs' lib/pkgconfig and share/pkgconfig. A library's .pc file may
+;; name others (Requires), which must be build inputs as well.
+(define pkgconf-package-name "pkgconf-3.0.11")
+(define (%pkg-config-env inputs)
+  (if (member pkgconf-package-name inputs)
+      (list (environment "PKG_CONFIG" "pkg-config")
+            (environment "PKG_CONFIG_PATH"
+                         (string-join
+                          (apply append
+                                 (map (lambda (p)
+                                        (list (string-append "@input:" p "/lib/pkgconfig")
+                                              (string-append "@input:" p "/share/pkgconfig")))
+                                      inputs))
+                          ":")))
+      (list)))
+
 ;; Settings shared by the C and C++ build systems (gnu, cmake, meson).
 (define (%c-package who name archive sha256 urls options script allowed extra-env extra-tools)
   (let* ((opts (%check-options who (%options who options) (append %common-options allowed)))
@@ -230,6 +261,7 @@ src_unpack() {
                                                      (%input-paths inputs "lib" "-Wl,-rpath,")
                                                      " -Wl,-rpath,@output:out/lib")))
                      (environment "RUNPATH" (if static "" (%runpath inputs))))
+               (%pkg-config-env inputs)
                (%compiler-env static)
                (extra-env opts)
                (%get opts "build-environment" (list))))
@@ -306,18 +338,34 @@ cargo_vendor() {
                                (list "patches" "prepare" "post-install" "build-environment" "source-directory"
                                      "without-tests" "build-inputs" "cargo-flags" "cargo-test-flags"
                                      "cargo-install-paths" "cargo-packages" "unpack-in-build"
-                                     "crate-patches")))
-         (crate-patch-texts (%get opts "crate-patches" (list))))
+                                     "crate-patches" "link-against-glibc" "extra-archives")))
+         (crate-patch-texts (%get opts "crate-patches" (list)))
+         (inputs (%get opts "build-inputs" (list)))
+         (glibc (equal? (%get opts "link-against-glibc" 0) 1))
+         (extras (%get opts "extra-archives" (list))))
     (declarations
      rust-bootstrap
+     (if glibc (declarations rust-glibc glibc-toolchain) (declarations))
      (apply declarations (map crate-source crates))
+     (apply declarations (map (lambda (a) (source (car a) (cadr a) (caddr a) "source")) extras))
      ((if (equal? (%get opts "unpack-in-build" 0) 1) %build-step-in-place %build-step)
                   name archive sha256 urls (%get opts "source-directory" name)
-                  (string-append cargo-musl-sh build-common-sh cargo-build-sh
+                  (string-append cargo-musl-sh (if glibc cargo-glibc-sh "") build-common-sh cargo-build-sh
                                  (if (null? crate-patch-texts) "" %crate-patches-sh))
-                  (append (list system-musl "rustc-1.98.1" "gcc-13.4.0-shared") x86-new-tools
-                          (%get opts "build-inputs" (list)))
+                  (append (list system-musl "rustc-1.98.1" "gcc-13.4.0-shared")
+                          (if glibc (list gnu-gcc glibc-package "shrink-runpath" rust-std-gnu) (list))
+                          x86-new-tools inputs)
                   (append
+                   (if glibc
+                       (append (list (environment "RUST_STD_GNU" (string-append "@input:" rust-std-gnu))
+                                     (environment "RUNPATH" (%runpath inputs))
+                                     ;; Libraries crates link without pkg-config.
+                                     (environment "LIBRARY_PATH"
+                                                  (string-join (map (lambda (p) (string-append "@input:" p "/lib"))
+                                                                    inputs)
+                                                               ":")))
+                               (%pkg-config-env inputs))
+                       (list))
                    (list (environment "TESTS_NOT_RUN_BECAUSE" (%get opts "without-tests" ""))
                          (environment "PREPARE" (%get opts "prepare" ""))
                          (environment "POST_INSTALL" (%get opts "post-install" ""))
@@ -326,12 +374,13 @@ cargo_vendor() {
                          (environment "CARGO_INSTALL_PATHS"
                                       (%flags (%get opts "cargo-install-paths" (list "."))))
                          (environment "CARGO_PACKAGES" (%flags (%get opts "cargo-packages" (list))))
-                         (environment "TRIPLET" "x86_64-unknown-linux-musl")
+                         (environment "TRIPLET" (if glibc "x86_64-unknown-linux-gnu"
+                                                    "x86_64-unknown-linux-musl"))
                          (environment "RUST" "@input:rustc-1.98.1")
                          (environment "GCC" "@input:gcc-13.4.0-shared")
                          (environment "MUSL" (string-append "@input:" system-musl)))
                    (%get opts "build-environment" (list)))
-                  (map crate-file crates)
+                  (append (map crate-file crates) (map car extras))
                   (append (%patch-files (%get opts "patches" (list)))
                           (%crate-patch-files crate-patch-texts))
                   system-musl-mounts))))

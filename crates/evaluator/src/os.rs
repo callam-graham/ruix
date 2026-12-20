@@ -261,7 +261,7 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
                     "group",
                 )?;
             }
-            "user-account" => account_records.push(fields(entry, "user-account", 6)?),
+            "user-account" => account_records.push(fields(entry, "user-account", 7)?),
             other => return Err(Error(format!("unexpected account record {other}"))),
         }
     }
@@ -289,6 +289,9 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
                 supplementary_groups: strings(&x[5], "supplementary groups")?
                     .into_iter()
                     .collect(),
+                password: Some(string(&x[6])?)
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_owned),
             },
             "account",
         )?;
@@ -628,7 +631,7 @@ mod tests {
                      (environment-variables (list (list "CONFIG" (file-append "profile" "/etc/app.toml"))))
                      (actions (service-action "check" (file-append "app" "/bin/app") "check"))))))
          (service-extension account-service-type
-           (lambda (port) (list (user-group "app" 900) (user-account "app" 900 "app" "/var/lib/app"))))
+           (lambda (port) (list (user-group "app" 900) (user-account "app" 900 "app" "/var/lib/app" (password "$6$s$h")))))
          (service-extension activation-service-type
            (lambda (port) (list (create-directory "/var/lib/app" 448 (owner "app") (group "app")))))
          (service-extension secret-service-type
@@ -680,6 +683,7 @@ mod tests {
         assert!(app.environment["CONFIG"].ends_with("-profile-out/etc/app.toml"));
         assert!(app.actions["check"][0].ends_with("/bin/app"));
         assert_eq!(m.accounts["app"].gid, 900);
+        assert_eq!(m.accounts["app"].password.as_deref(), Some("$6$s$h"));
         assert_eq!(m.groups["app"].gid, 900);
         assert_eq!(m.secrets["/run/secrets/app/token"].mode, 0o400);
         assert_eq!(m.static_files["/etc/hostname"], "testhost\n");

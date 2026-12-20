@@ -1,0 +1,21 @@
+;; The graphical desktop (Phase 27): niri on Wayland, and what it needs.
+;;   ruix build scheme/chains/desktop.scm --store DIR
+(import "../lib/session.scm")
+(module session
+        (root "pkgconf-3.0.11" "out")
+        (root "wayland-1.26.0" "out")
+        (root "wayland-protocols-1.50" "out")
+        (root "libdrm-2.4.134" "out")
+        (root "libinput-1.33.1" "out")
+        (root "seatd-0.9.3" "out")
+        (root "libdisplay-info-0.4.0" "out")
+        (root "pixman-0.46.4" "out")
+        (root "libxkbcommon-1.13.3" "out")
+        (root "mesa-26.3.2" "out")
+        (root "pango-1.58.3" "out")
+        (root "font-dejavu-2.37" "out")
+        (root "foot-1.29.0" "out")
+        (root "fuzzel-1.15.1" "out")
+        (root "greetd-0.10.3" "out")
+        (root "niri-26.04" "out")
+        (root "desktop-profile" "out"))

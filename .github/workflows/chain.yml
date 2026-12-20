@@ -23,7 +23,7 @@ on:
           from the latest store artifact, from any run)
         type: choice
         default: r2-system
-        options: [r2-system, r3, r4-llvm, r4-rustc, r4-run, r4-1-91, r4-1-95, r4-llvm22, r4-1-98, r5, r6, glibc, build-systems, services, wasm-llvm, wasm-rust, wasm-services, databases, apps, hardware]
+        options: [r2-system, r3, r4-llvm, r4-rustc, r4-run, r4-1-91, r4-1-95, r4-llvm22, r4-1-98, r5, r6, glibc, build-systems, services, wasm-llvm, wasm-rust, wasm-services, databases, apps, hardware, desktop]
       store:
         description: >-
           Where a stage's inputs come from: the substitutes-* releases (on
@@ -62,7 +62,7 @@ env:
   SUBSTITUTE_RELEASES: >-
     r2-system r3 r4-llvm r4-rustc r4-run r4-1.91.1 r4-1.95.0 r4-llvm22
     r4-1.98.1 r5 r6 glibc build-systems services hardware wasm-llvm
-    wasm-rust wasm-services databases apps
+    wasm-rust wasm-services databases apps desktop
 
 jobs:
   r2-system:
@@ -680,6 +680,32 @@ jobs:
         run: |
           : > "$WORK/roots.txt"
           "$RUIX" build scheme/chains/hardware.scm --store "$WORK/store" >> "$WORK/roots.txt"
+      - *publish
+      - *mirror
+      - *save
+      - *upload
+
+  desktop:
+    if: ${{ !cancelled() && !failure() && contains(fromJSON('["r2-system","r3","r4-llvm","r4-rustc","r4-run","r4-1-91","r4-1-95","r4-llvm22","r4-1-98","r5","r6","glibc","build-systems","services","wasm-llvm","wasm-rust","wasm-services","databases","apps","hardware","desktop"]'), inputs.from_stage || 'r2-system') }}
+    env:
+      STAGE: desktop
+    needs: hardware
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v7
+      - *setup
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - *ruix
+      - *restore
+      # --keep-going: a failed package does not stop the others, which are
+      # published for the next run.
+      - name: Build the graphical desktop (Phase 27)
+        timeout-minutes: 310
+        run: |
+          : > "$WORK/roots.txt"
+          "$RUIX" build scheme/chains/desktop.scm --store "$WORK/store" --keep-going >> "$WORK/roots.txt"
       - *publish
       - *mirror
       - *save

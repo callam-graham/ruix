@@ -54,14 +54,16 @@ fn store_path(opts: &BTreeMap<String, String>) -> &str {
 /// Install the root view of generation `id` (already written under
 /// `<root>/ruix/generations/<id>`) as the current one, as the initramfs
 /// does at boot: remove the `/etc` files the previous generation managed,
-/// copy the view's `etc/`, record its managed files and point
-/// `/ruix/current` at it.
+/// copy the view's `etc/` (keeping the password hashes of the old
+/// `/etc/shadow`), record its managed files and point `/ruix/current` at
+/// it.
 pub fn install_view(root: &Path, id: &str) -> Result<(), String> {
     let view = root.join("ruix/generations").join(id);
     if !view.join("etc").is_dir() {
         return Err(format!("generation {id} has no root view"));
     }
     let managed = root.join("etc/ruix/managed-files");
+    let old_shadow = fs::read_to_string(root.join("etc/shadow")).ok();
     if let Ok(list) = fs::read_to_string(&managed) {
         for path in list.lines() {
             if let Some(rel) = path.strip_prefix("/etc/")
@@ -72,6 +74,14 @@ pub fn install_view(root: &Path, id: &str) -> Result<(), String> {
         }
     }
     image::copy_tree(&view.join("etc"), &root.join("etc"))?;
+    // Passwords set with passwd are kept, as the initramfs keeps them.
+    if let Some(old) = old_shadow {
+        let path = root.join("etc/shadow");
+        let new = fs::read_to_string(&path).map_err(|e| format!("read /etc/shadow: {e}"))?;
+        fs::write(&path, ruix_common::keep_passwords(&old, &new))
+            .and_then(|_| fs::set_permissions(&path, fs::Permissions::from_mode(0o600)))
+            .map_err(|e| format!("write /etc/shadow: {e}"))?;
+    }
     fs::copy(view.join("managed-files"), &managed)
         .map_err(|e| format!("install managed-files: {e}"))?;
     let tmp = root.join("ruix/.current.tmp");

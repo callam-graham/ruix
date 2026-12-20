@@ -383,6 +383,43 @@ pub struct AccountSpec {
     /// Names of further groups (version 2), which must be declared.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub supplementary_groups: BTreeSet<String>,
+    /// The initial password, as a crypt(3) hash (Phase 27). A password the
+    /// running system already has for the account (set with `passwd`) is
+    /// kept instead: see [`keep_passwords`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+}
+
+/// Whether `hash` may be an account's crypt(3) password hash in
+/// `/etc/shadow`: `$id$...`, without the file's separators.
+pub fn valid_password_hash(hash: &str) -> bool {
+    hash.starts_with('$')
+        && hash.len() > 3
+        && !hash.contains([':', '\n', '\r'])
+        && hash.chars().all(|c| c.is_ascii_graphic())
+}
+
+/// `new`'s `/etc/shadow` with the entries of `old` (the running system's)
+/// whose password field is a hash (not `*`, `!...` or empty) in place of
+/// those for the same accounts: a password set with `passwd` survives
+/// activation and reboots, and a declared password is only the initial
+/// one, as in Guix. Accounts `new` does not have are dropped.
+pub fn keep_passwords(old: &str, new: &str) -> String {
+    let kept: BTreeMap<&str, &str> = old
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, ':');
+            let name = fields.next()?;
+            let hash = fields.next()?;
+            (!name.is_empty() && valid_password_hash(hash)).then_some((name, line))
+        })
+        .collect();
+    new.lines()
+        .map(|line| {
+            let name = line.split(':').next().unwrap_or("");
+            format!("{}\n", kept.get(name).copied().unwrap_or(line))
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -1058,6 +1095,15 @@ impl SystemManifest {
             if !name(account) || !account_path(&spec.home) || !account_path(&spec.shell) {
                 return Err(Error(format!("invalid account {account}")));
             }
+            if spec
+                .password
+                .as_deref()
+                .is_some_and(|h| !valid_password_hash(h))
+            {
+                return Err(Error(format!(
+                    "account {account}: the password must be a crypt(3) hash ($id$...)"
+                )));
+            }
             if !uids.insert(spec.uid) {
                 return Err(Error(format!("duplicate account uid {}", spec.uid)));
             }
@@ -1152,7 +1198,8 @@ impl SystemManifest {
     /// group (gid 0) are always present. Each gid is named after the account
     /// whose uid equals it, else the alphabetically first account using it;
     /// a name already taken falls back to `group<gid>`. Shadow entries use
-    /// `*`, which matches no password; key-based logins remain possible.
+    /// the account's declared password hash, else `*`, which matches no
+    /// password; key-based logins remain possible.
     /// Callers must validate the manifest first.
     pub fn account_databases(&self) -> AccountDatabases {
         let mut users: Vec<(&str, &AccountSpec)> =
@@ -1163,6 +1210,7 @@ impl SystemManifest {
             home: "/root".into(),
             shell: "/bin/sh".into(),
             supplementary_groups: BTreeSet::new(),
+            password: None,
         };
         if !self.accounts.contains_key("root") && !self.accounts.values().any(|a| a.uid == 0) {
             users.push(("root", &root));
@@ -1204,7 +1252,10 @@ impl SystemManifest {
                 "{n}:x:{}:{}::{}:{}\n",
                 a.uid, a.gid, a.home, a.shell
             ));
-            shadow.push_str(&format!("{n}:*:::::::\n"));
+            shadow.push_str(&format!(
+                "{n}:{}:::::::\n",
+                a.password.as_deref().unwrap_or("*")
+            ));
         }
         let group = names
             .iter()
@@ -2189,6 +2240,7 @@ mod tests {
                 home: "/var/lib/cyhm".into(),
                 shell: "/bin/false".into(),
                 supplementary_groups: BTreeSet::from(["media".into()]),
+                password: None,
             },
         );
         m.secrets.insert(
@@ -2334,6 +2386,40 @@ mod tests {
         let db = v2_manifest().account_databases();
         assert_eq!(db.group, "root:x:0:\ncyhm:x:950:\nmedia:x:960:cyhm\n");
     }
+    #[test]
+    fn declared_and_changed_passwords() {
+        let mut m = sample_manifest();
+        m.accounts.insert(
+            "alice".into(),
+            AccountSpec {
+                uid: 1000,
+                gid: 1000,
+                home: "/home/alice".into(),
+                shell: "/bin/sh".into(),
+                password: Some("$6$salt$initial".into()),
+                ..Default::default()
+            },
+        );
+        m.validate().unwrap();
+        let shadow = m.account_databases().shadow;
+        assert!(
+            shadow.contains("alice:$6$salt$initial:::::::\n"),
+            "{shadow}"
+        );
+        // Not hashes: refused.
+        for bad in ["plain", "$6$a:b", "$6$a\nroot::", "", "$6"] {
+            m.accounts.get_mut("alice").unwrap().password = Some(bad.into());
+            assert!(m.validate().is_err(), "{bad:?}");
+        }
+        // The running system's hashes win; locked entries do not.
+        let old = "root:!:1::::::\nalice:$y$j9T$changed:20000:0:99999:7:::\ngone:$6$x$y:::::::\n";
+        let new = "root:*:::::::\nalice:$6$salt$initial:::::::\nbob:*:::::::\n";
+        assert_eq!(
+            keep_passwords(old, new),
+            "root:*:::::::\nalice:$y$j9T$changed:20000:0:99999:7:::\nbob:*:::::::\n"
+        );
+    }
+
     #[test]
     fn account_databases_name_groups_and_lock_passwords() {
         let mut m = sample_manifest();

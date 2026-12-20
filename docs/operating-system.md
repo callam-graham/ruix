@@ -53,7 +53,7 @@ private ruix-homelab channel's `scheme/systems/homelab.scm` is a real one.
 | `file-systems` | mounted by `steelman` at boot, parents first, and unmounted at shutdown; `/` must be `LABEL=RUIXROOT` ext4 (the initramfs mounts it). Options: `(mount-options ...)`, `(create-mount-point)`, `(check-with (file-append "e2fsprogs-1.47.4" "/sbin/e2fsck"))` to run `<checker> -p <device>` first (errors it cannot fix leave the file system unmounted) |
 | `swap-devices` | paths or `LABEL=` of swap areas |
 | `service-log-rotation` | `(service-log-rotation size keep)`: rotate each service's log at `size` bytes, keeping `keep` old logs (default 1 MiB and 3) |
-| `users`, `groups` | `(user-account name uid group home [(shell ...)] [(supplementary-groups ...)])`, `(user-group name gid)` |
+| `users`, `groups` | `(user-account name uid group home [(shell ...)] [(supplementary-groups ...)] [(password "$6$...")])`, `(user-group name gid)`; see Passwords below |
 | `packages` | the system profile (one profile package for now) |
 | `definitions` | the package declarations the system may refer to |
 | `substitutes` | `/etc/ruix/substitutes`: URLs and trusted keys |
@@ -62,6 +62,18 @@ private ruix-homelab channel's `scheme/systems/homelab.scm` is a real one.
 
 Mapped devices (LUKS) are not supported yet; they come with UEFI and
 encrypted disks.
+
+### Passwords
+
+Accounts have no password unless one is given: their `/etc/shadow` entry
+is `*`, and they log in with SSH keys. `(password "<hash>")` gives an
+account an initial password as a crypt(3) hash (`openssl passwd -6`, or
+`mkpasswd -m yescrypt`). The hash is in the store, readable by every user
+of the machine, so change the password with `passwd` after the first
+login. A password set on the machine is kept: activation (`ruix system
+switch`, `ruix deploy`) and every boot keep the running system's hash for
+each account that still exists, as Guix does, so the declared one is only
+the initial password. Graphical logins (greetd) need one.
 
 Packages are referred to by name. `(file-append "cyhm-1.0.0" "/bin/cyhm")`
 and `(package-output "openssl-3.5.10" "out")` become store paths when the

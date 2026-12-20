@@ -629,7 +629,11 @@ as an orchestrator of WebAssembly services, optional) is in
 
   Measured 2026-12-19 (`docs/phase26-records/ci-timings.md`): the test job
   takes about 3.7 minutes; a whole `chain.yml` run on substitutes passed,
-  every stage in 1 to 4 minutes. The design awaits the maintainer's review.
+  every stage in 1 to 4 minutes. The maintainer reviewed the design
+  (2026-12-19): substitutes stay on GitHub releases for now, CI moves to
+  the maintainer's machines before 1.0, private outputs are served by a
+  substitute server that runs on any machine (devhost at first). Gate
+  passed.
 
 - **Phase 27: a graphical desktop** (added 2026-12-19; the Rust userland
   became Phase 28). The niri Wayland compositor on the desktop kernel:
@@ -643,6 +647,30 @@ as an orchestrator of WebAssembly services, optional) is in
   session and PipeWire. *Gate:* a QEMU desktop (virtio-gpu) logs in and
   starts niri, and a screenshot from it shows a terminal; CI builds the
   stack.
+
+  Order (set 2026-12-19, with niri 26.04 and Mesa 26.3 as the targets):
+  1. Build tools: pkgconf as `pkg-config` (the C build systems set
+     `PKG_CONFIG_PATH` from the build inputs when it is one of them), and
+     Rust programs linked dynamically against glibc (the standard library
+     built for `x86_64-unknown-linux-gnu` by the source-built rustc, a
+     `cargo-package` option): niri loads Mesa's libraries, which a static
+     musl program cannot.
+  2. Graphics: Wayland and its protocols, libdrm, libxkbcommon with
+     xkeyboard-config, libevdev, mtdev, libudev-zero, libinput, seatd,
+     hwdata and libdisplay-info, pixman, and Mesa without LLVM (radeonsi
+     compiles shaders with ACO; virgl and softpipe; libelf, Mako,
+     MarkupSafe and PyYAML to build it).
+  3. Text: libpng, FreeType, HarfBuzz, Fontconfig, the DejaVu fonts, PCRE2,
+     GLib, cairo, FriBidi and Pango.
+  4. The session: niri (without its systemd and screencast features),
+     foot (with fcft) as the terminal, fuzzel as the launcher, Linux-PAM and
+     greetd with agreety; seatd and greetd service types; virtio-gpu in
+     the desktop kernel. The gate.
+  5. D-Bus, PipeWire and WirePlumber, Xwayland and xwayland-satellite;
+     LLVM with Clang for llvmpipe, for iris (Intel: Mesa precompiles its
+     shaders with its OpenCL C compiler, which needs Clang, libclc and the
+     SPIR-V tools) and for niri's screencast (its PipeWire bindings need
+     libclang to generate).
 
 - **Phase 28: a Rust userland** (to be discussed before it starts).
   Replace BusyBox on installed systems where practical: uutils
@@ -686,11 +714,14 @@ rustc 1.98.1) cover only the start of the chain.
   then-current key, replacing those built incrementally.
 - Rerun every QEMU gate (Phases 5, 11, 14–17, 22, 23 and those added
   later) on the fresh outputs.
+- CI hosted on the maintainer's own machines (added 2026-12-19): the CI
+  service of `docs/ci-service.md` builds the chain and publishes the
+  substitutes; `chain.yml` remains only as an occasional check.
 
 *Gate:* two independent from-seed builds of the whole chain agree (or
 every difference is explained), the source-built tools give the same
-outputs, every QEMU gate passes on them, and the 1.0 substitutes are
-published from them.
+outputs, every QEMU gate passes on them, the 1.0 substitutes are
+published from them, and the ruix CI service builds the chain.
 
 ### SurrealDB (added 2026-12-12, started alongside Phase 23)
 
