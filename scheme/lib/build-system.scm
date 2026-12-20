@@ -81,7 +81,6 @@
 (import "ruix-self.scm")
 (import "python-cmake.scm")
 (import "meson-ninja.scm")
-(import "rust-glibc.scm")
 
 (include-text build-common-sh "bash/build-common.sh")
 (include-text gnu-build-sh "bash/gnu-build.sh")
@@ -229,6 +228,10 @@ src_unpack() {
 ;; the inputs' lib/pkgconfig and share/pkgconfig. A library's .pc file may
 ;; name others (Requires), which must be build inputs as well.
 (define pkgconf-package-name "pkgconf-3.0.11")
+;; Recipes in other files, named here for the build systems' use:
+;; rust-glibc.scm's rustc on glibc and llvm.scm's LLVM (libclang).
+(define rustc-gnu-package-name "rustc-1.98.1-gnu")
+(define llvm-package-name "llvm-23.1.8")
 (define (%pkg-config-env inputs)
   (if (member pkgconf-package-name inputs)
       (list (environment "PKG_CONFIG" "pkg-config")
@@ -338,6 +341,17 @@ cargo_vendor() {
 }
 ")
 
+;; bindgen (Rust bindings generated from C headers by build scripts) in
+;; glibc builds with LLVM among the inputs: libclang, glibc's headers and
+;; the inputs'.
+(define (%bindgen-env inputs)
+  (if (member llvm-package-name inputs)
+      (list (environment "LIBCLANG_PATH" (string-append "@input:" llvm-package-name "/lib"))
+            (environment "BINDGEN_EXTRA_CLANG_ARGS"
+                         (string-append "-isystem @input:" glibc-package "/include "
+                                        (%input-paths inputs "include" "-I"))))
+      (list)))
+
 (define (cargo-package name archive sha256 urls crates . options)
   (let* ((who (string-append "cargo-package " name))
          (opts (%check-options who (%options who options)
@@ -351,19 +365,23 @@ cargo_vendor() {
          (extras (%get opts "extra-archives" (list))))
     (declarations
      rust-bootstrap
-     (if glibc (declarations rust-glibc glibc-toolchain) (declarations))
+     ;; rustc-1.98.1-gnu is declared by rust-glibc.scm, which the recipe
+     ;; imports.
+     (if glibc glibc-toolchain (declarations))
      (apply declarations (map crate-source crates))
      (apply declarations (map (lambda (a) (source (car a) (cadr a) (caddr a) "source")) extras))
      ((if (equal? (%get opts "unpack-in-build" 0) 1) %build-step-in-place %build-step)
                   name archive sha256 urls (%get opts "source-directory" name)
                   (string-append cargo-musl-sh (if glibc cargo-glibc-sh "") build-common-sh cargo-build-sh
                                  (if (null? crate-patch-texts) "" %crate-patches-sh))
-                  (append (list system-musl "rustc-1.98.1" "gcc-13.4.0-shared")
-                          (if glibc (list gnu-gcc glibc-package "shrink-runpath" rust-std-gnu) (list))
+                  (append (list system-musl (if glibc rustc-gnu-package-name "rustc-1.98.1")
+                                "gcc-13.4.0-shared")
+                          (if glibc (list gnu-gcc glibc-package "shrink-runpath") (list))
                           x86-new-tools inputs)
                   (append
                    (if glibc
-                       (append (list (environment "RUST_STD_GNU" (string-append "@input:" rust-std-gnu))
+                       (append (list (environment "GNU_GCC" (string-append "@input:" gnu-gcc))
+                                     (environment "GLIBC" (string-append "@input:" glibc-package))
                                      (environment "RUNPATH" (%runpath inputs))
                                      ;; Libraries crates link without pkg-config
                                      ;; (cargo-glibc.sh passes them by -L).
@@ -371,7 +389,8 @@ cargo_vendor() {
                                                   (string-join (map (lambda (p) (string-append "@input:" p "/lib"))
                                                                     inputs)
                                                                ":")))
-                               (%pkg-config-env inputs))
+                               (%pkg-config-env inputs)
+                               (%bindgen-env inputs))
                        (list))
                    (list (environment "TESTS_NOT_RUN_BECAUSE" (%get opts "without-tests" ""))
                          (environment "PREPARE" (%get opts "prepare" ""))
@@ -383,7 +402,8 @@ cargo_vendor() {
                          (environment "CARGO_PACKAGES" (%flags (%get opts "cargo-packages" (list))))
                          (environment "TRIPLET" (if glibc "x86_64-unknown-linux-gnu"
                                                     "x86_64-unknown-linux-musl"))
-                         (environment "RUST" "@input:rustc-1.98.1")
+                         (environment "RUST" (string-append "@input:"
+                                                            (if glibc rustc-gnu-package-name "rustc-1.98.1")))
                          (environment "GCC" "@input:gcc-13.4.0-shared")
                          (environment "MUSL" (string-append "@input:" system-musl)))
                    (%get opts "build-environment" (list)))

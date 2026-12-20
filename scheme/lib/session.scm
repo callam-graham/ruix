@@ -38,6 +38,7 @@
 ;; greetd and scdoc; GitHub releases for Linux-PAM and libxcrypt; GitHub's
 ;; archives of niri's tag and Smithay's commit.
 (import "text.scm")
+(import "rust-glibc.scm")
 (import "niri-crates.scm")
 (import "greetd-crates.scm")
 
@@ -91,6 +92,7 @@
 (define session
   (declarations
    text
+   rust-glibc
    desktop-profile
    (security-identity foot-package "cpe:2.3:a:dnkl:foot:1.29.0")
    (security-identity linux-pam-package "cpe:2.3:a:linux-pam:linux-pam:1.7.4")

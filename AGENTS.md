@@ -253,8 +253,9 @@ releases for now; CI on the maintainer's machines is a 1.0 goal). Phase 27
 (the graphical desktop; steps 1–4 done, gate passed 2026-12-20; `docs/manual/src/desktop.md`): pkgconf
 as `pkg-config` (`scheme/lib/pkgconf.scm`; the C build systems set
 `PKG_CONFIG_PATH` when it is a build input), `cargo-package`'s
-`(link-against-glibc)` (standard library `rust-std-1.98.1-gnu`,
-`scheme/lib/rust-glibc.scm`) and `(extra-archives ...)`, the graphics,
+`(link-against-glibc)` (rustc and cargo on glibc, `rustc-1.98.1-gnu` in
+`scheme/lib/rust-glibc.scm`, which such recipes import; CI stage
+`desktop-rust`, after `desktop-llvm`'s LLVM 23, `scheme/lib/llvm.scm`) and `(extra-archives ...)`, the graphics,
 text and session libraries (`scheme/lib/graphics.scm`, `text.scm`,
 `session.scm`; `graphics-inputs` and friends add what `.pc` files
 require), seatd and greetd service types (`scheme/lib/services/desktop.scm`),

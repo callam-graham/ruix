@@ -92,9 +92,16 @@ binds {
 
 niri loads Mesa's EGL and GBM libraries, so it cannot be a static musl
 program like ruix's other Rust packages. `(link-against-glibc)` in
-`cargo-package` builds a program for `x86_64-unknown-linux-gnu`, linked
-dynamically against glibc by the glibc GCC, with a standard library
-built from the source-built rustc's own sources (`rust-std-1.98.1-gnu`,
-`scheme/lib/rust-glibc.scm`). Build scripts and procedural macros stay
-musl. With pkgconf among `build-inputs`, crates find their C libraries
-through pkg-config, and `ruix linkage` reports the program as dynamic.
+`cargo-package` builds a program for `x86_64-unknown-linux-gnu` with
+rustc and cargo running on glibc (`rustc-1.98.1-gnu`,
+`scheme/lib/rust-glibc.scm`, which the recipe's file imports: built by
+x.py from R4's rustc against `llvm-23.1.8`, CI stage `desktop-rust`),
+linked dynamically against glibc by the glibc GCC. Build scripts and
+procedural macros are glibc programs too: with `llvm-23.1.8` among
+`build-inputs`, bindgen finds libclang (`LIBCLANG_PATH`) and glibc's and
+the inputs' headers (`BINDGEN_EXTRA_CLANG_ARGS`). With pkgconf among
+`build-inputs`, crates find their C libraries through pkg-config, and
+`ruix linkage` reports the program as dynamic.
+
+LLVM 23 with Clang, SPIRV-Tools and the SPIR-V translator are in
+`scheme/lib/llvm.scm` (CI stage `desktop-llvm`).
