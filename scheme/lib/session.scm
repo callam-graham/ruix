@@ -158,6 +158,8 @@
                                                       mesa-package libxkbcommon-package libdisplay-info-package
                                                       pixman-package pango-package wayland-package))
                   (cargo-flags "--no-default-features" "--features" "dbus")
+                  ;; Not the doc tests: R4's Rust has no rustdoc.
+                  (cargo-test-flags "--lib" "--bins" "--tests")
                   (prepare-commands
                    (string-append "gzip -dc \"${DISTFILES}/" smithay-archive "\" | tar --no-same-owner -C .. -xf -
 mv ../smithay-ff5fa7df392cecfba049ffed55cdaa4e98a8e7ef ../smithay-git"))
