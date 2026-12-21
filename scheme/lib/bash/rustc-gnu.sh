@@ -18,6 +18,13 @@ host=x86_64-unknown-linux-gnu
 eval "$(declare -f src_prepare | sed '1s/src_prepare/xpy_prepare/')"
 src_prepare() {
     xpy_prepare
+    # LLVM 23 removed the x86 feature amx-tf32, which rustc 1.98.1 still
+    # passes on: none, with LLVM 23 or later (as rustc does for features
+    # other LLVM versions removed).
+    util=compiler/rustc_codegen_llvm/src/llvm_util.rs
+    test "$(grep -c '"pclmulqdq" => Some(LLVMFeature::new("pclmul")),' "${util}")" = 1
+    sed -i 's/^\( *\)"pclmulqdq" => Some(LLVMFeature::new("pclmul")),/\1"amx-tf32" if major >= 23 => None,\n&/' "${util}"
+    grep -q '"amx-tf32" if major >= 23 => None,' "${util}"
     # The glibc compiler, with the run-time paths every glibc program of
     # the build needs (build scripts run in the build): glibc, GCC's
     # libraries (libgcc_s, libstdc++), libLLVM and OpenSSL (cargo's).
