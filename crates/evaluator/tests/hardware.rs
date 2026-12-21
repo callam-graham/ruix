@@ -28,6 +28,11 @@ fn desktop_loads_modules_with_firmware() {
     assert!(links.iter().any(
         |(s, t)| *t == "/lib/modules" && s.ends_with("-linux-6.12.121-desktop-out/lib/modules")
     ));
+    assert!(
+        links
+            .iter()
+            .any(|(s, t)| *t == "/sbin/modprobe" && s.ends_with("-busybox-1.38.0-out/bin/busybox"))
+    );
     let firmware = m
         .activation
         .iter()

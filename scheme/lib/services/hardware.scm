@@ -10,7 +10,8 @@
 ;;              (load-modules "uvcvideo")))
 ;;
 ;; /lib/modules points at the kernel's modules (read-only, in the store),
-;; and the kernel loads firmware from the firmware package. The service
+;; /sbin/modprobe is BusyBox's (the kernel runs it for modules it asks for
+;; itself), and the kernel loads firmware from the firmware package. The service
 ;; "kernel-modules" loads the module of every device present at boot (by
 ;; its modalias, with BusyBox's modprobe), then those listed in
 ;; load-modules, and keeps running to load the modules of devices plugged
@@ -98,7 +99,11 @@
       (lambda (c)
         (let ((firmware (%get (list-ref c 2) "firmware" "")))
           (append
-           (list (activation-link (file-append (list-ref c 1) "/lib/modules") "/lib/modules"))
+           (list (activation-link (file-append (list-ref c 1) "/lib/modules") "/lib/modules")
+                 ;; The kernel loads modules it needs itself (a sound card's
+                 ;; codec drivers, file systems, crypto) by running
+                 ;; /sbin/modprobe.
+                 (activation-link (file-append hardware-busybox "/bin/busybox") "/sbin/modprobe"))
            (if (equal? firmware "") (list) (%firmware-activation firmware))))))
     (service-extension etc-service-type
       (lambda (c) (list (etc-file "/etc/ruix/hotplug" (%hotplug-script c) 493))))

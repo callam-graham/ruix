@@ -45,6 +45,8 @@ On a desktop, load the modules and give the kernel its firmware:
 operating-system's kernel.
 
 - `/lib/modules` points at the kernel's modules, read-only in the store.
+- `/sbin/modprobe` is BusyBox's: the kernel runs it to load modules it
+  needs itself (a sound card's codec drivers, say).
 - The service `kernel-modules` loads the module of every device present
   at boot, then those in `load-modules`. It keeps running to load the
   modules of devices plugged in later. It runs as root with only

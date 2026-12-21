@@ -14,8 +14,9 @@
 ;;   0.5, its session manager. PipeWire is built with Meson's
 ;;   auto_features disabled and only what is named enabled (and its own
 ;;   defaults, less Flatpak and the JACK library): ALSA devices
-;;   (found through libudev-zero), the audio converters and mixer, D-Bus
-;;   and the video converter.
+;;   (found through libudev-zero; its ALSA monitor does not wait for udev's
+;;   SOUND_INITIALIZED, which no rules set here), the audio converters and
+;;   mixer, D-Bus and the video converter.
 ;;
 ;; Archives as served (2026-12-20): dbus.freedesktop.org, alsa-project.org,
 ;; lua.org; freedesktop.org's GitLab archives of PipeWire's and
@@ -94,7 +95,16 @@
                                    "-Dvideoconvert=enabled" "-Dlegacy-rtkit=false"
                                    "-Dflatpak=disabled" "-Dpipewire-jack=disabled"
                                    "-Dsystemd-system-service=disabled"
-                                   "-Dsystemd-user-service=disabled"))
+                                   "-Dsystemd-user-service=disabled")
+                  ;; Its ALSA monitor waits for udev's rules to mark each
+                  ;; card SOUND_INITIALIZED; libudev-zero has no rules, so it
+                  ;; would never see a card. A card's device files are there
+                  ;; once the kernel has set it up.
+                  (prepare-commands
+                   (string-append
+                    "test \"$(grep -c 'udev_device_get_property_value(udev_device, \"SOUND_INITIALIZED\") == NULL' spa/plugins/alsa/alsa-udev.c)\" = 1 && "
+                    "sed -i '/udev_device_get_property_value(udev_device, \"SOUND_INITIALIZED\") == NULL/,+1d' spa/plugins/alsa/alsa-udev.c && "
+                    "! grep -q SOUND_INITIALIZED spa/plugins/alsa/alsa-udev.c")))
    (meson-package wireplumber-package "wireplumber-0.5.21.tar.bz2"
                   "b5da3bbcd2c4f5cbb2527533718403b4414fd4c3e7a334cc2e4f5f5da3ee97aa"
                   (list "https://gitlab.freedesktop.org/pipewire/wireplumber/-/archive/0.5.21/wireplumber-0.5.21.tar.bz2")
