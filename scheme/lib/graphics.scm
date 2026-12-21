@@ -229,5 +229,9 @@
                                   "/lib/python3.13/site-packages:@input:" python-markupsafe-name
                                   "/lib/python3.13/site-packages:@input:" python-pyyaml-name
                                   "/lib/python3.13/site-packages:@input:" python-packaging-name
-                                  "/lib/python3.13/site-packages"))
+                                  "/lib/python3.13/site-packages\n"
+                                  ;; Intel's instruction-table generator imports
+                                  ;; ctypes, unused; Meson's Python has no _ctypes.
+                                  "grep -qx 'import ctypes' src/intel/compiler/gen/gen_inst_info.py && "
+                                  "sed -i '/^import ctypes$/d' src/intel/compiler/gen/gen_inst_info.py"))
                   (without-tests "-Dbuild-tests=false: its unit tests need GoogleTest"))))
