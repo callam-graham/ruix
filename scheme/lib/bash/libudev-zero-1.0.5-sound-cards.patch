@@ -1,0 +1,45 @@
+--- a/udev_enumerate.c
++++ b/udev_enumerate.c
+@@ -276,6 +276,34 @@
+     return 1;
+ }
+ 
++static int filter_sound_card(const struct dirent *de)
++{
++    return strncmp(de->d_name, "card", 4) == 0;
++}
++
++/* ruix: sound cards have no device number, so they are not under
++ * /sys/dev; PipeWire's ALSA monitor finds cards by them. */
++static void scan_sound_cards(struct udev_enumerate *udev_enumerate)
++{
++    int i, cnt;
++    struct dirent **de;
++
++    cnt = scandir("/sys/class/sound", &de, filter_sound_card, NULL);
++
++    if (cnt == -1) {
++        return;
++    }
++
++    for (i = 0; i < cnt; i++) {
++        char device_path[PATH_MAX];
++        snprintf(device_path, sizeof(device_path), "/sys/class/sound/%s", de[i]->d_name);
++        add_device(udev_enumerate, device_path);
++        free(de[i]);
++    }
++
++    free(de);
++}
++
+ int udev_enumerate_scan_devices(struct udev_enumerate *udev_enumerate)
+ {
+     const char *path[] = { "/sys/dev/block", "/sys/dev/char", NULL };
+@@ -291,6 +319,7 @@
+         }
+     }
+ 
++    scan_sound_cards(udev_enumerate);
+     return 0;
+ }
+ 

@@ -38,6 +38,8 @@
 (import "x11.scm")
 (import "llvm.scm")
 
+(include-text libudev-zero-sound-cards-patch "bash/libudev-zero-1.0.5-sound-cards.patch")
+
 (define wayland-package "wayland-1.26.0")
 (define wayland-protocols-package "wayland-protocols-1.50")
 (define libdrm-package "libdrm-2.4.134")
@@ -116,10 +118,14 @@
                 "a107adad2101fecac54ac7f9f0e0a0dd155d954193da55c2340c97f2ff1d814e"
                 (list "https://bitmath.org/code/mtdev/mtdev-1.1.7.tar.bz2")
                 (configure-flags "--disable-static"))
-   ;; A Makefile only.
+   ;; A Makefile only. bash/libudev-zero-1.0.5-sound-cards.patch lists
+   ;; sound cards (/sys/class/sound/card*), which have no device number and
+   ;; so are not under /sys/dev, where it finds devices: PipeWire's ALSA
+   ;; monitor looks for cards.
    (gnu-package libudev-zero-package "libudev-zero-1.0.5.tar.gz"
                 "bf4372f79ddbe6b0e266a3d2994ffac7018a7edf4f87632aecb5176565d96138"
                 (list "https://github.com/illiliti/libudev-zero/archive/refs/tags/1.0.5.tar.gz")
+                (patches libudev-zero-sound-cards-patch)
                 (configure-command ":")
                 (make-flags "PREFIX=@output:out" "CC=x86_64-unknown-linux-gnu-gcc")
                 (without-tests "it has none"))

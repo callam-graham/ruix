@@ -114,7 +114,10 @@
                                 ;; kernel-modules-service-type.
                                 (list "lib/modules" "" "/run/ruix/modules")
                                 (list "share/fonts" "fonts" "share/fonts")
-                                (list "share/icons" "icons" "share/icons")))
+                                (list "share/icons/Adwaita" "icons" "share/icons/Adwaita")
+                                ;; niri asks for the cursor theme "default"
+                                ;; unless its configuration names one.
+                                (list "share/icons/default" "icons" "share/icons/Adwaita")))
                   (list (list "niri" niri-package) (list "foot" foot-package)
                         (list "fuzzel" fuzzel-package) (list "fonts" dejavu-fonts-package)
                         (list "satellite" xwayland-satellite-package)
