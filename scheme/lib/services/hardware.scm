@@ -22,7 +22,8 @@
 ;; gives the files under /dev/snd (sound cards) to the group audio, read
 ;; and write (0660): those present once the boot's modules are loaded, and
 ;; those added later. The group must be declared (operating-system's
-;; groups), and the service then also has CAP_CHOWN and CAP_FOWNER.
+;; groups), and the service then also has CAP_CHOWN and CAP_FOWNER and a
+;; writable /dev.
 ;;
 ;; A server runs the server kernel, whose drivers are built in, and can
 ;; refuse every module from then on (kernel.modules_disabled, which only
@@ -108,7 +109,10 @@
                 (user "root")
                 (if (null? (%device-groups c))
                     (capabilities "sys_module")
-                    (capabilities "sys_module" "chown" "fowner")))))))
+                    (capabilities "sys_module" "chown" "fowner"))
+                ;; A device file's group and mode change only on a
+                ;; writable mount of /dev.
+                (apply writable-paths (if (null? (%device-groups c)) (list) (list "/dev"))))))))
    (%refuse-extensions "kernel-modules")
    (%refuse-extensions "kernel-modules")
    (list)))

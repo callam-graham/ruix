@@ -74,7 +74,9 @@
     (service-extension steelman-root-service-type
       (lambda (c)
         (list (steelman-service "dbus"
-                (list (file-append %dbus "/bin/dbus-daemon") "--system" "--nofork" "--nopidfile"
+                ;; Not --system, which names D-Bus's own file: the one in /etc
+                ;; includes it (and its <type>system</type>).
+                (list (file-append %dbus "/bin/dbus-daemon") "--nofork" "--nopidfile"
                       "--config-file=/etc/dbus-1/system.conf")
                 (user "root") (no-sandbox)))))
     (service-extension account-service-type
@@ -148,7 +150,8 @@
      "log=\"$XDG_RUNTIME_DIR/session.log\"\n"
      ;; The rest runs again inside a session bus of its own.
      "if [ -z \"${DBUS_SESSION_BUS_ADDRESS:-}\" ]; then\n"
-     "  exec " (file-append %dbus "/bin/dbus-run-session") " -- \"$0\" 2>>\"$log\"\n"
+     "  exec " (file-append %dbus "/bin/dbus-run-session")
+     " --dbus-daemon=" (file-append %dbus "/bin/dbus-daemon") " -- \"$0\" 2>>\"$log\"\n"
      "fi\n"
      (if pipewire
          (string-append

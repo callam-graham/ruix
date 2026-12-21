@@ -218,9 +218,10 @@ start
 vm "/sbin/ruix ctl status" | tee "$work/status-1.txt"
 grep -q '^seatd Running' "$work/status-1.txt" || { echo "seatd is not running" >&2; exit 1; }
 grep -q '^greetd Running' "$work/status-1.txt" || { echo "greetd is not running" >&2; exit 1; }
-grep -q '^dbus Running' "$work/status-1.txt" || { echo "dbus is not running" >&2; exit 1; }
+grep -q '^dbus Running' "$work/status-1.txt" ||
+  { echo "dbus is not running"; vm "/bin/busybox tail -n 30 /var/log/ruix/dbus.log /var/log/ruix/activation.log"; exit 1; } >&2
 login "$first_password"
-wait_for "^alice .*niri" 300 || { echo "niri did not start"; processes; vm "/bin/busybox cat /var/log/messages" | tail -n 40; exit 1; } >&2
+wait_for "^alice .*niri" 300 || { echo "niri did not start"; processes; vm "/bin/busybox ls -l /run/user/alice; /bin/busybox tail -n 40 /run/user/alice/session.log /var/log/ruix/greetd.log"; exit 1; } >&2
 wait_for "^alice .*foot" 300 || { echo "foot did not start"; processes; exit 1; } >&2
 echo "login: agreety took alice's name and password; greetd started niri as alice, and niri started foot"
 processes | grep -E "seatd|greetd|niri|foot"
@@ -258,7 +259,10 @@ for program in "bin/pipewire\$" wireplumber "pipewire -c pipewire-pulse.conf"; d
   wait_for "^alice .*$program" 120 || { echo "$program is not running"; processes; vm "/bin/busybox cat /run/user/alice/session.log"; exit 1; } >&2
 done
 vm "/bin/busybox ls -l /dev/snd" | tee "$work/snd.txt"
-grep -q "audio.*pcmC0D0p" "$work/snd.txt" || { echo "the sound card's device files are not the audio group's" >&2; exit 1; }
+grep -q "audio.*pcmC0D0p" "$work/snd.txt" ||
+  { echo "the sound card's device files are not the audio group's"
+    vm "/bin/busybox lsmod | /bin/busybox grep -i snd; /bin/busybox dmesg | /bin/busybox grep -i -E 'snd|hda|sound'; /bin/busybox grep audio /etc/group; /bin/busybox tail -n 20 /var/log/ruix/kernel-modules.log"
+    exit 1; } >&2
 type_line "wpctl status > /tmp/wpctl.txt"
 sleep 10
 vm "/bin/busybox cat /tmp/wpctl.txt" | tee "$work/wpctl.txt"

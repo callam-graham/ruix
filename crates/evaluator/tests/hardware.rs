@@ -47,6 +47,8 @@ fn desktop_loads_modules_with_firmware() {
         modules.capabilities.iter().collect::<Vec<_>>(),
         vec!["chown", "fowner", "sys_module"]
     );
+    // On a read-only mount a device file's group and mode cannot change.
+    assert!(modules.writable.contains("/dev"));
     let script = modules.command.last().unwrap();
     assert!(script.contains("-name modalias"));
     assert!(script.contains("find /dev/snd -type c"));
@@ -118,6 +120,8 @@ fn desktop_runs_dbus_pipewire_and_privileged_passwd() {
         dbus.command
             .contains(&"--config-file=/etc/dbus-1/system.conf".to_string())
     );
+    // --system would name D-Bus's own configuration as well.
+    assert!(!dbus.command.contains(&"--system".to_string()));
     assert!(
         m.static_files["/etc/dbus-1/system.conf"].contains("/share/dbus-1/system.conf</include>")
     );
@@ -146,7 +150,7 @@ fn desktop_runs_dbus_pipewire_and_privileged_passwd() {
     assert!(
         session.contains("export PATH=\"/run/privileged/bin:/ruix/current/profile/bin:$PATH\"")
     );
-    assert!(session.contains("/bin/dbus-run-session -- \"$0\""));
+    assert!(session.contains("-dbus-1.16.6-out/bin/dbus-daemon -- \"$0\""));
     assert!(session.contains("-pipewire-1.6.12-out/bin/pipewire -c pipewire-pulse.conf"));
     assert!(session.contains("-wireplumber-0.5.21-out/bin/wireplumber"));
     assert!(session.contains("export XCURSOR_THEME=\"${XCURSOR_THEME:-Adwaita}\""));
