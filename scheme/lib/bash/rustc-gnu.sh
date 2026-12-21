@@ -49,8 +49,10 @@ TOML
 }
 
 src_compile() {
-    python3 x.py build --stage 2 library
-    python3 x.py build --stage 2 src/tools/cargo
+    # The compiler for the glibc host by name: `build library` alone makes
+    # only the glibc standard library (and a second musl compiler).
+    python3 x.py build --stage 2 --host "${host}" --target "${host}" compiler library
+    python3 x.py build --stage 2 --host "${host}" --target "${host}" src/tools/cargo
 }
 
 src_install() {
