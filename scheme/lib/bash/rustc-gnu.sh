@@ -65,8 +65,18 @@ src_install() {
     test -d "${PREFIX}/lib/rustlib/${host}/lib"
     "${PREFIX}/bin/rustc" --version --verbose | grep -qx "host: ${host}"
     "${PREFIX}/bin/cargo" --version
-    # A glibc program, linked by the glibc GCC.
+    # A glibc program, linked by the glibc GCC (each step's output and
+    # status shown: a failure here once printed nothing).
     printf 'fn main() { println!("hello from rustc 1.98.1 on glibc"); }\n' > hello.rs
-    "${PREFIX}/bin/rustc" -O -C linker="${base_dir}/../shim/gnu-cc" hello.rs -o hello
-    ./hello
+    status=0
+    RUST_BACKTRACE=1 "${PREFIX}/bin/rustc" -O -C linker="${base_dir}/../shim/gnu-cc" hello.rs -o hello \
+        > rustc.log 2>&1 || status=$?
+    cat rustc.log
+    echo "rustc-1.98.1-gnu: rustc hello.rs: exit status ${status}"
+    test "${status}" = 0
+    status=0
+    ./hello > hello.log 2>&1 || status=$?
+    cat hello.log
+    echo "rustc-1.98.1-gnu: ./hello: exit status ${status}"
+    test "${status}" = 0
 }
