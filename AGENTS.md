@@ -266,7 +266,8 @@ TMPDIR on the store's file system; `(niri-software-rendering)` for VMs
 without 3D). `steelman` mounts devpts on `/dev/pts`; `glibc-locales-2.44`
 holds the UTF-8 locales (LOCPATH). The glibc GCC is a cross compiler: it
 ignores LIBRARY_PATH and finds libraries' libraries only by `-rpath-link`.
-Phase 27 step 5 (in progress, 2026-12-20): D-Bus, ALSA, Lua, PipeWire
+Phase 27 step 5 (done 2026-12-21, the desktop gate extended;
+`docs/phase27-records/desktop-gate-step5.log`): D-Bus, ALSA, Lua, PipeWire
 and WirePlumber (`scheme/lib/sound.scm`; `dbus-service-type`, a session
 bus per login, `(session-pipewire)`), X11's client libraries
 (`scheme/lib/x11.scm`; libX11's Compose tables for libxkbcommon),
@@ -277,7 +278,11 @@ GLX, niri's screencasting, `privileged-program-service-type`
 `%passwd-program` is a passwd-only BusyBox) and `(device-group "snd"
 "audio")` in kernel-modules. The evaluator lowers a shared `declarations`
 group once (by its Steel list's address), so libraries included by many
-others do not multiply a module's size.
+others do not multiply a module's size. libudev-zero is patched to list sound cards
+and PipeWire not to wait for udev's SOUND_INITIALIZED; kernel modules
+are at /lib/modules through /run/ruix/modules (`/lib` is the profile's,
+in the store; `steelman` refuses activation links into the store).
+Next: Phase 28, after a discussion.
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix

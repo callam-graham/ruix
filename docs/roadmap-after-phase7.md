@@ -683,8 +683,17 @@ as an orchestrator of WebAssembly services, optional) is in
   compiled locales (`glibc-locales-2.44`), the desktop kernel had no
   console on DRM devices, `ruix build --keep-going` dropped failures that
   happen before a builder runs, and ruix's HTTP client sent no User-Agent
-  (sourcehut refuses such requests). Step 5 remains, with no cursor theme
-  and no Compose tables yet (X11's locale data).
+  (sourcehut refuses such requests).
+
+  Step 5 done 2026-12-21 (the same gate, extended; `docs/phase27-records/desktop-gate-step5.log`):
+  LLVM 23 with Clang and the SPIR-V tools (Mesa's llvmpipe and iris),
+  rustc on glibc (so bindgen works: niri's screencasting,
+  xwayland-satellite), D-Bus, PipeWire and WirePlumber (QEMU's sound card
+  found and playable by the person logged in), Xwayland with
+  xwayland-satellite (an X program reached it), the Adwaita cursors,
+  Compose tables, and a set-user-ID `passwd` for people's own passwords.
+  Still to come: xdg-desktop-portal (programs asking niri to share a
+  screen) and devices plugged in during a session.
 
 - **Phase 28: a Rust userland** (to be discussed before it starts).
   Replace BusyBox on installed systems where practical: uutils

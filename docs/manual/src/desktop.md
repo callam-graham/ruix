@@ -19,8 +19,10 @@ kernel (`hardware.md`). Everything is built from source against glibc:
 
 Not there yet: xdg-desktop-portal and its GNOME backend, through which
 programs ask niri to share a screen (niri's side, PipeWire streams, is
-built), and devices plugged in after the session starts (libudev-zero
-needs a uevent broadcaster for that).
+built); devices plugged in after the session starts (libudev-zero
+needs a uevent broadcaster for that); and, with Xwayland 26.1, an X
+program taking the clipboard from a Wayland one may not be asked for its
+contents (xwayland-satellite's one failing test).
 
 ## A desktop system
 

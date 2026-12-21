@@ -1,0 +1,78 @@
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (23 server(s))
+built 0, substituted 0, reused 15 derivation(s)
+ruix: generation /ruix/store/c83212445c71003824aa-desktop-a-generation
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (23 server(s))
+built 0, substituted 0, reused 15 derivation(s)
+ruix: generation /ruix/store/4447ed794ce921226907-desktop-b-generation
+generations: A c83212445c71003824aa9b95bff27020967c022c06797f9eacd3d5d06c0f935c, B 4447ed794ce9212269079dbc5543ba35051a6d925dd1638625e67c104c3e6ffa
+dbus Running restarts=0 failure=-
+greetd Running restarts=0 failure=-
+kernel-modules Running restarts=0 failure=-
+networking Running restarts=0 failure=-
+seatd Running restarts=0 failure=-
+sshd Running restarts=0 failure=-
+login: agreety took alice's name and password; greetd started niri as alice, and niri started foot
+root     /ruix/store/ktwqdf666kdn6c4frhz23iikbos2gbgxbzcd6qaabxxsao5jvcca-seatd-0.9.3-out/bin/seatd -g seat
+root     /ruix/store/7eusdvj2ljb5y6sl2ayd7n3zcloxaptp7y5sx3epitix7kvgcaka-greetd-0.10.3-out/bin/greetd
+root     /ruix/store/7eusdvj2ljb5y6sl2ayd7n3zcloxaptp7y5sx3epitix7kvgcaka-greetd-0.10.3-out/bin/greetd --session-worker 12
+alice    /ruix/store/onpfiohysf4fzv76eo6s3tj2pspgyjl6ew6xfxptn7oyvx4ld6rq-dbus-1.16.6-out/bin/dbus-run-session --dbus-daemon=/ruix/store/onpfiohysf4fzv76eo6s3tj2pspgyjl6ew6xfxptn7oyvx4ld6rq-dbus-1.16.6-out/bin/dbus-daemon -- /etc/greetd/session
+alice    {session} /bin/sh /etc/greetd/session
+alice    /ruix/store/kmiideftwig3nq7xcwclthvsf32z25nf4pkjr5snvrgfderu3uya-niri-26.04-out/bin/niri --config /etc/niri/config.kdl
+alice    foot
+screenshot: 1280x800, 93 colours; the largest areas cover 53% and 46%; saved as ~/ruix-tmp/p27/desktop5.img.png
+total 0
+crw-rw----    1 root     audio     116,   5 Dec 21 22:40 controlC0
+crw-rw----    1 root     audio     116,   4 Dec 21 22:40 hwC0D0
+crw-rw----    1 root     audio     116,   3 Dec 21 22:41 pcmC0D0c
+crw-rw----    1 root     audio     116,   2 Dec 21 22:41 pcmC0D0p
+crw-rw----    1 root     audio     116,   1 Dec 21 22:40 seq
+crw-rw----    1 root     audio     116,  33 Dec 21 22:40 timer
+PipeWire 'pipewire-0' [1.6.12, alice@desktop-a, cookie:1816142716]
+ └─ Clients:
+        32. pipewire                            [1.6.12, alice@desktop-a, pid:237]
+        34. WirePlumber                         [1.6.12, alice@desktop-a, pid:236]
+        47. WirePlumber [client]                [1.6.12, alice@desktop-a, pid:236]
+        55. wpctl                               [1.6.12, alice@desktop-a, pid:314]
+
+Audio
+ ├─ Devices:
+ │      48. HDA Intel                           [alsa]
+ │  
+ ├─ Sinks:
+ │  *   52. HDA Intel Analog Stereo             [vol: 0.40]
+ │  
+ ├─ Sources:
+ │  *   53. HDA Intel Analog Stereo             [vol: 1.00]
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+
+Video
+ ├─ Devices:
+ │  
+ ├─ Sinks:
+ │  
+ ├─ Sources:
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+
+Settings
+ └─ Default Configured Devices:
+sound: PipeWire, its PulseAudio server and WirePlumber run as alice; WirePlumber found the sound card
+messageb /ruix/store/onpfiohysf4fzv76eo6s3tj2pspgyjl6ew6xfxptn7oyvx4ld6rq-dbus-1.16.6-out/bin/dbus-daemon --nofork --nopidfile --config-file=/etc/dbus-1/system.conf
+alice    /ruix/store/onpfiohysf4fzv76eo6s3tj2pspgyjl6ew6xfxptn7oyvx4ld6rq-dbus-1.16.6-out/bin/dbus-run-session --dbus-daemon=/ruix/store/onpfiohysf4fzv76eo6s3tj2pspgyjl6ew6xfxptn7oyvx4ld6rq-dbus-1.16.6-out/bin/dbus-daemon -- /etc/greetd/session
+alice    /ruix/store/onpfiohysf4fzv76eo6s3tj2pspgyjl6ew6xfxptn7oyvx4ld6rq-dbus-1.16.6-out/bin/dbus-daemon --nofork --print-address 4 --session
+alice    /ruix/store/rmvbli5j2ylwiapfppqpm4wtatewrgy6ixja5ulv3s3q7udxakba-pipewire-1.6.12-out/bin/pipewire
+alice    /ruix/store/j4n4dckvwnvafl2q7xqgguvuaxaeply53ekmgssgiy7cjltpodya-wireplumber-0.5.21-out/bin/wireplumber
+alice    /ruix/store/rmvbli5j2ylwiapfppqpm4wtatewrgy6ixja5ulv3s3q7udxakba-pipewire-1.6.12-out/bin/pipewire -c pipewire-pulse.conf
+alice    xwayland-satellite :0 -listenfd 53 -listenfd 41
+alice    Xwayland :0 -listenfd 53 -listenfd 41 -rootless -force-xrandr-emulation -wm 7 -displayfd 8 -audit 1 -verbose 0
+X11: xkbcomp read the display's keymap through xwayland-satellite and Xwayland
+passwd: alice changed their own password
+passwords: alice's own passwd change survived ruix system switch and a reboot into the new generation
+Phase 27 desktop gate passed
+kept ~/ruix-tmp/p27/tmp/tmp.zggi72QdWd
+rc=0
