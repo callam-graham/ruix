@@ -20,10 +20,10 @@ src_prepare() {
     xpy_prepare
     # The glibc compiler, with the run-time paths every glibc program of
     # the build needs (build scripts run in the build): glibc, GCC's
-    # libraries (libgcc_s, libstdc++) and libLLVM.
+    # libraries (libgcc_s, libstdc++), libLLVM and OpenSSL (cargo's).
     for tool in gcc:gcc cc:gcc g++:g++ c++:g++; do
-        printf '#!/bin/sh\nexec %s/bin/x86_64-unknown-linux-gnu-%s -Wl,--enable-new-dtags -Wl,-rpath,%s/lib -Wl,-rpath,%s/x86_64-unknown-linux-gnu/lib64 -Wl,-rpath,%s/lib "$@"\n' \
-            "${GNU_GCC}" "${tool#*:}" "${GLIBC}" "${GNU_GCC}" "${LLVM_GNU}" > "${shim}/gnu-${tool%%:*}"
+        printf '#!/bin/sh\nexec %s/bin/x86_64-unknown-linux-gnu-%s -Wl,--enable-new-dtags -Wl,-rpath,%s/lib -Wl,-rpath,%s/x86_64-unknown-linux-gnu/lib64 -Wl,-rpath,%s/lib -Wl,-rpath,%s/lib "$@"\n' \
+            "${GNU_GCC}" "${tool#*:}" "${GLIBC}" "${GNU_GCC}" "${LLVM_GNU}" "${OPENSSL_GNU}" > "${shim}/gnu-${tool%%:*}"
         chmod 755 "${shim}/gnu-${tool%%:*}"
     done
     # cargo for glibc links the glibc OpenSSL, dynamically.
