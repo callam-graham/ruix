@@ -67,7 +67,9 @@
         (list elfutils-gnu-package "zlib-1.4-gnu")
         (list mesa-package libdrm-package wayland-package libx11-package libxcb-package
               libxext-package libxfixes-package libxxf86vm-package libxshmfence-package
-              xorgproto-package elfutils-gnu-package))))
+              xorgproto-package elfutils-gnu-package
+              ;; libgallium links libLLVM and SPIRV-Tools.
+              llvm-package spirv-tools-package spirv-llvm-translator-package))))
 
 (define (graphics-inputs . names) (pkg-config-inputs %graphics-requires names))
 
