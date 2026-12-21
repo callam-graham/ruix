@@ -25,9 +25,8 @@ fn desktop_loads_modules_with_firmware() {
             _ => None,
         })
         .collect();
-    assert!(links.iter().any(
-        |(s, t)| *t == "/lib/modules" && s.ends_with("-linux-6.12.121-desktop-out/lib/modules")
-    ));
+    assert!(links.iter().any(|(s, t)| *t == "/run/ruix/modules"
+        && s.ends_with("-linux-6.12.121-desktop-out/lib/modules")));
     assert!(
         links
             .iter()

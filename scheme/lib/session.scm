@@ -109,6 +109,10 @@
                                 (list "bin/pw-cli" "pipewire" "bin/pw-cli")
                                 (list "bin/pw-dump" "pipewire" "bin/pw-dump")
                                 (list "bin/wpctl" "wireplumber" "bin/wpctl")
+                                ;; /lib is the profile's lib: the kernel's
+                                ;; modules, linked at activation by
+                                ;; kernel-modules-service-type.
+                                (list "lib/modules" "" "/run/ruix/modules")
                                 (list "share/fonts" "fonts" "share/fonts")
                                 (list "share/icons" "icons" "share/icons")))
                   (list (list "niri" niri-package) (list "foot" foot-package)

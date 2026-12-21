@@ -88,8 +88,12 @@
        (append (list "coreutils" "busybox" "musl" "ssh") (map car extra)) (list "out")
        (list) (configure-options) (working-directory "@build") (list) (list)
        (append (map mkdir (list "profile" "profile/bin" "profile/sbin" "profile/lib" "profile/libexec"))
+               ;; A link with no package ("") points at an absolute path
+               ;; of the running machine (desktop-profile's lib/modules).
                (map (lambda (link)
-                      (symlink (string-append "@input:" (cadr link) "/" (caddr link))
+                      (symlink (if (equal? (cadr link) "")
+                                   (caddr link)
+                                   (string-append "@input:" (cadr link) "/" (caddr link)))
                                (string-append "profile/" (car link))))
                     links))))
      ;; The linked programs are dynamic: the input audit resolves their

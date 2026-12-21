@@ -44,7 +44,12 @@ On a desktop, load the modules and give the kernel its firmware:
 `linux-firmware` to the definitions.) The kernel argument must name the
 operating-system's kernel.
 
-- `/lib/modules` points at the kernel's modules, read-only in the store.
+- `/lib/modules` points at the kernel's modules, read-only in the store:
+  `/lib` is the system profile's `lib`, whose `modules` link names
+  `/run/ruix/modules`, which activation points at the kernel's
+  (`desktop-profile` has the link; a system profile built with
+  `system-profile` gets it from `(list "lib/modules" "" "/run/ruix/modules")`).
+  Activation never writes through a link into the store.
 - `/sbin/modprobe` is BusyBox's: the kernel runs it to load modules it
   needs itself (a sound card's codec drivers, say).
 - The service `kernel-modules` loads the module of every device present

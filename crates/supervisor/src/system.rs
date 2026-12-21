@@ -467,6 +467,17 @@ pub fn activate(root: &Path, manifest: &SystemManifest, log: &Path) -> Vec<Strin
                 let link = under(target);
                 if let Some(parent) = link.parent() {
                     fs::create_dir_all(parent)?;
+                    // A directory reached through a link into the store (/lib
+                    // is the system profile's lib) is part of a store item.
+                    let store = fs::canonicalize(root)
+                        .unwrap_or_else(|_| root.to_path_buf())
+                        .join("ruix/store");
+                    if fs::canonicalize(parent)?.starts_with(&store) {
+                        return Err(io::Error::other(format!(
+                            "{} is in the store",
+                            parent.display()
+                        )));
+                    }
                 }
                 let tmp = link.with_file_name(format!(
                     ".{}.ruix-link",
@@ -877,5 +888,27 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].contains("activation fails"), "{errors:?}");
         assert!(fs::read_to_string(&log).unwrap().contains("nope"));
+    }
+
+    #[test]
+    fn activation_links_never_go_into_the_store() {
+        // /lib is the system profile's lib, in the store.
+        let root = tempfile::tempdir().unwrap();
+        let profile_lib = root.path().join("ruix/store/abc-profile/lib");
+        fs::create_dir_all(&profile_lib).unwrap();
+        std::os::unix::fs::symlink(&profile_lib, root.path().join("lib")).unwrap();
+        let manifest = SystemManifest {
+            ir_version: 2,
+            name: "t".into(),
+            activation: vec![ActivationAction::Link {
+                source: "/ruix/store/def-linux/lib/modules".into(),
+                target: "/lib/modules".into(),
+            }],
+            ..Default::default()
+        };
+        let errors = activate(root.path(), &manifest, &root.path().join("activation.log"));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("is in the store"), "{errors:?}");
+        assert_eq!(fs::read_dir(&profile_lib).unwrap().count(), 0);
     }
 }

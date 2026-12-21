@@ -10,6 +10,8 @@
 ;;              (load-modules "uvcvideo")))
 ;;
 ;; /lib/modules points at the kernel's modules (read-only, in the store),
+;; through /run/ruix/modules, which the system profile's lib/modules names
+;; (desktop-profile has it; /lib is the profile's lib),
 ;; /sbin/modprobe is BusyBox's (the kernel runs it for modules it asks for
 ;; itself), and the kernel loads firmware from the firmware package. The service
 ;; "kernel-modules" loads the module of every device present at boot (by
@@ -99,7 +101,9 @@
       (lambda (c)
         (let ((firmware (%get (list-ref c 2) "firmware" "")))
           (append
-           (list (activation-link (file-append (list-ref c 1) "/lib/modules") "/lib/modules")
+           ;; /lib is the system profile's lib (in the store): the profile
+           ;; links lib/modules to /run/ruix/modules (desktop-profile does).
+           (list (activation-link (file-append (list-ref c 1) "/lib/modules") "/run/ruix/modules")
                  ;; The kernel loads modules it needs itself (a sound card's
                  ;; codec drivers, file systems, crypto) by running
                  ;; /sbin/modprobe.
