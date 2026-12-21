@@ -69,7 +69,19 @@ src_install() {
     cargo=$(find build -path "*/${host}/release/cargo" -type f | head -n 1)
     test -n "${cargo}"
     cp "${cargo}" "${PREFIX}/bin/cargo"
-    test -d "${PREFIX}/lib/rustlib/${host}/lib"
+    # The glibc standard library: in stage 2's sysroot, or else in the
+    # stage-1 sysroot it was built in (the same compiler version, which
+    # bootstrap's uplift relies on).
+    rustlib="${PREFIX}/lib/rustlib/${host}/lib"
+    mkdir -p "${rustlib}"
+    if ! ls "${rustlib}"/libstd-*.rlib > /dev/null 2>&1; then
+        echo "rustc-1.98.1-gnu: no std in stage 2's sysroot; the glibc std rlibs:"
+        find build -name 'libstd-*.rlib' -path "*/${host}/*"
+        std=$(find build -name 'libstd-*.rlib' -path "*/rustlib/${host}/lib/*" | head -n 1)
+        test -n "${std}"
+        cp -R "$(dirname "${std}")/." "${rustlib}/"
+    fi
+    ls "${rustlib}"/libstd-*.rlib
     "${PREFIX}/bin/rustc" --version --verbose | grep -qx "host: ${host}"
     "${PREFIX}/bin/cargo" --version
     # A glibc program, linked by the glibc GCC (each step's output and
