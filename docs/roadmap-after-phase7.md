@@ -695,16 +695,67 @@ as an orchestrator of WebAssembly services, optional) is in
   Still to come: xdg-desktop-portal (programs asking niri to share a
   screen) and devices plugged in during a session.
 
-- **Phase 28: a Rust userland** (to be discussed before it starts).
-  Replace BusyBox on installed systems where practical: uutils
-  (coreutils, findutils, diffutils), ntpd-rs (with NTS) for time, system
-  logging folded into `steelman`, networking and DHCP (iproute2 and a
-  client, or `steelman`), and a shell. `/bin/sh` must stay POSIX (build
-  scripts, `system()`, commands run over SSH by `ruix deploy`); Nushell is
-  a candidate for people's interactive login shells, alongside it rather
-  than in its place. BusyBox may stay in the initramfs. Programs with
-  store-path loaders also remove containers' need for the machine's musl
-  loader.
+- **Phase 28: a Rust userland** (scope agreed 2026-12-22; this plan
+  awaits the maintainer's approval). Replace BusyBox on installed systems.
+
+  *Policy.* The long-term aim is a system written entirely in Rust, so a
+  Rust project is preferred even with a shorter track record than its C
+  equivalent: ruix updates often and rolls back easily. C is used where the
+  Rust project does not work well enough yet or where a failure would
+  defeat the rollback itself (boot, the shell `ruix deploy` runs, file
+  systems), and each case is recorded in `docs/non-rust-packages.md` with
+  what could replace it.
+
+  0. **`sshd` without `setgroups-shim`** (found 2026-12-22). The shim makes
+     `setgroups` and `initgroups` do nothing and was meant only for
+     demonstrations in user namespaces, but `openssh-service-type` preloads
+     it into `sshd` on every system: `sshd` does not drop or set
+     supplementary groups, so its privilege separation is weaker and people
+     logging in over SSH do not get their declared groups. Make it optional,
+     drop it from the service type and the examples (and the homelab's
+     system), and check in a gate that a login has exactly its declared
+     groups.
+  1. **Tracking, tools and shells.**
+     - A declaration beside each recipe giving its language and, for
+       anything but Rust, its replacement and status; `ruix lint` reports
+       them over a system's run-time closure, CI fails when an example
+       system contains an undeclared package, and the catalog's tables are
+       generated from them.
+     - Remove the build tools from the desktop's closure (GCC, Python and
+       others, listed in the catalog): GCC's run-time libraries become an
+       output of their own.
+     - uutils coreutils (all commands; only `echo` is built today),
+       findutils, diffutils, grep and sed, with their test suites in the
+       build. awk, tar, procps and util-linux from uutils where they pass
+       the commands ruix uses, otherwise C. An editor and a pager.
+     - dash as `/bin/sh`. brush is packaged beside it and tried on every
+       script ruix runs, on dash's behaviour in those scripts and on `ruix
+       deploy`; it takes over when they all pass. Nushell as a login shell
+       chosen per user; the POSIX shell stays the default.
+  2. **Time.** ntpd-rs in place of BusyBox's ntpd, with NTS servers by
+     default, as its own account with only CAP_SYS_TIME.
+  3. **Logging.** `steelman` reads `/dev/log` and `/dev/kmsg` and writes
+     `/var/log/messages` with the rotation it already does for services.
+     Parsing happens in an unprivileged child, never in PID 1.
+  4. **Networking.** A new crate, `ruix-net`: a sandboxed service that sets
+     addresses, routes, VLANs, bridges and names over netlink and takes
+     DHCP leases, configured by the existing service types unchanged.
+     iproute2 is packaged for people to use. Both BusyBox and the new
+     service stay selectable until the router gate passes.
+  5. **The rest, and removal.** The service types' shell scripts become
+     `ruix` subcommands or activation steps; ruix's own module loader and
+     uevent listener; `passwd` from shadow-rs and `su` from sudo-rs. Then
+     BusyBox leaves the default profiles. It stays in the initramfs, and as
+     an optional rescue package.
+
+  *Gate:* the example server, router and desktop systems have no BusyBox in
+  their run-time closures (the initramfs is a boot file, outside them); the
+  service, router, network, live-system and desktop QEMU gates pass on
+  them, with these additions: ntpd-rs corrects a wrong clock over NTS, a
+  DHCP lease is renewed and a hostile DHCP reply does not stop the service,
+  a program's and the kernel's messages reach the log, a login with Nushell
+  works, and a generation with BusyBox rolls back and forward to one
+  without. The catalog matches what the systems contain.
 
 Then: a review of the maintainer's homelab, deciding what is rewritten in
 Rust and what is packaged. No hypervisor: services run directly on one or

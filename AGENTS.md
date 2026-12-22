@@ -282,7 +282,10 @@ others do not multiply a module's size. libudev-zero is patched to list sound ca
 and PipeWire not to wait for udev's SOUND_INITIALIZED; kernel modules
 are at /lib/modules through /run/ruix/modules (`/lib` is the profile's,
 in the store; `steelman` refuses activation links into the store).
-Next: Phase 28, after a discussion.
+Next: Phase 28, a Rust userland (plan in the roadmap, awaiting approval).
+Prefer Rust projects over C ones, even younger ones; every package that is
+not Rust is listed in `docs/non-rust-packages.md` with its possible
+replacement: update it in the change that adds or removes one.
 Asymmetric cryptography must be
 post-quantum (hybrids during the transition), and the installed system
 with the daemon store is the priority over per-user stores. [Design decisions](docs/design-decisions.md) records where ruix

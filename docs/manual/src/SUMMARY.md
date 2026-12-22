@@ -33,3 +33,4 @@
 - [Commands](reference/commands.md)
 - [The recipe language](reference/language.md)
 - [Design decisions](reference/design-decisions.md)
+- [Packages not written in Rust](reference/non-rust-packages.md)

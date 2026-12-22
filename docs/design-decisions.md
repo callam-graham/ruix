@@ -233,6 +233,12 @@ cost.
 
 ## Direction
 
+**Rust first, C by exception** (the maintainer's long-term aim, recorded 2026-12-22).
+- *Guix and NixOS:* GNU and other C programs by default.
+- *ruix:* aims at a system written entirely in Rust, over the long term. A Rust project is preferred even when its C equivalent has the longer track record. C stays where no Rust project works well enough, or where a failure would defeat rollback itself.
+- *Why:* memory safety for everything that runs privileged or reads the network. Frequent updates and easy rollback make younger projects affordable.
+- *Cost:* more breakage and incomplete compatibility with GNU options. The exceptions are tracked in [the catalog of packages not written in Rust](https://github.com/callam-graham/ruix/blob/main/docs/non-rust-packages.md).
+
 **ruix as an orchestrator of WebAssembly services** (the maintainer's long-term aim, recorded 2026-12-11).
 For maximum security, ruix should grow into a system that runs as many
 services as possible as WebAssembly components: each one a memory-safe
