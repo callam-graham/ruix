@@ -2622,6 +2622,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ruix-devices"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tempfile",
+]
+
+[[package]]
 name = "ruix-evaluator"
 version = "0.1.0"
 dependencies = [
@@ -2629,6 +2637,14 @@ dependencies = [
  "steel-core",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "ruix-net"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tempfile",
 ]
 
 [[package]]

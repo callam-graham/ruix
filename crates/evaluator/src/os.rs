@@ -345,6 +345,28 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
                     outputs: BTreeSet::new(),
                 }
             }
+            "activation-copy" => {
+                let x = fields(entry, "activation-copy", 6)?;
+                let optional = |v: &Value| -> Result<Option<String>> {
+                    let s = string(v)?;
+                    Ok((!s.is_empty()).then(|| s.to_owned()))
+                };
+                ActivationAction::Copy {
+                    source: r.resolve(string(&x[0])?)?,
+                    target: string(&x[1])?.to_owned(),
+                    mode: integer(&x[2], "file mode")?,
+                    owner: optional(&x[3])?,
+                    group: optional(&x[4])?,
+                    if_missing: integer(&x[5], "if-missing")? == 1,
+                }
+            }
+            "kernel-setting" => {
+                let x = fields(entry, "kernel-setting", 2)?;
+                ActivationAction::KernelSetting {
+                    path: string(&x[0])?.to_owned(),
+                    value: r.resolve(string(&x[1])?)?,
+                }
+            }
             other => return Err(Error(format!("unexpected activation record {other}"))),
         };
         if !activation.contains(&action) {
@@ -473,6 +495,17 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
         }),
         _ => return Err(Error("malformed service-log-rotation".into())),
     };
+    let system_log = match list(get("system-log")?)? {
+        [] => None,
+        [one] => match list(one)? {
+            [size, keep] => Some(ruix_common::LogRotation {
+                size: integer(size, "system log size")? as u64,
+                keep: integer(keep, "system logs kept")?,
+            }),
+            _ => return Err(Error("malformed system log".into())),
+        },
+        _ => return Err(Error("the system has more than one system log".into())),
+    };
     let kernel_arguments = strings(get("kernel-arguments")?, "kernel arguments")?;
 
     // Every referenced output is one of the generation's packages.
@@ -536,6 +569,7 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
         secrets,
         static_file_modes,
         log_rotation,
+        system_log,
     };
     manifest
         .validate()
@@ -899,7 +933,38 @@ mod tests {
     }
 
     #[test]
+    fn copies_kernel_settings_and_the_system_log_lower() {
+        let source = system(
+            r##"(simple-service "x" activation-service-type
+                 (list (activation-copy (file-append "app" "/key") "/var/lib/key" 384 (owner "root") (if-missing))
+                       (kernel-setting "/proc/sys/kernel/modules_disabled" "1")))
+               (simple-service "log" system-log-service-type (list (list 65536 2)))"##,
+        );
+        let m = evaluate_operating_system(&source).unwrap().manifest;
+        assert_eq!(m.system_log.unwrap().keep, 2);
+        assert!(m.activation.iter().any(|a| matches!(
+            a,
+            ActivationAction::Copy { source, mode: 0o600, if_missing: true, owner: Some(o), .. }
+                if source.ends_with("-app-out/key") && o == "root"
+        )));
+        assert!(m.activation.contains(&ActivationAction::KernelSetting {
+            path: "/proc/sys/kernel/modules_disabled".into(),
+            value: "1".into(),
+        }));
+    }
+
+    #[test]
     fn operating_system_mistakes_are_refused() {
+        for bad in ["/etc/passwd", "/proc/sys/../../etc/passwd"] {
+            let setting = format!(
+                r#"(simple-service "x" activation-service-type (list (kernel-setting "{bad}" "1")))"#
+            );
+            let error = evaluate_operating_system(&system(&setting)).unwrap_err();
+            assert!(
+                error.to_string().contains("invalid kernel setting"),
+                "{error}"
+            );
+        }
         for (services, expected) in [
             (
                 r#"(simple-service "x" steelman-root-service-type (list (steelman-service "x" (list "/bin/x"))))"#,

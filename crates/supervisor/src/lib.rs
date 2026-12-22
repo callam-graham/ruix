@@ -9,6 +9,7 @@
 //! leader's status cannot be consumed by another code path.
 
 use ruix_common::{ServiceSpec, SystemManifest};
+use std::os::unix::fs::OpenOptionsExt;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::CString,
@@ -33,6 +34,7 @@ use thiserror::Error;
 pub mod container;
 pub mod sandbox;
 pub mod system;
+pub mod system_log;
 pub use container::prepare_cgroup;
 pub use sandbox::Credentials;
 
@@ -244,6 +246,7 @@ fn copy_rotating(
     mut file: File,
     path: PathBuf,
     rotation: ruix_common::LogRotation,
+    mode: u32,
 ) {
     let mut size = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut buf = [0u8; 8192];
@@ -261,7 +264,12 @@ fn copy_rotating(
                 let _ = fs::rename(name(i), name(i + 1));
             }
             let _ = fs::rename(&path, name(1));
-            match OpenOptions::new().create(true).append(true).open(&path) {
+            match OpenOptions::new()
+                .create(true)
+                .append(true)
+                .mode(mode)
+                .open(&path)
+            {
                 Ok(new) => {
                     file = new;
                     size = 0;
@@ -329,7 +337,7 @@ impl ProcessSpawner for CommandSpawner {
         let (path, rotation) = (log_path.to_path_buf(), self.rotation);
         thread::Builder::new()
             .name(format!("log-{_id}"))
-            .spawn(move || copy_rotating(reader, log, path, rotation))?;
+            .spawn(move || copy_rotating(reader, log, path, rotation, 0o644))?;
         Ok(Box::new(ChildProcess {
             pgid: child.id() as libc::pid_t,
             group_gone: false,
@@ -1416,6 +1424,9 @@ fn handle_control<S: ProcessSpawner>(
                     let log = sup.log_root.join("activation.log");
                     for error in system::activate(&root, &manifest, &log) {
                         eprintln!("ruix-supervisor: reload: {error}");
+                    }
+                    if std::process::id() == 1 {
+                        system_log::configure(manifest.system_log);
                     }
                     let report = sup.reconfigure(&manifest).map_err(|e| e.to_string())?;
                     Ok(format!(

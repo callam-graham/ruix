@@ -354,6 +354,10 @@ pub struct SystemManifest {
     /// Size-based rotation of the services' logs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub log_rotation: Option<LogRotation>,
+    /// Keep the system log (`/var/log/messages`): `steelman` takes
+    /// programs' messages at `/dev/log` and the kernel's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_log: Option<LogRotation>,
 }
 
 /// Rotate a service's log at `size` bytes, keeping `keep` old logs
@@ -527,6 +531,25 @@ pub enum ActivationAction {
         argv: Vec<String>,
         inputs: BTreeSet<String>,
         outputs: BTreeSet<String>,
+    },
+    /// Copy a file, in one step (version 2): the target is never there
+    /// incomplete or without its owner and mode.
+    Copy {
+        source: String,
+        target: String,
+        mode: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        group: Option<String>,
+        /// Leave a target that is there and not empty alone.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        if_missing: bool,
+    },
+    /// Write a kernel setting, a file under /proc/sys/ or /sys/ (version 2).
+    KernelSetting {
+        path: String,
+        value: String,
     },
 }
 
@@ -791,6 +814,7 @@ impl SystemManifest {
             || !self.secrets.is_empty()
             || !self.static_file_modes.is_empty()
             || self.log_rotation.is_some()
+            || self.system_log.is_some()
             || self
                 .accounts
                 .values()
@@ -798,6 +822,10 @@ impl SystemManifest {
             || self.activation.iter().any(|a| {
                 matches!(a, ActivationAction::CreateDirectory { owner, group, .. }
                     if owner.is_some() || group.is_some())
+                    || matches!(
+                        a,
+                        ActivationAction::Copy { .. } | ActivationAction::KernelSetting { .. }
+                    )
             })
             || self.services.values().any(ServiceSpec::uses_v2)
     }
@@ -877,8 +905,10 @@ impl SystemManifest {
                 )));
             }
         }
-        if let Some(rotation) = &self.log_rotation
-            && (rotation.size < 4096 || rotation.keep == 0 || rotation.keep > 100)
+        if [&self.log_rotation, &self.system_log]
+            .into_iter()
+            .flatten()
+            .any(|r| r.size < 4096 || r.keep == 0 || r.keep > 100)
         {
             return Err(Error(
                 "log rotation needs a size of at least 4096 bytes and 1 to 100 old logs".into(),
@@ -939,6 +969,12 @@ impl SystemManifest {
         for action in &self.activation {
             if let ActivationAction::CreateDirectory {
                 path, owner, group, ..
+            }
+            | ActivationAction::Copy {
+                target: path,
+                owner,
+                group,
+                ..
             } = action
                 && (owner
                     .as_ref()
@@ -946,7 +982,7 @@ impl SystemManifest {
                     || group.as_ref().is_some_and(|g| self.group_gid(g).is_none()))
             {
                 return Err(Error(format!(
-                    "create-directory {path}: unknown owner or group"
+                    "activation of {path}: unknown owner or group"
                 )));
             }
         }
@@ -1118,6 +1154,22 @@ impl SystemManifest {
                 ActivationAction::Link { source, target } => {
                     if !root_path(source) || !root_path(target) {
                         return Err(Error(format!("invalid link action {target}")));
+                    }
+                }
+                ActivationAction::Copy {
+                    source,
+                    target,
+                    mode,
+                    ..
+                } => {
+                    if !root_path(source) || !root_path(target) || *mode > 0o7777 {
+                        return Err(Error(format!("invalid copy action {target}")));
+                    }
+                }
+                ActivationAction::KernelSetting { path, value } => {
+                    let below = path.starts_with("/proc/sys/") || path.starts_with("/sys/");
+                    if !root_path(path) || !below || value.contains('\0') {
+                        return Err(Error(format!("invalid kernel setting {path}")));
                     }
                 }
                 ActivationAction::Exec {

@@ -488,6 +488,27 @@ pub fn activate(root: &Path, manifest: &SystemManifest, log: &Path) -> Vec<Strin
                 fs::rename(&tmp, &link)
             })()
             .map_err(|e: io::Error| format!("link {target}: {e}")),
+            ActivationAction::Copy {
+                source,
+                target,
+                mode,
+                owner,
+                group,
+                if_missing,
+            } => {
+                let uid = owner.as_ref().and_then(|o| manifest.account_uid(o));
+                let gid = group.as_ref().and_then(|g| manifest.group_gid(g));
+                let to = under(target);
+                if *if_missing && fs::symlink_metadata(&to).is_ok_and(|m| m.len() > 0) {
+                    Ok(())
+                } else {
+                    copy_file(&under(source), &to, *mode, uid, gid)
+                        .map_err(|e| format!("copy {target}: {e}"))
+                }
+            }
+            ActivationAction::KernelSetting { path, value } => {
+                fs::write(under(path), value).map_err(|e| format!("kernel setting {path}: {e}"))
+            }
             ActivationAction::Exec { name, argv, .. } => {
                 run_activation(argv, log).map_err(|e| format!("activation {name}: {e}"))
             }
@@ -497,6 +518,36 @@ pub fn activate(root: &Path, manifest: &SystemManifest, log: &Path) -> Vec<Strin
         }
     }
     errors
+}
+
+/// Copy `source` to `target` with an owner (root's by default) and mode,
+/// under a temporary name first.
+fn copy_file(
+    source: &Path,
+    target: &Path,
+    mode: u32,
+    uid: Option<u32>,
+    gid: Option<u32>,
+) -> io::Result<()> {
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let name = target.file_name().unwrap_or_default().to_string_lossy();
+    let new = target.with_file_name(format!(".{name}.ruix-new"));
+    let _ = fs::remove_file(&new);
+    let mut from = fs::File::open(source)?;
+    let mut to = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&new)?;
+    io::copy(&mut from, &mut to)?;
+    if unsafe { libc::geteuid() } == 0 {
+        std::os::unix::fs::fchown(&to, uid.or(Some(0)), gid.or(Some(0)))?;
+    }
+    // After the owner: changing it clears the set-user-ID bit.
+    to.set_permissions(fs::Permissions::from_mode(mode))?;
+    fs::rename(&new, target)
 }
 
 /// Run one activation program, logging its output, for at most two
@@ -888,6 +939,54 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].contains("activation fails"), "{errors:?}");
         assert!(fs::read_to_string(&log).unwrap().contains("nope"));
+    }
+
+    #[test]
+    fn activation_copies_files_and_writes_kernel_settings() {
+        let root = tempfile::tempdir().unwrap();
+        let at = |path: &str| root.path().join(path);
+        fs::create_dir_all(at("ruix/store/x")).unwrap();
+        fs::create_dir_all(at("sys/module")).unwrap();
+        fs::write(at("ruix/store/x/passwd"), "one").unwrap();
+        fs::write(at("sys/module/path"), "").unwrap();
+        let copy = |target: &str, mode, if_missing| ActivationAction::Copy {
+            source: "/ruix/store/x/passwd".into(),
+            target: target.into(),
+            mode,
+            owner: None,
+            group: None,
+            if_missing,
+        };
+        let manifest = SystemManifest {
+            activation: vec![
+                copy("/run/privileged/bin/passwd", 0o4755, false),
+                copy("/var/lib/key", 0o600, true),
+                ActivationAction::KernelSetting {
+                    path: "/sys/module/path".into(),
+                    value: "/firmware".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        let log = at("log");
+        assert_eq!(activate(root.path(), &manifest, &log), [""; 0]);
+        let program = at("run/privileged/bin/passwd");
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+        assert_eq!((mode(&program), mode(&at("var/lib/key"))), (0o4755, 0o600));
+        assert_eq!(
+            fs::read_to_string(at("sys/module/path")).unwrap(),
+            "/firmware"
+        );
+        // Again with other contents: only the plain copy follows.
+        fs::write(at("ruix/store/x/passwd"), "two").unwrap();
+        assert_eq!(activate(root.path(), &manifest, &log), [""; 0]);
+        assert_eq!(fs::read_to_string(&program).unwrap(), "two");
+        assert_eq!(fs::read_to_string(at("var/lib/key")).unwrap(), "one");
+        // An empty target counts as missing.
+        fs::write(at("var/lib/key"), "").unwrap();
+        assert_eq!(activate(root.path(), &manifest, &log), [""; 0]);
+        assert_eq!(fs::read_to_string(at("var/lib/key")).unwrap(), "two");
+        assert_eq!(fs::read_dir(at("run/privileged/bin")).unwrap().count(), 1);
     }
 
     #[test]

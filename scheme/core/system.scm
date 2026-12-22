@@ -123,6 +123,17 @@
   (list "activation-link" (string-field "link source" source) (string-field "link target" target)))
 (define (activation-program name argv)
   (list "activation-program" (string-field "activation name" name) (list-field "argv" argv)))
+;; Copy a file, replacing the target in one step: `mode` is an integer,
+;; and options are (owner name), (group name) and (if-missing), which
+;; leaves a target that exists and is not empty alone.
+(define (if-missing) (%option "if-missing" 1))
+(define (activation-copy source target mode . options)
+  (let ((opts (%options (string-append "activation-copy " target) options)))
+    (list "activation-copy" (string-field "copy source" source) (string-field "copy target" target) mode
+          (%get opts "owner" "") (%get opts "group" "") (%get opts "if-missing" 0))))
+;; Write `value` to a file under /proc/sys/ or /sys/.
+(define (kernel-setting path value)
+  (list "kernel-setting" (string-field "kernel setting" path) (string-field "kernel setting value" value)))
 ;; A secret: its path under /run/secrets, owner, group and mode. Its
 ;; contents come from `ruix deploy --secrets`, never from the store.
 (define (secret path owner group mode)
@@ -170,6 +181,9 @@
 (define activation-service-type (%root-type "activation"))
 (define secret-service-type (%root-type "secret"))
 (define provenance-service-type (%root-type "provenance"))
+;; The system log steelman keeps: a list of one (list size-in-bytes old-logs)
+;; at most (syslog-service-type, scheme/lib/services/base.scm).
+(define system-log-service-type (%root-type "system-log"))
 
 ;; The fold.
 (define (%type-name type) (cadr type))
@@ -270,5 +284,6 @@
               (list "etc" (%root-value etc-service-type all))
               (list "activation" (%root-value activation-service-type all))
               (list "services" (%root-value steelman-root-service-type all))
+              (list "system-log" (%root-value system-log-service-type all))
               (list "secrets" (%root-value secret-service-type all))
               (list "provenance" (%root-value provenance-service-type all))))))

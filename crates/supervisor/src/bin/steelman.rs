@@ -14,7 +14,7 @@
 use ruix_common::SystemManifest;
 use ruix_supervisor::{
     Supervisor, SupervisorConfig, apply_manifest_files, install_pid1_signal_handlers,
-    serve_control, system,
+    serve_control, system, system_log,
 };
 use std::{
     env, fs,
@@ -95,6 +95,13 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn main() -> ExitCode {
+    // The system log's reader (system_log.rs), which PID 1 starts.
+    if env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == system_log::READER)
+    {
+        return system_log::read_messages();
+    }
     let pid1 = is_pid1();
     let options = match parse_args() {
         Ok(options) => options,
@@ -127,6 +134,10 @@ fn main() -> ExitCode {
         "steelman: PID 1 loaded manifest {}",
         options.manifest.display()
     );
+    // Before the services, whose messages it takes.
+    if pid1 {
+        system_log::configure(manifest.system_log);
+    }
     let supervisor = match Supervisor::from_manifest(&manifest, &options.logs) {
         Ok(supervisor) => supervisor.with_config(SupervisorConfig::pid1()),
         Err(error) => return fatal(pid1, format!("load services: {error}")),
@@ -175,6 +186,8 @@ fn main() -> ExitCode {
     }
     let _ = fs::remove_file(&options.socket);
     if pid1 {
+        // Its file is on a file system about to be unmounted.
+        system_log::configure(None);
         system::finish(supervisor.manifest(), halt);
     }
     supervisor.tick();
