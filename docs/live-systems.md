@@ -120,7 +120,7 @@ installing needs:
 - the kernel;
 - BusyBox;
 - the image tools (`scheme/chains/r6.scm`);
-- the SSH shim, if used.
+- the SSH shim, if used (only the demonstration gates use it).
 
 The image also holds the target generation (`ruix image <installer>
 <target>`). On the running installer, `ruix image` writes the target onto

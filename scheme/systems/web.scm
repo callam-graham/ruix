@@ -27,7 +27,7 @@
          (service syslog-service-type)
          (service openssh-service-type
                   (openssh-configuration
-                   "core-profile" "setgroups-shim"
+                   "core-profile"
                    (ssh-authorized-keys "ssh-mldsa44-ed25519 AAAAreplace-me example")))
          (simple-service "app-socket" activation-service-type
                          (list (create-directory "/run/app" 493)))

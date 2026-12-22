@@ -92,7 +92,7 @@ system() {  # host name
   (services
    (list (service dhcp-client-service-type (dhcp-client "eth0"))
          (service openssh-service-type
-                  (openssh-configuration "core-profile" "setgroups-shim"
+                  (openssh-configuration "core-profile"
                                          (ssh-authorized-keys "$(cat "$work/clientkey.pub")"))))))
 EOF
 }

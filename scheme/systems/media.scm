@@ -28,7 +28,7 @@
          (service syslog-service-type)
          (service openssh-service-type
                   (openssh-configuration
-                   "core-profile" "setgroups-shim"
+                   "core-profile"
                    (ssh-authorized-keys "ssh-mldsa44-ed25519 AAAAreplace-me example")))
          (service selah-service-type
                   (selah-configuration

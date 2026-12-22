@@ -41,7 +41,9 @@ profile and account table. The gate now gives the second generation an extra
 
 The OpenSSH demonstrations need a no-op `setgroups`/`initgroups` preload
 because sshd's privilege separation runs as uid 0 in these unprivileged tests.
-This is a **demo-only trust exception**. Its source is
+This is a **demo-only trust exception**, kept for the gates whose systems are
+version 1 manifests (`test-qemu-boot.sh`, `-live`, `-daemon` and
+`-installer`); `openssh-service-type` runs sshd without it. Its source is
 `bootstrap/setgroups-shim.c`, compiled by the `setgroups-shim` package of
 `scheme/chains/r2-system.scm`. `ruix image --ssh-shim <store path>` takes a
 registered seed (checked against its hash) or a file inside a registered build

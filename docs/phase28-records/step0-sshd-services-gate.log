@@ -1,0 +1,43 @@
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (23 server(s))
+ruix: substituting /ruix/store/hz7v3e4qg5bcr64ofmzzgvhvqeyo2ueqqwgryf5yvrvoxksexk4a-linux-6.12.121-out from https://github.com/callam-graham/ruix/releases/download/substitutes-r2-system
+ruix: substituting /ruix/store/u4rpx7fwkzjd4dl3qq3usfmrjxho3jq5z5dt6fzf3e4enkc5aola-linux-config-6.12.121-out from https://github.com/callam-graham/ruix/releases/download/substitutes-r2-system
+built 0, substituted 2, reused 0 derivation(s)
+/ruix/store/hz7v3e4qg5bcr64ofmzzgvhvqeyo2ueqqwgryf5yvrvoxksexk4a-linux-6.12.121-out
+/ruix/store/u4rpx7fwkzjd4dl3qq3usfmrjxho3jq5z5dt6fzf3e4enkc5aola-linux-config-6.12.121-out
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (23 server(s))
+built 0, substituted 0, reused 6 derivation(s)
+ruix: generation /ruix/store/3350481d3e20bfa4054e-services-generation
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (23 server(s))
+built 0, substituted 0, reused 6 derivation(s)
+ruix: generation /ruix/store/62131062a475f7385aac-services-generation
+generations: A 3350481d3e20bfa4054e537d77443525ab88461806cd3aa568d4a1fc778b60e3, B 62131062a475f7385aac05ee00ff7cf847a39ba2d4379740eceb1ea351727166 (test channel commits af04067 8e7b1da )
+  channel gatechan af04067bbd26408bae982b0e4843be821842132a
+network: 10.0.2.15/24 via 10.0.2.2, DNS 10.0.2.3, all from DHCP
+sshd: member logs in with groups 1000 1001 1002, root with 0; before login sshd runs as uid 74 with only group 74
+sh: line 1: can't open /proc/955/cmdline: no such file
+NTP: the clock started in 2001 is now 2026-12-22; ntpd runs as uid 123 with only CAP_SYS_TIME
+file systems: /data (/dev/sdb, ext4) checked by e2fsck and mounted
+-rw-r--r--    1 0        0             7378 Dec 22 23:11 /var/log/messages
+-rw-r--r--    1 0        0            16402 Dec 22 23:11 /var/log/messages.0
+-rw-r--r--    1 0        0            16412 Dec 22 23:11 /var/log/messages.1
+-rw-r--r--    1 0        0            11510 Dec 22 23:11 /var/log/ruix/chatter.log
+-rw-r--r--    1 0        0            16305 Dec 22 23:11 /var/log/ruix/chatter.log.1
+-rw-r--r--    1 0        0            16305 Dec 22 23:11 /var/log/ruix/chatter.log.2
+logs: chatter's log rotated at 16 KiB keeping 2; /var/log/messages rotated by syslogd
+ruix: deploy 62131062a475f7385aac05ee00ff7cf847a39ba2d4379740eceb1ea351727166: 0 of 11 store path(s) to send
+ruix: received 0 store path(s); generation 62131062a475f7385aac05ee00ff7cf847a39ba2d4379740eceb1ea351727166
+switched from 3350481d3e20bfa4054e537d77443525ab88461806cd3aa568d4a1fc778b60e3 to 62131062a475f7385aac05ee00ff7cf847a39ba2d4379740eceb1ea351727166 (ok kept=syslogd,chatter,klogd,networking,ntpd,sshd stopped= started=)
+deployed and switched to B
+deploying A over B is refused: channel gatechan: 8e7b1da4746a1ef8d24edb163b6fdaf2061e4fd5 is not a descendant of the running system's af04067bbd26408bae982b0e4843be821842132a: a downgrade (or an unrelated history)
+   1  3350481d3e20bfa4054e  services  created 2026-12-22 23:11 UTC  (booted)
+   2  62131062a475f7385aac  services  created 2026-12-22 23:11 UTC  (current)
+rolled back to generation 1: switched from 62131062a475f7385aac05ee00ff7cf847a39ba2d4379740eceb1ea351727166 to 3350481d3e20bfa4054e537d77443525ab88461806cd3aa568d4a1fc778b60e3 (ok kept=syslogd,chatter,klogd,networking,ntpd,sshd stopped= started=)
+rolled back to A; /data kept
+deleted generation 62131062a475f7385aac05ee00ff7cf847a39ba2d4379740eceb1ea351727166
+boot partition: removed 1 entr(ies) and 1 kernel(s)
+run `ruix gc` to collect what only these generations kept
+deleted B: its boot entry and kernel are gone; A is the default
+ok
+rebooted into A with /data intact
+ok
+Phase 16 services gate passed

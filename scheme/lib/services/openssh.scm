@@ -6,22 +6,23 @@
 ;; older than OpenSSH 10.6.
 ;;
 ;;   (service openssh-service-type
-;;            (openssh-configuration "core-profile" "setgroups-shim"
+;;            (openssh-configuration "core-profile"
 ;;                                   (ssh-authorized-keys "ssh-mldsa44-ed25519 AAAA... me")))
 ;;
 ;; `profile` provides bin/sh, bin/busybox, bin/ssh-keygen, sbin/sshd and
-;; libexec/sshd-session; `shim` provides setgroups-shim.so (sshd runs with
-;; it preloaded, see system-x86_64.scm). Other services may extend the
-;; service with more authorized keys:
+;; libexec/sshd-session. sshd sets each login's groups (its account's group
+;; and supplementary groups) and drops its own for the process that talks to
+;; people not yet logged in. Other services may extend the service with
+;; more authorized keys:
 ;;   (simple-service "my-keys" openssh-service-type (list "ssh-... key"))
 
 (define (listen-port n) (%option "listen-port" n))
 (define (ssh-authorized-keys . keys) (%option "authorized-keys" keys))
 (define (classical-host-key) (%option "classical-host-key" 1))
 
-(define (openssh-configuration profile shim . options)
+(define (openssh-configuration profile . options)
   (let ((opts (%options "openssh-configuration" options)))
-    (list "openssh-configuration" profile shim
+    (list "openssh-configuration" profile
           (%get opts "listen-port" 22)
           (%get opts "authorized-keys" (list))
           (%get opts "classical-host-key" 0))))
@@ -29,9 +30,9 @@
 (define (%ssh-config-ref config n) (list-ref config n))
 
 (define (%sshd-config config)
-  (let ((classical (= (%ssh-config-ref config 5) 1)))
+  (let ((classical (= (%ssh-config-ref config 4) 1)))
     (string-append
-     "Port " (number->string (%ssh-config-ref config 3)) "\n"
+     "Port " (number->string (%ssh-config-ref config 2)) "\n"
      "ListenAddress 0.0.0.0\n"
      "HostKey /etc/ruix/ssh/ssh_host_mldsa44_ed25519_key\n"
      (if classical "HostKey /etc/ruix/ssh/ssh_host_ed25519_key\n" "")
@@ -50,7 +51,7 @@
 (define (%sshd-script config)
   (let* ((profile (%ssh-config-ref config 1))
          (keygen (file-append profile "/bin/ssh-keygen"))
-         (classical (= (%ssh-config-ref config 5) 1)))
+         (classical (= (%ssh-config-ref config 4) 1)))
     (string-append
      "D=/etc/ruix/ssh; "
      "[ -e $D/ssh_host_mldsa44_ed25519_key ] || " keygen
@@ -59,8 +60,7 @@
          (string-append "[ -e $D/ssh_host_ed25519_key ] || " keygen
                         " -q -t ed25519 -N '' -f $D/ssh_host_ed25519_key; ")
          "")
-     "LD_PRELOAD=" (file-append (%ssh-config-ref config 2) "/setgroups-shim.so")
-     " exec " (file-append profile "/sbin/sshd") " -D -e -f $D/sshd_config")))
+     "exec " (file-append profile "/sbin/sshd") " -D -e -f $D/sshd_config")))
 
 (define openssh-service-type
   (service-type
@@ -80,16 +80,12 @@
         (list (etc-file "/etc/ruix/ssh/sshd_config" (%sshd-config config))
               (etc-file "/etc/ruix/ssh/authorized_keys"
                         (apply string-append
-                               (map (lambda (k) (string-append k "\n")) (%ssh-config-ref config 4)))))))
+                               (map (lambda (k) (string-append k "\n")) (%ssh-config-ref config 3)))))))
     (service-extension activation-service-type
-      (lambda (config) (list (create-directory "/var/empty" 493) (create-directory "/etc/ruix/ssh" 493))))
-    (service-extension provenance-service-type
-      (lambda (config)
-        (list (provenance-entry "ssh-shim" (file-append (%ssh-config-ref config 2) "/setgroups-shim.so"))))))
+      (lambda (config) (list (create-directory "/var/empty" 493) (create-directory "/etc/ruix/ssh" 493)))))
    ;; Extensions are further authorized keys.
    (lambda (key-lists) (apply append key-lists))
    (lambda (config keys)
      (list "openssh-configuration" (%ssh-config-ref config 1) (%ssh-config-ref config 2)
-           (%ssh-config-ref config 3) (append (%ssh-config-ref config 4) keys)
-           (%ssh-config-ref config 5)))
+           (append (%ssh-config-ref config 3) keys) (%ssh-config-ref config 4)))
    (list)))

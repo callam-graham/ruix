@@ -105,6 +105,8 @@
 ;; The demo-only setgroups shim the Phase 5 QEMU gate preloads into sshd
 ;; (bootstrap/setgroups-shim.c; see bootstrap/test-qemu-boot.sh), compiled
 ;; by GCC 13.4.0 against the system musl, replacing a host-compiled seed.
+;; Never for real systems (it stops sshd from setting and dropping
+;; groups); openssh-service-type does not use it.
 (include-text setgroups-shim-c "../../bootstrap/setgroups-shim.c")
 (define setgroups-shim
   (package "setgroups-shim" ruix-system

@@ -166,7 +166,7 @@ system() {  # name peer services...
   (services
    (list (service syslog-service-type)
          (service openssh-service-type
-                  (openssh-configuration "core-profile" "setgroups-shim"
+                  (openssh-configuration "core-profile"
                                          (ssh-authorized-keys "$(cat "$work/clientkey.pub")")))
          $*)))
 EOF

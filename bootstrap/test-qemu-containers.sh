@@ -190,7 +190,7 @@ server.serve_forever()
   (append
    (list (service dhcp-client-service-type (dhcp-client "eth0"))
          (service openssh-service-type
-                  (openssh-configuration "core-profile" "setgroups-shim"
+                  (openssh-configuration "core-profile"
                                          (ssh-authorized-keys "$(cat "$work/clientkey.pub")")))
          (service acme-service-type
                   (acme-configuration "" (list (acme-certificate "web" (list "app.test")))))

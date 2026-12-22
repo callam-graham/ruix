@@ -8,6 +8,8 @@ cd "$(dirname "$0")/.."
 # - NTP (BusyBox ntpd as the ntp account with only CAP_SYS_TIME) corrects a
 #   clock started in 2001;
 # - syslogd and the services' logs rotate at their configured sizes;
+# - people logging in over SSH get exactly their account's groups, and sshd's
+#   process for connections not yet logged in has only the sshd group;
 # - a second disk, /data, is checked by e2fsck and mounted at boot.
 # The system comes from a small test channel (a Git repository made here)
 # at two commits: generation A boots, B is deployed and switched to, A is
@@ -102,10 +104,15 @@ commit() {  # revision
         (service ntp-service-type)
         (service syslog-service-type (syslog-configuration 16 2))
         (service openssh-service-type
-                 (openssh-configuration "core-profile" "setgroups-shim"
+                 (openssh-configuration "core-profile"
                                         (ssh-authorized-keys "$(cat "$work/clientkey.pub")")))
         (simple-service "nobody" account-service-type
                         (list (user-group "nogroup" 65534) (user-account "nobody" 65534 "nogroup" "/var/empty")))
+        (simple-service "member" account-service-type
+                        (list (user-group "staff" 1000) (user-group "extra-a" 1001) (user-group "extra-b" 1002)
+                              (user-account "member" 1000 "staff" "/home/member"
+                                            (shell "/ruix/current/profile/bin/sh")
+                                            (supplementary-groups "extra-a" "extra-b"))))
         (simple-service "revision" etc-service-type (list (etc-file "/etc/ruix/revision" "$1\n")))
         chatter))
 EOF
@@ -177,6 +184,22 @@ net=$(vm "$bb ip -4 addr show eth0; $bb ip route; $bb cat /etc/resolv.conf")
 grep -q "inet 10.0.2.15/24" <<<"$net" && grep -q "default via 10.0.2.2" <<<"$net" \
   && grep -q "nameserver 10.0.2.3" <<<"$net" || { echo "DHCP: $net" >&2; exit 1; }
 echo "network: 10.0.2.15/24 via 10.0.2.2, DNS 10.0.2.3, all from DHCP"
+# sshd's groups. A connection left open before logging in is served by a
+# process of the sshd account (uid 74).
+member=$(ssh -p 2222 -i "$work/clientkey" "${ssh_opts[@]}" member@127.0.0.1 "$bb id -u; $bb id -G") ||
+  { vm "$bb tail -n 20 /var/log/ruix/sshd.log" >&2; exit 1; }
+[[ $member == $'1000\n1000 1001 1002' ]] || { echo "member's ids over SSH: $member" >&2; exit 1; }
+root_groups=$(vm "$bb id -G")
+[[ $root_groups == 0 ]] || { echo "root's groups over SSH: $root_groups" >&2; exit 1; }
+exec 9<>/dev/tcp/127.0.0.1/2222
+sleep 3
+preauth=$(vm 'for p in /proc/[0-9]*; do
+    /bin/busybox grep -q "^Uid:[[:space:]]*74[[:space:]]" $p/status 2>/dev/null && /bin/busybox grep -E "^(Uid|Gid|Groups):" $p/status
+  done; /bin/busybox grep -l setgroups-shim /proc/[0-9]*/maps 2>/dev/null; true')
+exec 9>&-
+[[ $(awk '/^Groups:/ { print $2, NF - 1 }' <<<"$preauth" | sort -u) == "74 1" ]] && ! grep -q maps <<<"$preauth" ||
+  { echo "sshd before login: $preauth" >&2; exit 1; }
+echo "sshd: member logs in with groups 1000 1001 1002, root with 0; before login sshd runs as uid 74 with only group 74"
 until_vm 180 "NTP to set the clock" "[ \$($bb date +%Y) -ge 2026 ]"
 ntp=$(vm 'for p in /proc/[0-9]*; do
     /bin/busybox tr "\0" " " < $p/cmdline 2>/dev/null | /bin/busybox grep -q " ntpd " && /bin/busybox grep -E "^(Uid|CapEff|CapBnd):" $p/status

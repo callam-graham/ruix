@@ -130,7 +130,7 @@ hotkey-overlay { skip-at-startup; }
 prefer-no-csd
 ")))
          (service openssh-service-type
-                  (openssh-configuration "core-profile" "setgroups-shim"
+                  (openssh-configuration "core-profile"
                                          (ssh-authorized-keys "$(cat "$work/clientkey.pub")"))))))
 EOF
 }

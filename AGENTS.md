@@ -282,7 +282,9 @@ others do not multiply a module's size. libudev-zero is patched to list sound ca
 and PipeWire not to wait for udev's SOUND_INITIALIZED; kernel modules
 are at /lib/modules through /run/ruix/modules (`/lib` is the profile's,
 in the store; `steelman` refuses activation links into the store).
-Next: Phase 28, a Rust userland (plan in the roadmap, awaiting approval).
+Phase 28, a Rust userland, is under way (approved 2026-12-22; steps in the
+roadmap). Step 0: `openssh-service-type` runs sshd without setgroups-shim,
+which only the version 1 manifest gates still use.
 Prefer Rust projects over C ones, even younger ones; every package that is
 not Rust is listed in `docs/non-rust-packages.md` with its possible
 replacement: update it in the change that adds or removes one.

@@ -26,7 +26,7 @@ and `ruix deploy` use.
   (substitutes (list "https://example.org/substitutes") (list "<name>:mldsa65-ed25519:<key>"))
   (authorized-keys (list "<deploy key>"))
   (services (list (service openssh-service-type
-                           (openssh-configuration "core-profile" "setgroups-shim"
+                           (openssh-configuration "core-profile"
                                                   (ssh-authorized-keys "ssh-mldsa44-ed25519 AAAA..."))))))
 ```
 

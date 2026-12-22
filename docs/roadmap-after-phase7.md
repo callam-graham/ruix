@@ -695,8 +695,8 @@ as an orchestrator of WebAssembly services, optional) is in
   Still to come: xdg-desktop-portal (programs asking niri to share a
   screen) and devices plugged in during a session.
 
-- **Phase 28: a Rust userland** (scope agreed 2026-12-22; this plan
-  awaits the maintainer's approval). Replace BusyBox on installed systems.
+- **Phase 28: a Rust userland** (scope agreed 2026-12-22; plan
+  approved 2026-12-22). Replace BusyBox on installed systems.
 
   *Policy.* The long-term aim is a system written entirely in Rust, so a
   Rust project is preferred even with a shorter track record than its C
@@ -711,10 +711,13 @@ as an orchestrator of WebAssembly services, optional) is in
      demonstrations in user namespaces, but `openssh-service-type` preloads
      it into `sshd` on every system: `sshd` does not drop or set
      supplementary groups, so its privilege separation is weaker and people
-     logging in over SSH do not get their declared groups. Make it optional,
-     drop it from the service type and the examples (and the homelab's
-     system), and check in a gate that a login has exactly its declared
-     groups.
+     logging in over SSH do not get their declared groups.
+     *Done 2026-12-22:* the service type takes no shim any more
+     (`(openssh-configuration "core-profile" ...)`), nor do the examples or
+     the homelab's system. The services gate checks that logins have exactly
+     their declared groups, and that `sshd`'s process for connections not
+     yet logged in has only the sshd group
+     (`docs/phase28-records/step0-sshd-services-gate.log`).
   1. **Tracking, tools and shells.**
      - A declaration beside each recipe giving its language and, for
        anything but Rust, its replacement and status; `ruix lint` reports

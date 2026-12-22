@@ -134,7 +134,7 @@ system() {  # machine number peer peer-number
                    (user "root") (capabilities "net_admin") (one-shot))))
          (service syslog-service-type)
          (service openssh-service-type
-                  (openssh-configuration "core-profile" "setgroups-shim"
+                  (openssh-configuration "core-profile"
                                          (ssh-authorized-keys "$(cat "$work/clientkey.pub")")))
          (service firewall-service-type
                   (firewall-configuration

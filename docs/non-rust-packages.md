@@ -33,7 +33,6 @@ Versions of the Rust projects were read from their GitHub releases on
 | musl 1.2.6 | C | C library of static programs and of OpenSSH | relibc (Redox's; Linux is not its main target) | watch |
 | openssh 10.6p2 | C | remote login, `ruix deploy` | russh 0.66 is a library with post-quantum key exchange and host keys; a server would have to be written on it | watch |
 | openssl 3.5.10 | C | OpenSSH's cryptography | goes with OpenSSH | watch |
-| setgroups-shim | C (ruix's own, one file) | preloaded into `sshd`: makes `setgroups` do nothing. Written for demonstrations in user namespaces; it weakens `sshd` on real systems | none needed: removed | 28 |
 | e2fsprogs 1.47.4 | C | making and checking ext4 | none mature enough to write a root file system | none |
 | mtools 4.0.50 | C | writing the FAT boot partition | the `fatfs` crate, inside `ruix image` | next |
 | syslinux 6.03 | C, assembly | BIOS boot | the `bootloader` crate boots Rust kernels, not Linux; ends with BIOS support | none |
