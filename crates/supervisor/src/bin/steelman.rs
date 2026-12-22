@@ -13,7 +13,7 @@
 
 use ruix_common::SystemManifest;
 use ruix_supervisor::{
-    Supervisor, SupervisorConfig, apply_manifest_files, install_pid1_signal_handlers,
+    Supervisor, SupervisorConfig, apply_manifest_files, clock, install_pid1_signal_handlers,
     serve_control, system, system_log,
 };
 use std::{
@@ -120,6 +120,20 @@ fn main() -> ExitCode {
             eprintln!("steelman: {error}");
         }
     }
+    // Once /var is mounted.
+    if pid1 {
+        if let Err(error) = clock::restore(Path::new(clock::FILE)) {
+            eprintln!("steelman: set the clock: {error}");
+        }
+        let _ = thread::Builder::new().name("clock".into()).spawn(|| {
+            loop {
+                thread::sleep(clock::INTERVAL);
+                if let Err(error) = clock::remember(Path::new(clock::FILE)) {
+                    eprintln!("steelman: remember the time: {error}");
+                }
+            }
+        });
+    }
     for error in apply_manifest_files(Path::new("/"), &manifest) {
         eprintln!("steelman: {error}");
     }
@@ -186,6 +200,7 @@ fn main() -> ExitCode {
     }
     let _ = fs::remove_file(&options.socket);
     if pid1 {
+        let _ = clock::remember(Path::new(clock::FILE));
         // Its file is on a file system about to be unmounted.
         system_log::configure(None);
         system::finish(supervisor.manifest(), halt);

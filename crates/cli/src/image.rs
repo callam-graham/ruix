@@ -746,6 +746,15 @@ fn assemble_root(
     }
     fs::set_permissions(root.join("tmp"), fs::Permissions::from_mode(0o1777))
         .map_err(|e| format!("chmod /tmp: {e}"))?;
+    // The machine's clock does not start before now (steelman's clock.rs):
+    // the time service checks certificates.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    fs::create_dir_all(root.join("var/lib/ruix"))
+        .and_then(|()| fs::write(root.join("var/lib/ruix/clock"), format!("{now}\n")))
+        .map_err(|e| format!("write the clock: {e}"))?;
 
     // One complete root view per generation.
     let mut profile_dirs = BTreeSet::new();
