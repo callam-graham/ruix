@@ -1012,3 +1012,22 @@ int main(void) {
             .unwrap_or_else(|e| panic!("declared {declared}: {e}"));
     }
 }
+
+#[test]
+fn a_build_tree_with_unreadable_directories_is_removed() {
+    use std::os::unix::fs::PermissionsExt;
+    let tree = keep_or_temp().unwrap();
+    let path = tree.path().to_path_buf();
+    let outside = tempfile::tempdir().unwrap();
+    fs::set_permissions(outside.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    std::os::unix::fs::symlink(outside.path(), path.join("link")).unwrap();
+    fs::create_dir_all(path.join("a/b/c")).unwrap();
+    fs::write(path.join("a/b/c/file"), "x").unwrap();
+    for dir in ["a/b/c", "a/b", "a"] {
+        fs::set_permissions(path.join(dir), fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    drop(tree);
+    assert!(!path.exists());
+    let mode = fs::metadata(outside.path()).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o755);
+}

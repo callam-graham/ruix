@@ -80,6 +80,7 @@ system() {  # host name
 (import "channel:ruix/scheme/lib/image-tools.scm")
 (import "channel:ruix/scheme/lib/grub.scm")
 (import "channel:ruix/scheme/lib/services/openssh.scm")
+(import "channel:ruix/scheme/lib/userland.scm")
 (import "channel:ruix/scheme/lib/services/base.scm")
 (operating-system
   (host-name "$1")
@@ -87,7 +88,7 @@ system() {  # host name
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile" "grub-efi-2.14"))
   (packages (list "core-profile"))
-  (definitions linux-x86_64 image-tools grub)
+  (definitions linux-x86_64 image-tools grub userland)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (services
    (list (service dhcp-client-service-type (dhcp-client "eth0"))

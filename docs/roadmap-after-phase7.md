@@ -723,18 +723,31 @@ as an orchestrator of WebAssembly services, optional) is in
        anything but Rust, its replacement and status; `ruix lint` reports
        them over a system's run-time closure, CI fails when an example
        system contains an undeclared package, and the catalog's tables are
-       generated from them.
+       generated from them. *As built:* the declarations are one data file,
+       `security/languages.json`, and the command is `ruix languages`: the
+       bootstrap recipes are also evaluated by the pinned `ruix` of R5,
+       which does not know new recipe forms.
      - Remove the build tools from the desktop's closure (GCC, Python and
        others, listed in the catalog): GCC's run-time libraries become an
        output of their own.
      - uutils coreutils (all commands; only `echo` is built today),
        findutils, diffutils, grep and sed, with their test suites in the
        build. awk, tar, procps and util-linux from uutils where they pass
-       the commands ruix uses, otherwise C. An editor and a pager.
+       the commands ruix uses, otherwise C. An editor and a pager. *As
+       built:* none of uutils' awk, tar, procps and util-linux could do it
+       yet, so gawk, tar, gzip, util-linux and iproute2 are in C, and procs
+       (Rust) shows processes. The editor is Microsoft Edit, without search
+       (it needs ICU, in C++); the pager is coreutils' `more`.
      - dash as `/bin/sh`. brush is packaged beside it and tried on every
        script ruix runs, on dash's behaviour in those scripts and on `ruix
        deploy`; it takes over when they all pass. Nushell as a login shell
-       chosen per user; the POSIX shell stays the default.
+       chosen per user; the POSIX shell stays the default. *Trial of brush
+       0.5.0, 2026-12-23: failed* 8 of 25 comparisons with dash
+       (`bootstrap/test-posix-shell.sh`, `docs/phase28-records/brush-trial.log`):
+       signal traps do not run or ignore signals, `kill` without a signal
+       sends SIGKILL, `kill $!` fails, `wait` loses exit statuses. dash
+       stays; the trial is repeated with each brush release, and its virtual
+       machine part follows once the comparison passes.
   2. **Time.** ntpd-rs in place of BusyBox's ntpd, with NTS servers by
      default, as its own account with only CAP_SYS_TIME.
   3. **Logging.** `steelman` reads `/dev/log` and `/dev/kmsg` and writes
@@ -744,7 +757,9 @@ as an orchestrator of WebAssembly services, optional) is in
      addresses, routes, VLANs, bridges and names over netlink and takes
      DHCP leases, configured by the existing service types unchanged.
      iproute2 is packaged for people to use. Both BusyBox and the new
-     service stay selectable until the router gate passes.
+     service stay selectable until the router gate passes. *As built:* the
+     service types moved to `ruix-net` in one change, committed only after
+     the gates passed, instead of keeping two implementations.
   5. **The rest, and removal.** The service types' shell scripts become
      `ruix` subcommands or activation steps; ruix's own module loader and
      uevent listener; `passwd` from shadow-rs and `su` from sudo-rs. Then

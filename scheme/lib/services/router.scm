@@ -38,7 +38,6 @@
 
 (define %dnsmasq "dnsmasq-2.93")
 (define %unbound "unbound-1.26.3")
-(define router-busybox "busybox-1.38.0")
 (define %unbound-ca-certificates "ca-certificates-2026-12-03")
 
 ;; --- dnsmasq.
@@ -221,23 +220,22 @@
    (list
     (service-extension steelman-root-service-type
       (lambda (c)
-        (let ((bb (file-append router-busybox "/bin/busybox")))
-          (list (steelman-service "unbound"
-                  (list bb "sh" "-c"
-                        (string-append
-                         "[ -s /var/lib/unbound/root.key ] || " bb
-                         " cp /etc/unbound/root-anchor /var/lib/unbound/root.key; exec "
-                         (file-append %unbound "/sbin/unbound") " -d -p -c /etc/unbound/unbound.conf"))
-                  (user "unbound") (group "unbound")
-                  (capabilities "net_bind_service")
-                  (writable-paths "/var/lib/unbound")
-                  (requirement "networking"))))))
+        (list (steelman-service "unbound"
+                (list (file-append %unbound "/sbin/unbound") "-d" "-p" "-c" "/etc/unbound/unbound.conf")
+                (user "unbound") (group "unbound")
+                (capabilities "net_bind_service")
+                (writable-paths "/var/lib/unbound")
+                (requirement "networking")))))
     (service-extension etc-service-type
       (lambda (c)
         (list (etc-file "/etc/unbound/unbound.conf" (%unbound-conf c))
               (etc-file "/etc/unbound/root-anchor" %root-anchor))))
     (service-extension activation-service-type
-      (lambda (c) (list (create-directory "/var/lib/unbound" 448 (owner "unbound") (group "unbound")))))
+      (lambda (c)
+        (list (create-directory "/var/lib/unbound" 448 (owner "unbound") (group "unbound"))
+              ;; Unbound keeps its own copy up to date.
+              (activation-copy "/etc/unbound/root-anchor" "/var/lib/unbound/root.key" 420
+                               (owner "unbound") (group "unbound") (if-missing)))))
     (service-extension account-service-type
       (lambda (c) (list (user-group "unbound" 126) (user-account "unbound" 126 "unbound" "/var/empty")))))
    (%refuse-extensions "unbound")

@@ -15,8 +15,8 @@
 ;;   them, for virtual machines whose GPU has no 3D acceleration.
 ;; - glibc-locales-2.44: C.UTF-8 and en_US.UTF-8, compiled by glibc's
 ;;   localedef (the session's LOCPATH).
-;; - desktop-profile: a system profile with the core profile's programs,
-;;   BusyBox's everyday commands, niri, foot, fuzzel, xwayland-satellite,
+;; - desktop-profile: a system profile with the base profile's programs
+;;   (userland.scm), niri, foot, fuzzel, xwayland-satellite,
 ;;   Xwayland and xkbcomp, PipeWire's and WirePlumber's commands, the DejaVu fonts and
 ;;   the Adwaita cursors.
 ;; - xwayland-satellite 0.8.3: X programs, through Xwayland
@@ -46,6 +46,7 @@
 ;; the tags of fcft, tllist and fuzzel; sourcehut's for the tags of
 ;; greetd and scdoc; GitHub releases for Linux-PAM and libxcrypt; GitHub's
 ;; archives of niri's tag and Smithay's commit.
+(import "userland.scm")
 (import "text.scm")
 (import "sound.scm")
 (import "xwayland.scm")
@@ -82,23 +83,14 @@
                 (list linux-pam-package libxcrypt-package))))
 (define (session-inputs . names) (pkg-config-inputs %session-requires names))
 
-;; The desktop's system profile: the core profile's programs, niri, foot,
+;; The desktop's system profile: the base profile's programs, niri, foot,
 ;; fuzzel, xwayland-satellite and Xwayland, PipeWire's and WirePlumber's
 ;; commands (wpctl sets volumes), the fonts (share/fonts) and the Adwaita
 ;; cursors (share/icons).
 (define desktop-profile-name "desktop-profile")
-;; BusyBox's everyday commands, for shells in the terminal (the core
-;; profile links only busybox and sh).
-(define %desktop-busybox-applets
-  (list "ls" "cat" "cp" "mv" "rm" "mkdir" "rmdir" "ln" "chmod" "touch" "pwd" "echo" "printf"
-        "head" "tail" "less" "more" "grep" "sed" "awk" "sort" "uniq" "wc" "cut" "tr" "find"
-        "xargs" "du" "df" "ps" "kill" "top" "free" "uptime" "date" "sleep" "id" "whoami"
-        "env" "which" "tar" "gzip" "gunzip" "vi" "clear" "basename" "dirname"))
 (define desktop-profile
   (system-profile desktop-profile-name
-                  (append core-profile-links
-                          (map (lambda (a) (list (string-append "bin/" a) "busybox" "bin/busybox"))
-                               %desktop-busybox-applets)
+                  (append base-profile-links
                           (list (list "bin/niri" "niri" "bin/niri")
                                 (list "bin/foot" "foot" "bin/foot")
                                 (list "bin/footclient" "foot" "bin/footclient")
@@ -109,25 +101,23 @@
                                 (list "bin/pw-cli" "pipewire" "bin/pw-cli")
                                 (list "bin/pw-dump" "pipewire" "bin/pw-dump")
                                 (list "bin/wpctl" "wireplumber" "bin/wpctl")
-                                ;; /lib is the profile's lib: the kernel's
-                                ;; modules, linked at activation by
-                                ;; kernel-modules-service-type.
-                                (list "lib/modules" "" "/run/ruix/modules")
                                 (list "share/fonts" "fonts" "share/fonts")
                                 (list "share/icons/Adwaita" "icons" "share/icons/Adwaita")
                                 ;; niri asks for the cursor theme "default"
                                 ;; unless its configuration names one.
                                 (list "share/icons/default" "icons" "share/icons/Adwaita")))
-                  (list (list "niri" niri-package) (list "foot" foot-package)
+                  (append base-profile-packages
+                   (list (list "niri" niri-package) (list "foot" foot-package)
                         (list "fuzzel" fuzzel-package) (list "fonts" dejavu-fonts-package)
                         (list "satellite" xwayland-satellite-package)
                         (list "xwayland" xwayland-package) (list "xkbcomp" xkbcomp-package)
                         (list "pipewire" pipewire-package)
                         (list "wireplumber" wireplumber-package)
-                        (list "icons" adwaita-icon-theme-package))))
+                        (list "icons" adwaita-icon-theme-package)))))
 
 (define session
   (declarations
+   userland
    text
    sound
    xwayland

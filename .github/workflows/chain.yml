@@ -757,6 +757,14 @@ jobs:
           : > "$WORK/roots.txt"
           "$RUIX" build scheme/chains/desktop.scm --store "$WORK/store" --keep-going >> "$WORK/roots.txt"
       - *publish
+      # Every package of the example systems, published by now, is described,
+      # and the generated tables match (Phase 28).
+      - name: The catalog of packages not in Rust is up to date
+        if: ${{ github.ref == 'refs/heads/main' && inputs.store != 'artifact' }}
+        run: |
+          "$RUIX" languages scheme/systems/*.scm --data security/languages.json \
+            --update docs/non-rust-packages.md --store "$WORK/store"
+          git diff --exit-code docs/non-rust-packages.md
       - *mirror
       - *save
       - *upload

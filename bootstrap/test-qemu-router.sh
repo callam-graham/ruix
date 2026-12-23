@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 # - lan-host is a machine on the LAN (a second QEMU socket network): its
 #   address comes from the router by DHCP, and it has an address on the
 #   iot VLAN.
-# The checks: the DHCP leases on both sides; DNS for the LAN's names
+# The checks: the DHCP leases on both sides, and a renewal; DNS for the LAN's names
 # (dnsmasq) and through Unbound; NAT (isp has no route back to the LAN,
 # yet lan-host reaches it); the port forward; a WAN connection to the LAN
 # (isp given a route to it) dropped by the forward chain and logged; WireGuard refused with a wrong
@@ -117,6 +117,7 @@ system() {  # name services...
 (import "channel:ruix/scheme/lib/network-security.scm")
 (import "channel:ruix/scheme/lib/network-services.scm")
 (import "channel:ruix/scheme/lib/services/openssh.scm")
+(import "channel:ruix/scheme/lib/userland.scm")
 (import "channel:ruix/scheme/lib/services/base.scm")
 (import "channel:ruix/scheme/lib/services/network.scm")
 (import "channel:ruix/scheme/lib/services/router.scm")
@@ -133,14 +134,16 @@ system() {  # name services...
   (kernel "linux-6.12.121-server")
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile"))
-  (packages (list "core-profile"))
-  (definitions linux-server image-tools network-security network-services)
+  (packages (list "base-profile"))
+  (definitions linux-server image-tools network-security network-services userland)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (authorized-keys (list "$deploy_pub"))
   (services
    (list (service syslog-service-type)
+         (simple-service "gate-tools" activation-service-type
+           (list (activation-link bb "/run/busybox-gate")))
          (service openssh-service-type
-                  (openssh-configuration "core-profile"
+                  (openssh-configuration "base-profile"
                                          (ssh-authorized-keys "$(cat "$work/clientkey.pub")")))
          $*)))
 EOF
@@ -157,7 +160,7 @@ system isp "
          (service dnsmasq-service-type
                   (dnsmasq-configuration
                    (dnsmasq-interfaces \"wan\")
-                   (dhcp-range \"192.168.2.100\" \"192.168.2.150\" \"1h\")
+                   (dhcp-range \"192.168.2.100\" \"192.168.2.150\" \"2m\")
                    (dhcp-host \"$(mac 2 1)\" \"192.168.2.10\" \"router\")
                    (dnsmasq-without-dns)))
          (web \"isp\")
@@ -263,7 +266,9 @@ for m in "${machines[@]}"; do
 done
 echo "booted isp, router and lan-host"
 
-bb=/bin/busybox
+# The systems have no BusyBox; this one is a test tool (ping, wget,
+# nslookup), linked by the "gate-tools" service below.
+bb=/run/busybox-gate
 deploy() {  # machine secrets
   "$ruix" deploy "${gen[$1]}" --target root@127.0.0.1 --port "$(port "$1")" --identity "$work/clientkey" \
     --ssh-option StrictHostKeyChecking=no --ssh-option UserKnownHostsFile=/dev/null \
@@ -295,6 +300,9 @@ until_on lan 120 "lan-host's lease from the router" "$bb ip -4 address show lan 
 on lan "$bb ip route" | grep -q "default via 192.168.10.1 dev lan" \
   || { echo "lan-host's routes: $(on lan "$bb ip route")" >&2; exit 1; }
 echo "networking: the router's interfaces are named by MAC address (mgmt, wan, lan) with VLAN iot on lan; wan has 192.168.2.10 from isp's DHCP, lan-host 192.168.10.5 from the router's (reserved as nas), with the router as its gateway"
+
+lease_end() { on isp "$bb awk '\$3 == \"192.168.2.10\" { print \$1 }' /var/lib/dnsmasq/leases"; }
+first_end=$(lease_end); leased_at=$SECONDS
 
 # DNS: the LAN's names from dnsmasq, others through Unbound.
 until_on lan 60 "DNS" "$bb nslookup nas.home.arpa 192.168.10.1 | $bb grep -q 192.168.10.5"
@@ -345,6 +353,13 @@ until_on isp 120 "the tunnel" "$bb ping -c 1 -W 2 10.8.0.1"
   || { echo "the router's preshared key is not the one ruix wireguard peer made" >&2; exit 1; }
 [[ $(fetch isp http://192.168.10.5/) == lan-host ]] || { echo "isp cannot reach lan-host through the tunnel" >&2; exit 1; }
 echo "WireGuard: with the preshared key from ruix wireguard peer, isp joins wg0 and reaches lan-host through the tunnel (forwarded from wg0 to lan)"
+
+# The router's two-minute lease was renewed all along.
+while ((SECONDS - leased_at < 150)); do sleep 5; done
+last_end=$(lease_end)
+[[ -n $first_end && $last_end -gt $first_end ]] && on router "$bb ip -4 address show wan | $bb grep -q 'inet 192.168.2.10/'" ||
+  { echo "the lease was not renewed: it ended at $first_end, now at $last_end" >&2; on router "cat /var/log/ruix/dhcp-wan.log" >&2; exit 1; }
+echo "DHCP: the router renewed its two-minute lease (its end moved from $first_end to $last_end) and kept its address"
 
 for m in "${machines[@]}"; do on "$m" "/sbin/ruix ctl poweroff" || true; done
 for p in "${pids[@]}"; do for _ in $(seq 1 120); do kill -0 "$p" 2>/dev/null || break; sleep 1; done; done

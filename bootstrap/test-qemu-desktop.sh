@@ -95,7 +95,10 @@ system() {  # host name
 (import "channel:ruix/scheme/lib/image-tools.scm")
 (import "channel:ruix/scheme/lib/session.scm")
 (import "channel:ruix/scheme/lib/services/openssh.scm")
+(import "channel:ruix/scheme/lib/accounts.scm")
+(import "channel:ruix/scheme/lib/userland.scm")
 (import "channel:ruix/scheme/lib/services/base.scm")
+(import "channel:ruix/scheme/lib/services/accounts.scm")
 (import "channel:ruix/scheme/lib/services/hardware.scm")
 (import "channel:ruix/scheme/lib/services/desktop.scm")
 (operating-system
@@ -104,7 +107,7 @@ system() {  # host name
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile"))
   (packages (list "desktop-profile"))
-  (definitions linux-desktop image-tools session)
+  (definitions linux-desktop image-tools session accounts userland)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (authorized-keys (list "$deploy_pub"))
   (groups (list (user-group "users" 100) (user-group "audio" 63)))
@@ -119,7 +122,7 @@ system() {  # host name
                     (device-group "snd" "audio")))
          (service seatd-service-type)
          (service dbus-service-type)
-         (service privileged-program-service-type (list %passwd-program))
+         (service account-programs-service-type)
          (service greetd-service-type
                   (greetd-configuration
                    (greetd-users "alice")
@@ -130,7 +133,7 @@ hotkey-overlay { skip-at-startup; }
 prefer-no-csd
 ")))
          (service openssh-service-type
-                  (openssh-configuration "core-profile"
+                  (openssh-configuration "desktop-profile"
                                          (ssh-authorized-keys "$(cat "$work/clientkey.pub")"))))))
 EOF
 }
@@ -201,7 +204,11 @@ stop() {  # power off and wait for QEMU to exit
   kill -TERM "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
   pid=
 }
-processes() { vm "/bin/busybox ps -o user,args"; }
+processes() {  # each process's account and command line
+  vm 'stat -c "%n %U" /proc/[0-9]*; grep -a -H . /proc/[0-9]*/cmdline | tr "\0" " "' 2>/dev/null |
+    awk '/^\/proc\/[0-9]+ / { user[$1] = $2; next }
+         { at = index($0, "/cmdline:"); sub(/ +$/, ""); print user[substr($0, 1, at - 1)], substr($0, at + 9) }'
+}
 wait_for() {  # pattern seconds: wait until a process matches
   for _ in $(seq 1 "$2"); do processes | grep -q -- "$1" && return 0; sleep 2; done
   return 1
@@ -219,9 +226,9 @@ vm "/sbin/ruix ctl status" | tee "$work/status-1.txt"
 grep -q '^seatd Running' "$work/status-1.txt" || { echo "seatd is not running" >&2; exit 1; }
 grep -q '^greetd Running' "$work/status-1.txt" || { echo "greetd is not running" >&2; exit 1; }
 grep -q '^dbus Running' "$work/status-1.txt" ||
-  { echo "dbus is not running"; vm "/bin/busybox tail -n 30 /var/log/ruix/dbus.log /var/log/ruix/activation.log"; exit 1; } >&2
+  { echo "dbus is not running"; vm "tail -n 30 /var/log/ruix/dbus.log /var/log/ruix/activation.log"; exit 1; } >&2
 login "$first_password"
-wait_for "^alice .*niri" 300 || { echo "niri did not start"; processes; vm "/bin/busybox ls -l /run/user/alice; /bin/busybox tail -n 40 /run/user/alice/session.log /var/log/ruix/greetd.log"; exit 1; } >&2
+wait_for "^alice .*niri" 300 || { echo "niri did not start"; processes; vm "ls -l /run/user/alice; tail -n 40 /run/user/alice/session.log /var/log/ruix/greetd.log"; exit 1; } >&2
 wait_for "^alice .*foot" 300 || { echo "foot did not start"; processes; exit 1; } >&2
 echo "login: agreety took alice's name and password; greetd started niri as alice, and niri started foot"
 processes | grep -E "seatd|greetd|niri|foot"
@@ -256,24 +263,24 @@ PY
 # Step 5: the session's bus, PipeWire, the sound card, X programs.
 wait_for "^alice .*dbus-daemon" 60 || { echo "the session has no bus"; processes; exit 1; } >&2
 for program in "bin/pipewire\$" wireplumber "pipewire -c pipewire-pulse.conf"; do
-  wait_for "^alice .*$program" 120 || { echo "$program is not running"; processes; vm "/bin/busybox cat /run/user/alice/session.log"; exit 1; } >&2
+  wait_for "^alice .*$program" 120 || { echo "$program is not running"; processes; vm "cat /run/user/alice/session.log"; exit 1; } >&2
 done
-vm "/bin/busybox ls -l /dev/snd" | tee "$work/snd.txt"
+vm "ls -l /dev/snd" | tee "$work/snd.txt"
 grep -q "audio.*pcmC0D0p" "$work/snd.txt" ||
   { echo "the sound card's device files are not the audio group's"
-    vm "/bin/busybox lsmod | /bin/busybox grep -i snd; /bin/busybox dmesg | /bin/busybox grep -i -E 'snd|hda|sound'; /bin/busybox grep audio /etc/group; /bin/busybox tail -n 20 /var/log/ruix/kernel-modules.log"
+    vm "cat /proc/modules | grep -i snd; dmesg | grep -i -E 'snd|hda|sound'; grep audio /etc/group; tail -n 20 /var/log/ruix/kernel-modules.log"
     exit 1; } >&2
 type_line "wpctl status > /tmp/wpctl.txt"
 sleep 10
-vm "/bin/busybox cat /tmp/wpctl.txt" | tee "$work/wpctl.txt"
+vm "cat /tmp/wpctl.txt" | tee "$work/wpctl.txt"
 grep -q "Sinks:" "$work/wpctl.txt" && grep -qi "analog" "$work/wpctl.txt" ||
-  { echo "WirePlumber found no sound card"; vm "/bin/busybox cat /run/user/alice/session.log"; exit 1; } >&2
+  { echo "WirePlumber found no sound card"; vm "cat /run/user/alice/session.log"; exit 1; } >&2
 echo "sound: PipeWire, its PulseAudio server and WirePlumber run as alice; WirePlumber found the sound card"
 type_line "xkbcomp \$DISPLAY /tmp/x11-keymap.xkb"
-wait_for "^alice .*Xwayland" 120 || { echo "Xwayland did not start"; processes; vm "/bin/busybox cat /run/user/alice/session.log"; exit 1; } >&2
+wait_for "^alice .*Xwayland" 120 || { echo "Xwayland did not start"; processes; vm "cat /run/user/alice/session.log"; exit 1; } >&2
 sleep 10
-vm "/bin/busybox grep -q xkb_keymap /tmp/x11-keymap.xkb" ||
-  { echo "the X program got no keymap"; processes; vm "/bin/busybox cat /run/user/alice/session.log"; exit 1; } >&2
+vm "grep -q xkb_keymap /tmp/x11-keymap.xkb" ||
+  { echo "the X program got no keymap"; processes; vm "cat /run/user/alice/session.log"; exit 1; } >&2
 processes | grep -E "dbus-daemon|pipewire|wireplumber|xwayland-satellite|Xwayland"
 echo "X11: xkbcomp read the display's keymap through xwayland-satellite and Xwayland"
 
@@ -287,19 +294,27 @@ type_line "$second_password"
 sleep 3
 type_line "$second_password"
 sleep 10
-vm "/bin/busybox grep -q '^alice:\\\$6\\\$ruixgate' /etc/shadow" &&
-  { echo "alice's passwd did not change the password"; vm "/bin/busybox ls -l /run/privileged/bin"; exit 1; } >&2
+vm "grep -q '^alice:\\\$6\\\$ruixgate' /etc/shadow" &&
+  { echo "alice's passwd did not change the password"; vm "ls -l /run/privileged/bin"; exit 1; } >&2
 echo "passwd: alice changed their own password"
+type_line "su -c whoami alice > /tmp/su.txt"
+sleep 4
+type_line "$second_password"
+sleep 6
+[[ $(vm "cat /tmp/su.txt; /run/privileged/bin/su -c whoami alice") == $'alice\nalice' ]] ||
+  { echo "su did not run a command"; vm "cat /tmp/su.txt; ls -l /run/privileged/bin"; exit 1; } >&2
+echo "su: asks alice for the new password, and root for none"
+vm "[ ! -e /bin/busybox ]"
 "$ruix" deploy "$gen_b" --target root@127.0.0.1 --port 2222 --identity "$work/clientkey" \
   --ssh-option StrictHostKeyChecking=no --ssh-option UserKnownHostsFile=/dev/null \
   --ssh-option LogLevel=ERROR --secret-key "$work/deploykey" --store "$store" --remote-ruix /sbin/ruix \
   > "$work/deploy.txt" 2>&1 || { cat "$work/deploy.txt" >&2; exit 1; }
 grep -q "switched from $gen_a to $gen_b" "$work/deploy.txt" || { cat "$work/deploy.txt" >&2; exit 1; }
-vm "/bin/busybox grep -q '^alice:\\\$6\\\$ruixgate' /etc/shadow" &&
+vm "grep -q '^alice:\\\$6\\\$ruixgate' /etc/shadow" &&
   { echo "the switch restored the declared password" >&2; exit 1; }
 stop
 start
-[[ $(vm "/bin/busybox hostname") == desktop-b ]] || { echo "the new generation did not boot" >&2; exit 1; }
+[[ $(vm "hostname") == desktop-b ]] || { echo "the new generation did not boot" >&2; exit 1; }
 login "$second_password"
 wait_for "^alice .*niri" 300 || { echo "the changed password did not log in after the reboot"; processes; exit 1; } >&2
 echo "passwords: alice's own passwd change survived ruix system switch and a reboot into the new generation"

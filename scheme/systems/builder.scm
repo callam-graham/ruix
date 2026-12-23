@@ -13,6 +13,7 @@
 (import "../lib/grub.scm")
 (import "../lib/network-security.scm")
 (import "../lib/ruix-self.scm")
+(import "../lib/userland.scm")
 (import "../lib/services/openssh.scm")
 (import "../lib/services/base.scm")
 (import "../lib/services/network.scm")
@@ -25,8 +26,8 @@
   (kernel "linux-6.12.121-server")
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile" "grub-efi-2.14"))
-  (packages (list "core-profile"))
-  (definitions linux-server image-tools grub network-security ruix-self)
+  (packages (list "base-profile"))
+  (definitions linux-server image-tools grub network-security ruix-self userland)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (services
    (list (service dhcp-client-service-type (dhcp-client "eth0"))
@@ -34,7 +35,7 @@
          (service syslog-service-type)
          (service openssh-service-type
                   (openssh-configuration
-                   "core-profile"
+                   "base-profile"
                    (ssh-authorized-keys "ssh-mldsa44-ed25519 AAAAreplace-me example")))
          (service firewall-service-type
                   (firewall-configuration (allow-tcp 22)))

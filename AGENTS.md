@@ -150,8 +150,7 @@ BusyBox). The homelab's system is `scheme/systems/homelab.scm` in the private
 channel. Phase 16 passed its gate (2026-12-11,
 `bootstrap/test-qemu-services.sh` with `RUIX_BWRAP`; `docs/phase16-records/`):
 DHCP, static networking, NTP and syslog service types
-(`scheme/lib/services/base.scm`; `busybox-1.38.0-ntpd` has its own build
-script so the recorded system BusyBox is unchanged), one-shot services,
+(`scheme/lib/services/base.scm`), one-shot services,
 rotated service logs, `check-with` fsck, `ruix system list-generations`,
 `roll-back`, `delete-generations` (boot-partition pruning), `ruix system
 manifest`, channel commits in provenance and the downgrade check
@@ -274,17 +273,33 @@ bus per login, `(session-pipewire)`), X11's client libraries
 Xwayland and xkbcomp (`scheme/lib/xwayland.scm`), xwayland-satellite and
 the Adwaita cursors (`session.scm`), Mesa with LLVM (llvmpipe, iris) and
 GLX, niri's screencasting, `privileged-program-service-type`
-(`services/base.scm`; `steelman` mounts `/run/privileged` without nosuid;
-`%passwd-program` is a passwd-only BusyBox) and `(device-group "snd"
+(`services/base.scm`; `steelman` mounts `/run/privileged` without nosuid) and `(device-group "snd"
 "audio")` in kernel-modules. The evaluator lowers a shared `declarations`
 group once (by its Steel list's address), so libraries included by many
 others do not multiply a module's size. libudev-zero is patched to list sound cards
 and PipeWire not to wait for udev's SOUND_INITIALIZED; kernel modules
 are at /lib/modules through /run/ruix/modules (`/lib` is the profile's,
 in the store; `steelman` refuses activation links into the store).
-Phase 28, a Rust userland, is under way (approved 2026-12-22; steps in the
-roadmap). Step 0: `openssh-service-type` runs sshd without setgroups-shim,
-which only the version 1 manifest gates still use.
+Phase 28, a Rust userland (approved 2026-12-22; `docs/manual/src/shells.md`,
+steps and results in the roadmap): installed systems use `base-profile`
+(`scheme/lib/userland.scm`, C programs in `userland-c.scm`; chain
+`scheme/chains/userland.scm`, CI stage `services`): uutils' tools, dash as
+`/bin/sh`, gawk, tar, gzip, util-linux and iproute2. BusyBox is only in the
+initramfs, in the recorded `core-profile` (version 1 manifest gates) and in
+gates as a test tool. ruix's own programs `ruix-net` (`crates/net`:
+addresses, VLANs, bridges, DHCP) and `ruix-devices` (`crates/devices`:
+modules, uevents) come from the pinned `ruix-base-0.1.0`
+(`scheme/lib/ruix-base.scm`; when moving a pin, also update the copy of the
+archive hash in `scheme/packages/hello-http.scm`). ntpd-rs keeps time over
+NTS, `steelman` writes `/var/log/messages`, and `passwd` (shadow-rs) and
+`su` (sudo-rs) come from `account-programs-service-type`
+(`scheme/lib/services/accounts.scm`). An account's `shell` may name a
+package (Nushell). brush replaces dash when
+`bootstrap/test-posix-shell.sh <brush> <dash>` passes: run it with each
+brush release. `ruix languages` generates the catalog's tables from
+`security/languages.json`; describe a new package there. Tests of packages
+that need other accounts, a network or a full system are skipped by name in
+the recipe, with the reason.
 Prefer Rust projects over C ones, even younger ones; every package that is
 not Rust is listed in `docs/non-rust-packages.md` with its possible
 replacement: update it in the change that adds or removes one.

@@ -101,6 +101,7 @@ cat > "$work/os.scm" <<EOF
 (import "channel:ruix/scheme/lib/python-build-system.scm")
 (import "channel:ruix/scheme/lib/ruix-web.scm")
 (import "channel:ruix/scheme/lib/services/openssh.scm")
+(import "channel:ruix/scheme/lib/userland.scm")
 (import "channel:ruix/scheme/lib/services/base.scm")
 (import "channel:ruix/scheme/lib/services/web.scm")
 (define bb (file-append "busybox-1.38.0" "/bin/busybox"))
@@ -185,7 +186,7 @@ server.serve_forever()
                    "\$B printf 'app.test\\\\n' > \$d/domains && "
                    "\$B chown -R acme:acme \$d && \$B chmod 750 \$d && \$B chmod 640 \$d/*"))))))
 (define gate-definitions
-  (declarations linux-server image-tools glibc-toolchain libraries python-3.13.18-gnu ruix-web))
+  (declarations linux-server image-tools glibc-toolchain libraries python-3.13.18-gnu ruix-web userland))
 (define gate-services
   (append
    (list (service dhcp-client-service-type (dhcp-client "eth0"))

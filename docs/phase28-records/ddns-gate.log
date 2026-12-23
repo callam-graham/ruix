@@ -1,0 +1,23 @@
+Warning: writing to world accessible file.
+Consider setting the umask to 077 and trying again.
+Warning: writing to world accessible file.
+Consider setting the umask to 077 and trying again.
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (23 server(s))
+built 0, substituted 0, reused 11 derivation(s)
+ruix: generation /ruix/store/1e402fd88d68fcaa10af-isp-generation
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (23 server(s))
+built 0, substituted 0, reused 11 derivation(s)
+ruix: generation /ruix/store/f2119a6a7e7afbbcf032-router-generation
+generations: isp 1e402fd88d68fcaa10af60d5a8d639dd3bd931c24624f2a8a83b412abae01001, router f2119a6a7e7afbbcf032fe93713c6ece190c076335482ca36777217997761ca8
+booted isp and router
+dynamic DNS: the router published vpn.gate.test at its WAN address 192.168.2.10 (dyndns2, with its token)
+split-horizon DNS: the router's Unbound answers vpn.gate.test with its LAN address 192.168.10.1
+WireGuard: isp found the router as vpn.gate.test (endpoint 192.168.2.10:51820, set by its watcher); Rosenpass exchanged a key; isp pings 10.8.0.1
+ok
+the router's WAN address is now 192.168.2.20
+dynamic DNS: vpn.gate.test followed it to 192.168.2.20
+moving endpoint: isp's watcher restarted Rosenpass and moved WireGuard's endpoint to 192.168.2.20:51820; a fresh post-quantum key was exchanged and isp pings 10.8.0.1 again, with nothing changed on isp
+ok
+ok
+Phase 25b gate passed
+gate ddns rc=0 289s

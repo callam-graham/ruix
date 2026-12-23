@@ -11,6 +11,7 @@
 # Machines
 
 - [Operating systems and services](systems.md)
+- [Shells and commands](shells.md)
 - [Service isolation: containers and WebAssembly](isolation.md)
 - [Firewall and WireGuard](network.md)
 - [Routers](router.md)

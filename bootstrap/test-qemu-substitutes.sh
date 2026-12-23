@@ -86,6 +86,7 @@ cat > "$work/os.scm" <<EOF
 (import "channel:ruix/scheme/lib/network-security.scm")
 (import "channel:ruix/scheme/lib/ruix-self.scm")
 (import "channel:ruix/scheme/lib/services/openssh.scm")
+(import "channel:ruix/scheme/lib/userland.scm")
 (import "channel:ruix/scheme/lib/services/base.scm")
 (import "channel:ruix/scheme/lib/services/network.scm")
 (import "channel:ruix/scheme/lib/services/hardware.scm")
@@ -96,7 +97,7 @@ cat > "$work/os.scm" <<EOF
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile"))
   (packages (list "core-profile"))
-  (definitions linux-server image-tools network-security ruix-self)
+  (definitions linux-server image-tools network-security ruix-self userland)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (authorized-keys (list "$deploy_pub"))
   (services

@@ -6,10 +6,10 @@
 ;; older than OpenSSH 10.6.
 ;;
 ;;   (service openssh-service-type
-;;            (openssh-configuration "core-profile"
+;;            (openssh-configuration "base-profile"
 ;;                                   (ssh-authorized-keys "ssh-mldsa44-ed25519 AAAA... me")))
 ;;
-;; `profile` provides bin/sh, bin/busybox, bin/ssh-keygen, sbin/sshd and
+;; `profile` provides bin/sh, bin/ssh-keygen, sbin/sshd and
 ;; libexec/sshd-session. sshd sets each login's groups (its account's group
 ;; and supplementary groups) and drops its own for the process that talks to
 ;; people not yet logged in. Other services may extend the service with

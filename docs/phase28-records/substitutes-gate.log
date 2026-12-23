@@ -1,0 +1,12 @@
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (23 server(s))
+built 0, substituted 0, reused 8 derivation(s)
+ruix: generation /ruix/store/ed4e7ea1d6dc047b5f0e-builder-generation
+generation ed4e7ea1d6dc047b5f0e9464c694cde00a3940bf431ba62a6eed79021f904701
+booted the build host
+build host: ruix-daemon runs; module loading is locked (kernel.modules_disabled = 1)
+substitute server: the build host serves signed substitutes of its store (4 info documents)
+client: with the build host's key, nftables and its closure come from the build host: built 0, substituted 1
+client: with another key, the build host's substitutes are refused (no valid signature from a trusted key)
+ok
+Phase 25 substitute gate passed
+gate substitutes rc=0 356s

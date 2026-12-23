@@ -1,0 +1,42 @@
+brush 0.5.0 against dash 0.5.13.6, 2026-12-23
+differs: background and wait
+  candidate: 0
+  candidate: status 0
+  dash:      7
+  dash:      status 0
+differs: EXIT trap in a subshell
+  candidate: in
+  candidate: out
+  candidate: status 0
+  dash:      in
+  dash:      sub
+  dash:      out
+  dash:      status 0
+differs: kill sends SIGTERM
+  candidate: 0
+  candidate: status 0
+  dash:      143
+  dash:      status 0
+differs: kill -TERM
+  candidate: 0
+  candidate: status 0
+  dash:      143
+  dash:      status 0
+differs: TERM trap
+  candidate: status 143
+  dash:      caught
+  dash:      status 5
+differs: TERM trap during wait
+  candidate: status 143
+  dash:      caught
+  dash:      status 5
+differs: TERM trap after a command
+  candidate: status 143
+  dash:      caught
+  dash:      status 5
+differs: ignored signals
+  candidate: status 143
+  dash:      ignored
+  dash:      status 0
+17 as in dash, 8 different
+exit status 1

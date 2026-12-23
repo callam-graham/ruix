@@ -94,6 +94,7 @@ cat > "$work/os.scm" <<EOF
 (import "channel:ruix/scheme/lib/ruix-wasm.scm")
 (import "channel:ruix/scheme/lib/hello-http.scm")
 (import "channel:ruix/scheme/lib/services/openssh.scm")
+(import "channel:ruix/scheme/lib/userland.scm")
 (import "channel:ruix/scheme/lib/services/base.scm")
 (import "channel:ruix/scheme/lib/services/web.scm")
 (import "channel:ruix/scheme/lib/services/wasm.scm")
@@ -114,7 +115,7 @@ cat > "$work/os.scm" <<EOF
                    "\$B printf 'app.test\\\\n' > \$d/domains && "
                    "\$B chown -R acme:acme \$d && \$B chmod 750 \$d && \$B chmod 640 \$d/*"))))))
 (define gate-definitions
-  (declarations linux-server image-tools ruix-web ruix-wasm hello-http))
+  (declarations linux-server image-tools ruix-web ruix-wasm hello-http userland))
 (operating-system
   (host-name "wasm")
   (kernel "linux-6.12.121-server")

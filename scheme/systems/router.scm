@@ -18,6 +18,7 @@
 (import "../lib/image-tools.scm")
 (import "../lib/network-security.scm")
 (import "../lib/network-services.scm")
+(import "../lib/userland.scm")
 (import "../lib/services/openssh.scm")
 (import "../lib/services/base.scm")
 (import "../lib/services/network.scm")
@@ -29,8 +30,8 @@
   (kernel "linux-6.12.121-server")
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile"))
-  (packages (list "core-profile"))
-  (definitions linux-server image-tools network-security network-services)
+  (packages (list "base-profile"))
+  (definitions linux-server image-tools network-security network-services userland)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (services
    (list (service networking-service-type
@@ -65,7 +66,7 @@
          (service syslog-service-type)
          (service openssh-service-type
                   (openssh-configuration
-                   "core-profile"
+                   "base-profile"
                    (ssh-authorized-keys "ssh-mldsa44-ed25519 AAAAreplace-me example")))
          (service firewall-service-type
                   (firewall-configuration

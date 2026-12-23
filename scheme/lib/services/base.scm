@@ -1,146 +1,96 @@
-;; Core system services (Phase 16): networking (static or DHCP), NTP and
-;; system logging, all from BusyBox. Each runs sandboxed with only the
+;; Core system services (Phases 16 and 28): networking (static or DHCP),
+;; NTP and the system log. Each program is written in Rust: ruix-net
+;; (scheme/lib/ruix-base.scm), ntpd-rs (scheme/lib/userland.scm) and
+;; steelman. Add `userland` (scheme/lib/userland.scm) to the operating
+;; system's definitions. Each service runs sandboxed with only the
 ;; capabilities it needs.
 ;;
 ;;   (service dhcp-client-service-type (dhcp-client "eth0"))
 ;;   (service static-networking-service-type
 ;;            (static-networking "eth0" "192.168.1.10/24" "192.168.1.1" (list "192.168.1.1")))
-;;   (service ntp-service-type (ntp-configuration (list "pool.ntp.org")))
+;;   (service ntp-service-type)
 ;;   (service syslog-service-type)
-;;
-;; Privileged programs (Phase 27): set-user-ID root copies of store
-;; programs in /run/privileged/bin, remade at every activation (steelman
-;; mounts /run/privileged without nosuid at boot; the store has no
-;; set-user-ID files). %passwd-program lets people change their own
-;; passwords (a BusyBox with only passwd):
-;;
-;;   (service privileged-program-service-type (list %passwd-program))
-;;
-;; Other services may extend it with lists of (privileged-program name file).
-;; Put /run/privileged/bin first on PATH (the desktop session does).
 ;;
 ;; The networking services are named "networking", so others can require
 ;; it: (requirement "networking"). DNS servers go to /run/ruix/net/resolv.conf,
 ;; which /etc/resolv.conf points at.
+;;
+;; Privileged programs (Phase 27): set-user-ID root copies of store
+;; programs in /run/privileged/bin, remade at every activation (steelman
+;; mounts /run/privileged without nosuid at boot; the store has no
+;; set-user-ID files):
+;;
+;;   (service privileged-program-service-type
+;;            (list (privileged-program "name" (file-append "package" "/bin/name"))))
+;;
+;; Other services may extend it with such lists. Put /run/privileged/bin
+;; first on PATH (the desktop session does). passwd and su:
+;; account-programs-service-type (scheme/lib/services/accounts.scm).
 
-(define base-busybox "busybox-1.38.0")
-(define (%busybox) (file-append base-busybox "/bin/busybox"))
+(define (%ruix-net) (file-append "ruix-base-0.1.0" "/bin/ruix-net"))
 
 (define (privileged-program name file)
   (list "privileged-program" (string-field "program name" name) (string-field "program file" file)))
-(define %passwd-program
-  (privileged-program "passwd" (file-append "busybox-1.38.0-passwd" "/bin/passwd")))
 (define %privileged-bin "/run/privileged/bin")
-;; Copied under a temporary name and renamed, so the program is never
-;; there without its owner and mode.
+;; steelman copies the program under a temporary name and renames it, so it
+;; is never there without its owner and mode (2541 is 4755 in octal).
 (define (%privileged-activation program)
-  (let ((name (cadr program))
-        (file (caddr program))
-        (bb (%busybox))
-        (new (string-append %privileged-bin "/." (cadr program) ".new")))
-    (activation-program
-     (string-append "privileged-" name)
-     (list bb "sh" "-c"
-           (string-append "set -e; " bb " mkdir -p " %privileged-bin "; "
-                          bb " cp " file " " new "; "
-                          bb " chown 0:0 " new "; "
-                          bb " chmod 4755 " new "; "
-                          bb " mv -f " new " " %privileged-bin "/" name)))))
+  (activation-copy (caddr program) (string-append %privileged-bin "/" (cadr program)) 2541
+                   (owner "root") (group "root")))
+(define (%privileged-activations programs)
+  (cons (create-directory %privileged-bin 493) (map %privileged-activation programs)))
 (define privileged-program-service-type
   (service-type
    "privileged-programs"
-   (list (service-extension activation-service-type
-           (lambda (programs) (map %privileged-activation programs))))
+   (list (service-extension activation-service-type %privileged-activations))
    %concatenate
    (lambda (programs extra) (append programs extra))
    (list)))
 
-;; /etc/resolv.conf links to a file the networking service may write.
-(define (%resolver-activation)
-  (list (create-directory "/run/ruix/net" 493)
-        (activation-link "/run/ruix/net/resolv.conf" "/etc/resolv.conf")))
+;; NTP with ntpd-rs: it sets the clock as the ntp account (uid 123), keeping
+;; only CAP_SYS_TIME.
+;;
+;;   (service ntp-service-type)                     the servers below
+;;   (service ntp-service-type
+;;            (ntp-configuration (list "nts.example.org")
+;;                               (plain-ntp-servers "192.168.1.1")))
+;;
+;; Servers are asked over NTS (RFC 8915), which authenticates the time they
+;; give; the servers' certificates are checked against ca-certificates'.
+;; (plain-ntp-servers ...) adds servers without it, whose answers anyone
+;; on the path can forge: for a server of your own network, say. ntpd-rs
+;; changes the clock when most servers agree. A machine without a
+;; battery-backed clock starts from the time steelman last saved, so the
+;; certificates are valid when it asks. (nts-certificate-authority FILE)
+;; checks the servers against another PEM file (one's own authority).
+(define (plain-ntp-servers . servers) (%option "plain-servers" servers))
+(define (nts-certificate-authority file) (%option "nts-authority" (string-field "certificate file" file)))
+(define (ntp-configuration servers . options)
+  (list "ntp-configuration" (list-field "NTS servers" servers) (%options "ntp-configuration" options)))
+(define %default-nts-servers
+  ;; Three must agree: any two may be out of reach (some networks drop
+  ;; packets as large as NTS's to port 123), and no operator has three.
+  (list "time.cloudflare.com" "nts.netnod.se" "virginia.time.system76.com" "paris.time.system76.com"
+        "ntppool2.time.nl"))
 
-;; Static networking: `address` is "a.b.c.d/prefix".
-(define (static-networking interface address gateway nameservers)
-  (list "static-networking" interface address gateway nameservers))
-
-(define static-networking-service-type
-  (service-type
-   "static-networking"
-   (list
-    (service-extension steelman-root-service-type
-      (lambda (c)
-        (let ((bb (%busybox)) (interface (list-ref c 1)))
-          (list (steelman-service "networking"
-                  (list bb "sh" "-c"
-                        (string-append
-                         bb " ip link set lo up && "
-                         bb " ip link set " interface " up && "
-                         bb " ip addr add " (list-ref c 2) " dev " interface " && "
-                         (if (equal? (list-ref c 3) "") ""
-                             (string-append bb " ip route add default via " (list-ref c 3) " && "))
-                         bb " printf '" (apply string-append
-                                               (map (lambda (n) (string-append "nameserver " n "\\n"))
-                                                    (list-ref c 4)))
-                         "' > /run/ruix/net/resolv.conf"))
-                  (user "root") (capabilities "net_admin") (writable-paths "/run/ruix/net")
-                  (one-shot)
-                  (stop-command bb "sh" "-c"
-                                (string-append bb " ip addr flush dev " interface "; "
-                                               bb " ip link set " interface " down")))))))
-    (service-extension activation-service-type (lambda (c) (%resolver-activation))))
-   (%refuse-extensions "static-networking")
-   (%refuse-extensions "static-networking")
-   (list)))
-
-;; DHCP with BusyBox's udhcpc; its script applies the lease.
-(define (dhcp-client interface) (list "dhcp-client" interface))
-
-(define (%udhcpc-script)
-  (let ((bb (%busybox)))
-    (string-append
-     "#!" bb " sh\n"
-     "# Applies udhcpc's lease (written by ruix's dhcp-client-service-type).\n"
-     "B=" bb "\n"
-     "case \"$1\" in\n"
-     "  deconfig)\n"
-     "    $B ip addr flush dev \"$interface\"\n"
-     "    $B ip link set \"$interface\" up ;;\n"
-     "  bound|renew)\n"
-     "    $B ip addr flush dev \"$interface\"\n"
-     "    $B ip addr add \"$ip/${mask:-24}\" dev \"$interface\"\n"
-     "    if [ -n \"$router\" ]; then\n"
-     "      while $B ip route del default 2>/dev/null; do :; done\n"
-     "      for r in $router; do $B ip route add default via \"$r\" dev \"$interface\"; break; done\n"
-     "    fi\n"
-     "    : > /run/ruix/net/resolv.conf.new\n"
-     "    for d in $dns; do echo \"nameserver $d\" >> /run/ruix/net/resolv.conf.new; done\n"
-     "    $B mv /run/ruix/net/resolv.conf.new /run/ruix/net/resolv.conf ;;\n"
-     "esac\n")))
-
-(define dhcp-client-service-type
-  (service-type
-   "dhcp-client"
-   (list
-    (service-extension steelman-root-service-type
-      (lambda (c)
-        (let ((bb (%busybox)))
-          (list (steelman-service "networking"
-                  (list bb "udhcpc" "-f" "-i" (cadr c) "-s" "/etc/ruix/udhcpc.script")
-                  (user "root") (capabilities "net_admin" "net_raw" "net_bind_service")
-                  (writable-paths "/run/ruix/net"))))))
-    (service-extension etc-service-type
-      (lambda (c) (list (etc-file "/etc/ruix/udhcpc.script" (%udhcpc-script) 493))))
-    (service-extension activation-service-type
-      (lambda (c) (cons (activation-program "lo-up" (list (%busybox) "ip" "link" "set" "lo" "up"))
-                        (%resolver-activation)))))
-   (%refuse-extensions "dhcp-client")
-   (%refuse-extensions "dhcp-client")
-   (list)))
-
-;; NTP with BusyBox's ntpd (the busybox-1.38.0-ntpd package): it sets the
-;; clock as the ntp account (uid 123), keeping only CAP_SYS_TIME.
-(define (ntp-configuration servers) (list "ntp-configuration" servers))
+(define (%ntp-toml c)
+  (let* ((nts (list-ref c 1))
+         (plain (%get (list-ref c 2) "plain-servers" (list)))
+         (count (+ (length nts) (length plain)))
+         (source (lambda (mode)
+                   (lambda (server)
+                     (string-append "\n[[source]]\nmode = \"" mode "\"\naddress = \"" server "\"\n")))))
+    (if (= count 0)
+        (error "ntp-configuration: no servers")
+        (string-append
+         "# Written by ruix's ntp-service-type (scheme/lib/services/base.scm).\n"
+         "[observability]\n"
+         "log-level = \"info\"\n"
+         "observation-path = \"/run/ntpd-rs/observe\"\n"
+         "\n[synchronization]\n"
+         "minimum-agreeing-sources = " (cond ((< count 3) "1") ((= count 3) "2") (else "3")) "\n"
+         (apply string-append (map (source "nts") nts))
+         (apply string-append (map (source "server") plain))))))
 
 (define ntp-service-type
   (service-type
@@ -149,36 +99,36 @@
     (service-extension steelman-root-service-type
       (lambda (c)
         (list (steelman-service "ntpd"
-                (append (list (file-append "busybox-1.38.0-ntpd" "/bin/busybox") "ntpd" "-n")
-                        (apply append (map (lambda (s) (list "-p" s)) (cadr c))))
-                (user "ntp") (capabilities "sys_time") (requirement "networking")))))
+                (list (file-append "ntpd-rs-1.9.0" "/bin/ntp-daemon") "--config" "/etc/ntpd-rs/ntp.toml")
+                (user "ntp") (capabilities "sys_time")
+                (writable-paths "/run/ntpd-rs")
+                (environment-variables
+                 (list (list "SSL_CERT_FILE"
+                             (%get (list-ref c 2) "nts-authority"
+                                   (file-append "ca-certificates-2026-12-03" "/etc/ssl/certs/ca-certificates.crt")))))
+                (requirement "networking")))))
+    (service-extension etc-service-type
+      (lambda (c) (list (etc-file "/etc/ntpd-rs/ntp.toml" (%ntp-toml c)))))
+    (service-extension activation-service-type
+      (lambda (c) (list (create-directory "/run/ntpd-rs" 493 (owner "ntp") (group "ntp")))))
     (service-extension account-service-type
       (lambda (c) (list (user-group "ntp" 123) (user-account "ntp" 123 "ntp" "/var/empty")))))
    (%refuse-extensions "ntp")
    (%refuse-extensions "ntp")
-   (ntp-configuration (list "pool.ntp.org"))))
+   (ntp-configuration %default-nts-servers)))
 
-;; System logging: syslogd writes /var/log/messages, rotated at `size`
-;; KiB with `keep` old files; klogd forwards the kernel's messages.
+;; The system log: steelman writes what programs send to /dev/log, and the
+;; kernel's messages, to /var/log/messages, rotated at `size` KiB with
+;; `keep` old files (messages.1 is the newest). A service's own output is
+;; in its log (`ruix system log`), not here.
 (define (syslog-configuration size keep) (list "syslog-configuration" size keep))
 
 (define syslog-service-type
   (service-type
    "syslog"
    (list
-    (service-extension steelman-root-service-type
-      (lambda (c)
-        (let ((bb (%busybox)))
-          ;; syslogd creates /dev/log; as root without capabilities it can
-          ;; write only the root-owned /dev and /var/log.
-          (list (steelman-service "syslogd"
-                  (list bb "syslogd" "-n" "-O" "/var/log/messages"
-                        "-s" (number->string (list-ref c 1)) "-b" (number->string (list-ref c 2)))
-                  (user "root") (writable-paths "/dev" "/var/log"))
-                (steelman-service "klogd" (list bb "klogd" "-n")
-                  (user "root") (capabilities "syslog") (requirement "syslogd"))))))
-    (service-extension activation-service-type
-      (lambda (c) (list (create-directory "/var/log" 493)))))
+    (service-extension system-log-service-type
+      (lambda (c) (list (list (* 1024 (list-ref c 1)) (list-ref c 2))))))
    (%refuse-extensions "syslog")
    (%refuse-extensions "syslog")
    (syslog-configuration 1024 3)))
@@ -203,7 +153,8 @@
 ;; "wan", so a rename never collides with another interface), creates
 ;; bridges and VLANs, adds addresses, brings the links up and adds routes.
 ;; Each interface with (interface-dhcp) gets its own DHCP client service,
-;; "dhcp-<interface>", which sets the default route from the lease; it
+;; "dhcp-<interface>", which sets the default route from the lease and
+;; keeps the last address over a restart; it
 ;; writes the lease's DNS servers to resolv.conf only when the
 ;; configuration has no name-servers. With (ip-forwarding) the machine
 ;; forwards IPv4 and IPv6 (the firewall still decides what passes), and
@@ -249,137 +200,88 @@
   (let ((found (%net-items c "name-servers"))) (if (null? found) (list) (cadr (car found)))))
 (define (%net-forwarding? c) (not (null? (%net-items c "ip-forwarding"))))
 
-(define (%networking-up c)
-  (let ((bb (%busybox)))
+;; The configuration file ruix-net reads (crates/net/src/config.rs).
+(define (%net-conf c)
+  (let ((line (lambda words (string-append (string-join words " ") "\n"))))
     (string-append
-     "set -e; B=" bb "; "
-     ;; Wait (up to 10 seconds) for a physical interface to appear.
-     "wait_for() { i=0; while [ ! -e \"/sys/class/net/$1\" ]; do i=$((i+1)); "
-     "[ $i -le 50 ] || { echo \"networking: no interface $1\" >&2; return 1; }; $B sleep 0.2; done; }; "
-     "rename() { i=0; while :; do for d in /sys/class/net/*; do n=${d##*/}; "
-     "if [ \"$($B cat $d/address)\" = \"$2\" ]; then "
-     "if [ \"$n\" != \"$1\" ]; then $B ip link set dev \"$n\" down; $B ip link set dev \"$n\" name \"$1\"; fi; return 0; fi; done; "
-     "i=$((i+1)); [ $i -le 50 ] || { echo \"networking: no interface has MAC $2\" >&2; return 1; }; $B sleep 0.2; done; }; "
-     "$B ip link set lo up; "
-     (if (%net-forwarding? c)
-         "echo 1 > /proc/sys/net/ipv4/ip_forward; echo 1 > /proc/sys/net/ipv6/conf/all/forwarding; "
-         "")
+     "# Written by ruix's networking services (scheme/lib/services/base.scm).\n"
+     (if (%net-forwarding? c) "forwarding\n" "")
      (apply string-append
             (map (lambda (i)
-                   (let* ((name (list-ref i 1)) (mac (%get (list-ref i 2) "mac" "")))
-                     (if (equal? mac "")
-                         (string-append "wait_for " name "; ")
-                         (string-append "rename " name " " mac "; "))))
+                   (let ((mac (%get (list-ref i 2) "mac" "")))
+                     (if (equal? mac "") (line "interface" (list-ref i 1)) (line "interface" (list-ref i 1) mac))))
                  (%net-items c "network-interface")))
      (apply string-append
-            (map (lambda (b)
-                   (string-append
-                    "$B ip link delete " (list-ref b 1) " 2>/dev/null || true; "
-                    "$B ip link add name " (list-ref b 1) " type bridge; "
-                    (apply string-append
-                           (map (lambda (m) (string-append "wait_for " m "; $B ip link set dev " m " master "
-                                                           (list-ref b 1) "; $B ip link set dev " m " up; "))
-                                (list-ref b 2)))))
+            (map (lambda (b) (apply line (append (list "bridge" (list-ref b 1)) (list-ref b 2))))
                  (%net-items c "network-bridge")))
      (apply string-append
-            (map (lambda (v)
-                   (string-append
-                    "$B ip link delete " (list-ref v 1) " 2>/dev/null || true; "
-                    "$B ip link add link " (list-ref v 2) " name " (list-ref v 1)
-                    " type vlan id " (number->string (list-ref v 3)) "; "))
+            (map (lambda (v) (line "vlan" (list-ref v 1) (list-ref v 2) (number->string (list-ref v 3))))
                  (%net-items c "network-vlan")))
      (apply string-append
             (map (lambda (l)
                    (let ((name (car l)) (o (cadr l)))
                      (string-append
-                      (let ((m (%get o "mtu" 0)))
-                        (if (equal? m 0) "" (string-append "$B ip link set dev " name " mtu " (number->string m) "; ")))
-                      "$B ip address flush dev " name "; "
-                      (apply string-append
-                             (map (lambda (a) (string-append "$B ip address add " a " dev " name "; "))
-                                  (%get o "addresses" (list))))
-                      (if (and (%net-forwarding? c) (equal? (%get o "dhcp" 0) 1))
-                          (string-append "echo 2 > /proc/sys/net/ipv6/conf/" name "/accept_ra; ")
-                          "")
-                      "$B ip link set dev " name " up; ")))
+                      (let ((m (%get o "mtu" 0))) (if (equal? m 0) "" (line "mtu" name (number->string m))))
+                      (apply string-append (map (lambda (a) (line "address" name a)) (%get o "addresses" (list))))
+                      (if (equal? (%get o "dhcp" 0) 1) (line "dhcp" name) ""))))
                  (%net-links c)))
      (apply string-append
-            (map (lambda (r)
-                   (string-append "$B ip route replace " (list-ref r 1) " via " (list-ref r 2) "; "))
-                 (%net-items c "network-route")))
-     (if (null? (%net-servers c))
-         ""
-         (string-append
-          "$B printf '" (apply string-append (map (lambda (n) (string-append "nameserver " n "\\n")) (%net-servers c)))
-          "' > /run/ruix/net/resolv.conf; ")))))
+            (map (lambda (r) (line "route" (list-ref r 1) (list-ref r 2))) (%net-items c "network-route")))
+     (apply string-append (map (lambda (n) (line "nameserver" n)) (%net-servers c))))))
 
-(define (%networking-down c)
-  (let ((bb (%busybox)))
-    (string-append
-     "B=" bb "; "
-     (apply string-append
-            (map (lambda (n) (string-append "$B ip link delete " n " 2>/dev/null; "))
-                 (append (map (lambda (v) (list-ref v 1)) (%net-items c "network-vlan"))
-                         (map (lambda (b) (list-ref b 1)) (%net-items c "network-bridge")))))
-     (apply string-append
-            (map (lambda (i) (string-append "$B ip address flush dev " (list-ref i 1) " 2>/dev/null; "
-                                            "$B ip link set dev " (list-ref i 1) " down 2>/dev/null; "))
-                 (%net-items c "network-interface")))
-     "true")))
-
-;; udhcpc's script for one interface; `dns?`: write the lease's DNS
-;; servers to resolv.conf.
-(define (%udhcpc-interface-script dns?)
-  (let ((bb (%busybox)))
-    (string-append
-     "#!" bb " sh\n"
-     "# Applies udhcpc's lease (written by ruix's networking-service-type).\n"
-     "B=" bb "\n"
-     "case \"$1\" in\n"
-     "  deconfig)\n"
-     "    $B ip -4 addr flush dev \"$interface\"\n"
-     "    $B ip link set \"$interface\" up ;;\n"
-     "  bound|renew)\n"
-     "    $B ip -4 addr flush dev \"$interface\"\n"
-     "    $B ip addr add \"$ip/${mask:-24}\" dev \"$interface\"\n"
-     "    if [ -n \"$router\" ]; then\n"
-     "      while $B ip -4 route del default dev \"$interface\" 2>/dev/null; do :; done\n"
-     "      for r in $router; do $B ip route add default via \"$r\" dev \"$interface\"; break; done\n"
-     "    fi\n"
-     (if dns?
-         (string-append
-          "    : > /run/ruix/net/resolv.conf.new\n"
-          "    for d in $dns; do echo \"nameserver $d\" >> /run/ruix/net/resolv.conf.new; done\n"
-          "    $B mv /run/ruix/net/resolv.conf.new /run/ruix/net/resolv.conf ;;\n")
-         "    ;;\n")
-     "esac\n")))
-
-(define networking-service-type
+;; A networking service type whose value `convert` turns into a
+;; networking-configuration.
+(define (%networking-type type-name convert default-value)
   (service-type
-   "networking"
+   type-name
    (list
     (service-extension steelman-root-service-type
-      (lambda (c)
-        (let ((bb (%busybox)))
+      (lambda (v)
+        (let ((c (convert v)))
           (cons (steelman-service "networking"
-                  (list bb "sh" "-c" (%networking-up c))
+                  (list (%ruix-net) "up" "/etc/ruix/network.conf")
                   (user "root") (capabilities "net_admin")
                   (writable-paths "/run/ruix/net" "/proc/sys/net")
                   (one-shot)
-                  (stop-command bb "sh" "-c" (%networking-down c)))
+                  (stop-command (%ruix-net) "down" "/etc/ruix/network.conf"))
                 (map (lambda (name)
+                       ;; It gives up all but CAP_NET_ADMIN once its
+                       ;; sockets are open.
                        (steelman-service (string-append "dhcp-" name)
-                         (list bb "udhcpc" "-f" "-i" name "-s" (string-append "/etc/ruix/udhcpc-" name ".script"))
+                         (append (list (%ruix-net) "dhcp" name)
+                                 (if (null? (%net-servers c)) (list) (list "--no-dns")))
                          (user "root") (capabilities "net_admin" "net_raw" "net_bind_service")
                          (writable-paths "/run/ruix/net") (requirement "networking")))
                      (%net-dhcp-links c))))))
     (service-extension etc-service-type
-      (lambda (c)
-        (map (lambda (name)
-               (etc-file (string-append "/etc/ruix/udhcpc-" name ".script")
-                         (%udhcpc-interface-script (null? (%net-servers c))) 493))
-             (%net-dhcp-links c))))
-    (service-extension activation-service-type (lambda (c) (%resolver-activation))))
-   (%refuse-extensions "networking")
-   (%refuse-extensions "networking")
-   (networking-configuration)))
+      (lambda (v) (list (etc-file "/etc/ruix/network.conf" (%net-conf (convert v))))))
+    ;; /etc/resolv.conf links to a file the networking services may write.
+    (service-extension activation-service-type
+      (lambda (v) (list (create-directory "/run/ruix/net" 493)
+                        (activation-link "/run/ruix/net/resolv.conf" "/etc/resolv.conf")))))
+   (%refuse-extensions type-name)
+   (%refuse-extensions type-name)
+   default-value))
+
+(define networking-service-type
+  (%networking-type "networking" (lambda (c) c) (networking-configuration)))
+
+;; One interface with DHCP.
+(define (dhcp-client interface) (list "dhcp-client" interface))
+(define dhcp-client-service-type
+  (%networking-type "dhcp-client"
+                    (lambda (c) (networking-configuration (network-interface (cadr c) (interface-dhcp))))
+                    (list)))
+
+;; One interface with a static address, "a.b.c.d/prefix"; no gateway is "".
+(define (static-networking interface address gateway nameservers)
+  (list "static-networking" interface address gateway nameservers))
+(define static-networking-service-type
+  (%networking-type "static-networking"
+                    (lambda (c)
+                      (apply networking-configuration
+                             (append
+                              (list (network-interface (list-ref c 1) (interface-addresses (list-ref c 2))))
+                              (if (equal? (list-ref c 3) "") (list) (list (network-route "default" (list-ref c 3))))
+                              (if (null? (list-ref c 4)) (list) (list (apply name-servers (list-ref c 4)))))))
+                    (list)))

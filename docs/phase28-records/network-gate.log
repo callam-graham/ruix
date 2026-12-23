@@ -1,0 +1,21 @@
+Warning: writing to world accessible file.
+Consider setting the umask to 077 and trying again.
+Warning: writing to world accessible file.
+Consider setting the umask to 077 and trying again.
+keys: WireGuard a cDocnJ6WCHQny1QqS/tIlmErWFu/pd+pwXflqwphUB8=, b bYXcTlQiAE3myz1ZDa3OipR6ZhaWUNrv32fkn/IWZmo=; Rosenpass public keys of 524160 bytes
+built 0, substituted 0, reused 10 derivation(s)
+ruix: generation /ruix/store/f37c98ed14f498c28a5d-a-generation
+built 0, substituted 0, reused 10 derivation(s)
+ruix: generation /ruix/store/9d9ce20f8169427c9032-b-generation
+generations: a f37c98ed14f498c28a5d3097c7937a5365ce5abe78b31c6976b4d5db040c8e6b, b 9d9ce20f8169427c9032e2e98b21ab437ef32df1b208244955d3d7eb15c2e575
+booted a and b
+firewall: a's ruleset is loaded (input policy drop; SSH on eth0 and wg0; WireGuard's and Rosenpass's UDP ports from their service type); the fallback ruleset is valid
+firewall: b pings a over the LAN, but a's SSH port does not answer there (dropped and logged: ruix-firewall: IN=eth1 OUT= MAC=52:54:00:77:00:01:52:54:00:77:00:02:08:00 SRC=19...)
+WireGuard: wg0 is up on both, but b's Rosenpass key is not the one a knows: no key is exchanged, each side keeps its own random preshared key, and no traffic passes
+ok
+Rosenpass: a and b exchanged a post-quantum key, now WireGuard's preshared key on both sides; b pings a through wg0 and a's SSH port answers there; rosenpass runs as uid 124 with only CAP_NET_ADMIN
+Rosenpass: the preshared key was replaced on both sides, and the tunnel still carries traffic
+ok
+ok
+Phase 24 network gate passed
+gate network rc=0 298s

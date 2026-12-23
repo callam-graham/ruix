@@ -12,10 +12,10 @@
 ;; /lib/modules points at the kernel's modules (read-only, in the store),
 ;; through /run/ruix/modules, which the system profile's lib/modules names
 ;; (desktop-profile has it; /lib is the profile's lib),
-;; /sbin/modprobe is BusyBox's (the kernel runs it for modules it asks for
-;; itself), and the kernel loads firmware from the firmware package. The service
+;; /sbin/modprobe is ruix-devices (crates/devices, in ruix-base-0.1.0; the
+;; kernel runs it for modules it asks for itself), and the kernel loads firmware from the firmware package. The service
 ;; "kernel-modules" loads the module of every device present at boot (by
-;; its modalias, with BusyBox's modprobe), then those listed in
+;; its modalias), then those listed in
 ;; load-modules, and keeps running to load the modules of devices plugged
 ;; in later (kernel uevents). It runs as root with only CAP_SYS_MODULE.
 ;; The kernel argument and the operating-system's kernel must name the
@@ -39,7 +39,6 @@
 ;;
 ;;   (service kernel-firmware-service-type "linux-firmware-net-20261124")
 
-(define hardware-busybox "busybox-1.38.0")
 
 (define (kernel-firmware package) (%option "firmware" (%package-name package)))
 (define (load-modules . names) (%option "load" names))
@@ -51,47 +50,10 @@
         (%options "kernel-modules-configuration" options)))
 
 (define (%firmware-activation package)
-  (list (activation-program "kernel-firmware"
-          (list (file-append hardware-busybox "/bin/busybox") "sh" "-c"
-                (string-append "printf %s " (file-append package "/lib/firmware")
-                               " > /sys/module/firmware_class/parameters/path")))))
+  (list (kernel-setting "/sys/module/firmware_class/parameters/path" (file-append package "/lib/firmware"))))
 
-;; The uevent handler: load the module of a device being added.
 (define (%device-groups c)
   (map caddr (filter (lambda (o) (equal? (cadr o) "device-group")) (list-ref c 2))))
-(define (%hotplug-script c)
-  (let ((bb (file-append hardware-busybox "/bin/busybox")))
-    (string-append
-     "#!" bb " sh\n"
-     "# Written by ruix's kernel-modules-service-type: loads the modules of\n"
-     "# devices the kernel reports (BusyBox's uevent sets ACTION, MODALIAS and\n"
-     "# DEVNAME), and gives device files to their groups (device-group).\n"
-     (apply string-append
-            (map (lambda (g)
-                   (string-append
-                    "case \"$ACTION:$DEVNAME\" in add:" (car g) "/*) "
-                    bb " chgrp " (cadr g) " \"/dev/$DEVNAME\" && " bb " chmod 660 \"/dev/$DEVNAME\" ;; esac\n"))
-                 (%device-groups c)))
-     "[ \"$ACTION\" = add ] && [ -n \"$MODALIAS\" ] && exec " bb " modprobe -q \"$MODALIAS\"\n"
-     "exit 0\n")))
-
-(define (%modules-start c)
-  (let ((bb (file-append hardware-busybox "/bin/busybox"))
-        (extra (%get (list-ref c 2) "load" (list))))
-    (string-append
-     ;; Coldplug: every device's modalias, each module once.
-     bb " find /sys/devices -name modalias -type f | " bb " xargs " bb " cat 2>/dev/null"
-     " | " bb " sort -u | " bb " xargs -n 1 " bb " modprobe -q 2>/dev/null; "
-     (if (null? extra)
-         ""
-         (string-append bb " modprobe -a " (string-join extra " ") "; "))
-     ;; Device files made while the modules loaded.
-     (apply string-append
-            (map (lambda (g)
-                   (string-append bb " find /dev/" (car g) " -type c -exec " bb " chgrp " (cadr g)
-                                  " {} + -exec " bb " chmod 660 {} + 2>/dev/null; "))
-                 (%device-groups c)))
-     "exec " bb " uevent /etc/ruix/hotplug")))
 
 (define kernel-modules-service-type
   (service-type
@@ -107,14 +69,14 @@
                  ;; The kernel loads modules it needs itself (a sound card's
                  ;; codec drivers, file systems, crypto) by running
                  ;; /sbin/modprobe.
-                 (activation-link (file-append hardware-busybox "/bin/busybox") "/sbin/modprobe"))
+                 (activation-link (file-append "ruix-base-0.1.0" "/bin/modprobe") "/sbin/modprobe"))
            (if (equal? firmware "") (list) (%firmware-activation firmware))))))
-    (service-extension etc-service-type
-      (lambda (c) (list (etc-file "/etc/ruix/hotplug" (%hotplug-script c) 493))))
     (service-extension steelman-root-service-type
       (lambda (c)
         (list (steelman-service "kernel-modules"
-                (list (file-append hardware-busybox "/bin/busybox") "sh" "-c" (%modules-start c))
+                (append (list (file-append "ruix-base-0.1.0" "/bin/ruix-devices") "run")
+                        (apply append (map (lambda (m) (list "--load" m)) (%get (list-ref c 2) "load" (list))))
+                        (apply append (map (lambda (g) (list "--group" (car g) (cadr g))) (%device-groups c))))
                 (user "root")
                 (if (null? (%device-groups c))
                     (capabilities "sys_module")
@@ -132,9 +94,7 @@
    (list
     (service-extension activation-service-type
       (lambda (c)
-        (list (activation-program "kernel-module-lock"
-                (list (file-append hardware-busybox "/bin/busybox") "sh" "-c"
-                      "echo 1 > /proc/sys/kernel/modules_disabled"))))))
+        (list (kernel-setting "/proc/sys/kernel/modules_disabled" "1")))))
    (%refuse-extensions "kernel-module-lock")
    (%refuse-extensions "kernel-module-lock")
    (list)))

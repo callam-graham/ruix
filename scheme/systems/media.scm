@@ -6,6 +6,7 @@
 (import "../lib/image-tools.scm")
 (import "../lib/ruix-web.scm")
 (import "../lib/selah.scm")
+(import "../lib/userland.scm")
 (import "../lib/services/openssh.scm")
 (import "../lib/services/base.scm")
 (import "../lib/services/web.scm")
@@ -17,8 +18,8 @@
   (kernel "linux-6.12.121-server")
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile"))
-  (packages (list "core-profile"))
-  (definitions linux-server image-tools ruix-web selah)
+  (packages (list "base-profile"))
+  (definitions linux-server image-tools ruix-web selah userland)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")
                       (file-system "/srv/media" "LABEL=MEDIA" "ext4"
                                    (mount-options "ro") (create-mount-point))))
@@ -28,7 +29,7 @@
          (service syslog-service-type)
          (service openssh-service-type
                   (openssh-configuration
-                   "core-profile"
+                   "base-profile"
                    (ssh-authorized-keys "ssh-mldsa44-ed25519 AAAAreplace-me example")))
          (service selah-service-type
                   (selah-configuration

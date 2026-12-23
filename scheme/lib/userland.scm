@@ -209,7 +209,7 @@ ln -s diffutils \"${PREFIX}/bin/cmp\"
                  (source-directory "sed-0.3.0")
                  (patches sed-advisories-patch sed-musl-tests-patch)))
 
-;; /bin/sh until brush has passed its trial (C; docs/non-rust-packages.md).
+;; /bin/sh until brush passes bootstrap/test-posix-shell.sh (C; docs/non-rust-packages.md).
 ;; dash has no test suite.
 (define dash
   (gnu-package "dash-0.5.13.6" "dash-0.5.13.6.tar.gz"
@@ -346,7 +346,7 @@ ln -s diffutils \"${PREFIX}/bin/cmp\"
         (list "findutils" "uutils-findutils-0.11.0") (list "diffutils" "uutils-diffutils-0.6.0")
         (list "grep" "uutils-grep-0.2.0") (list "sed" "uutils-sed-0.3.0")
         (list "edit" "edit-2.0.0") (list "procs" "procs-0.14.12")
-        (list "gawk" "gawk-5.4.2") (list "tar" "tar-1.35") (list "gzip" "gzip-1.15")
+        (list "gawk" "gawk-5.4.2") (list "tar" "tar-1.35") (list "gzip" gzip-package)
         (list "util-linux" util-linux-package) (list "iproute2" iproute2-package)
         (list "ruix-base" ruix-base-package) (list "ntpd-rs" ntpd-rs-package)))
 (define base-profile (system-profile "base-profile" base-profile-links base-profile-packages))

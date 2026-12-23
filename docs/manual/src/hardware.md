@@ -47,10 +47,10 @@ operating-system's kernel.
 - `/lib/modules` points at the kernel's modules, read-only in the store:
   `/lib` is the system profile's `lib`, whose `modules` link names
   `/run/ruix/modules`, which activation points at the kernel's
-  (`desktop-profile` has the link; a system profile built with
-  `system-profile` gets it from `(list "lib/modules" "" "/run/ruix/modules")`).
+  (`base-profile` and `desktop-profile` have the link; a system profile
+  built with `system-profile` from other links gets it from `(list "lib/modules" "" "/run/ruix/modules")`).
   Activation never writes through a link into the store.
-- `/sbin/modprobe` is BusyBox's: the kernel runs it to load modules it
+- `/sbin/modprobe` is ruix's own (`crates/devices`): the kernel runs it to load modules it
   needs itself (a sound card's codec drivers, say).
 - The service `kernel-modules` loads the module of every device present
   at boot, then those in `load-modules`. It keeps running to load the

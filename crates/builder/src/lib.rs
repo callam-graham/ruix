@@ -519,14 +519,65 @@ pub fn execute_operations(
     Ok(())
 }
 
-fn keep_or_temp() -> Result<tempfile::TempDir, Error> {
+/// A build's `/tmp`, removed when the build ends. Builds (test suites
+/// mostly) leave directories without permissions in it, which would stop
+/// the removal halfway.
+struct BuildTree(Option<tempfile::TempDir>);
+
+impl BuildTree {
+    fn path(&self) -> &Path {
+        self.0
+            .as_ref()
+            .expect("the tree is held until it is dropped")
+            .path()
+    }
+
+    fn keep(mut self) {
+        if let Some(tree) = self.0.take() {
+            let _ = tree.keep();
+        }
+    }
+}
+
+impl Drop for BuildTree {
+    fn drop(&mut self) {
+        let Some(tree) = self.0.take() else { return };
+        if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
+            return;
+        }
+        let path = tree.path().to_path_buf();
+        make_removable(&path);
+        if let Err(e) = tree.close() {
+            eprintln!("ruix: cannot remove the build tree {}: {e}", path.display());
+        }
+    }
+}
+
+/// Give the owner access to every directory below `dir`; symbolic links are
+/// not followed.
+fn make_removable(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                pending.push(entry.path());
+            }
+        }
+    }
+}
+
+fn keep_or_temp() -> Result<BuildTree, Error> {
     // RUIX_KEEP_BUILD_TREE=1 leaks every build tree for post-mortem
     // debugging; `Control::keep_failed` keeps only failed ones.
-    Ok(if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
-        tempfile::Builder::new().disable_cleanup(true).tempdir()?
-    } else {
-        tempfile::tempdir()?
-    })
+    Ok(BuildTree(Some(
+        if std::env::var_os("RUIX_KEEP_BUILD_TREE").is_some() {
+            tempfile::Builder::new().disable_cleanup(true).tempdir()?
+        } else {
+            tempfile::tempdir()?
+        },
+    )))
 }
 
 /// `inputs` maps logical paths to already verified backing objects. `scratch_store`
@@ -936,7 +987,7 @@ fn run_phases(
             let context = phase_failure_context(tree.path(), phase);
             let kept = if control.keep_failed {
                 let path = tree.path().to_path_buf();
-                let _ = tree.keep();
+                tree.keep();
                 format!("; build tree kept: {}", path.display())
             } else {
                 String::new()

@@ -1,0 +1,43 @@
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (23 server(s))
+built 0, substituted 0, reused 12 derivation(s)
+ruix: generation /ruix/store/6a5f9596fb7542aa24f5-services-generation
+ruix: substitutes from ~/ruix-tmp/p27/config/substitutes (23 server(s))
+built 0, substituted 0, reused 12 derivation(s)
+ruix: generation /ruix/store/5bc73b1a59725750e194-services-generation
+generations: A 6a5f9596fb7542aa24f56e1b22e9abca6a667f79ee39995f3ca944074372d7f6, B 5bc73b1a59725750e194a02ec7dac4cceaa106b25290d45619e65e517f8a695d (test channel commits 825b14e 76cd55f )
+  channel gatechan 825b14ed7da8e797e5dcb81548e88aabf3dc15ca
+A's run-time closure: 24 outputs, no BusyBox
+network: 10.0.2.15/24 via 10.0.2.2, DNS 10.0.2.3, all from DHCP
+nu logs in with Nushell 0.118.0
+sshd: member logs in with groups 1000 1001 1002, root with 0; before login sshd runs as uid 74 with only group 74
+ok
+ok
+NTS: with a hardware clock of 2001 the machine started in 2026; set back a day, ntpd-rs corrected it to within 0 s; it runs as uid 123 with only CAP_SYS_TIME
+file systems: /data (/dev/sdb, ext4) checked by e2fsck and mounted
+system log: 2026-12-23T05:35:45Z user.warn gate-kernel-message;2026-12-23T05:35:45Z auth.warn gate: a program's message;
+-rw-r----- 1 0 0 12032 Dec 23 05:35 /var/log/messages
+-rw-r----- 1 0 0 16370 Dec 23 05:35 /var/log/messages.1
+-rw-r----- 1 0 0 16369 Dec 23 05:35 /var/log/messages.2
+-rw-r--r-- 1 0 0 16310 Dec 23 05:35 /var/log/ruix/chatter.log
+-rw-r--r-- 1 0 0 16300 Dec 23 05:35 /var/log/ruix/chatter.log.1
+-rw-r--r-- 1 0 0 16300 Dec 23 05:35 /var/log/ruix/chatter.log.2
+logs: chatter's log and /var/log/messages rotated at 16 KiB keeping 2
+ruix: deploy 5bc73b1a59725750e194a02ec7dac4cceaa106b25290d45619e65e517f8a695d: 1 of 17 store path(s) to send
+ruix: substituting /ruix/store/soknumxf5kibsgkbarljesikitcffog6vwjmza6yukhcpocbx34a-core-profile-out from file:///tmp/receive-QGyW6f/deployment/substitutes
+ruix: received 1 store path(s); generation 5bc73b1a59725750e194a02ec7dac4cceaa106b25290d45619e65e517f8a695d
+switched from 6a5f9596fb7542aa24f56e1b22e9abca6a667f79ee39995f3ca944074372d7f6 to 5bc73b1a59725750e194a02ec7dac4cceaa106b25290d45619e65e517f8a695d (ok kept=chatter,networking,dhcp-eth0,ntpd stopped=sshd started=sshd)
+deployed and switched to B, the generation with BusyBox
+deploying A over B is refused: channel gatechan: 76cd55fe1e2bccac5198e6f03f3378f501c986f7 is not a descendant of the running system's 825b14ed7da8e797e5dcb81548e88aabf3dc15ca: a downgrade (or an unrelated history)
+   1  6a5f9596fb7542aa24f5  services  created 2026-12-23 05:31 UTC  (booted)
+   2  5bc73b1a59725750e194  services  created 2026-12-23 05:35 UTC  (current)
+rolled back to generation 1: switched from 5bc73b1a59725750e194a02ec7dac4cceaa106b25290d45619e65e517f8a695d to 6a5f9596fb7542aa24f56e1b22e9abca6a667f79ee39995f3ca944074372d7f6 (ok kept=chatter,networking,dhcp-eth0,ntpd stopped=sshd started=sshd)
+rolled back to A, without BusyBox; /data kept
+deleted generation 5bc73b1a59725750e194a02ec7dac4cceaa106b25290d45619e65e517f8a695d
+boot partition: removed 1 entr(ies) and 1 kernel(s)
+run `ruix gc` to collect what only these generations kept
+deleted B: its boot entry and kernel are gone; A is the default
+ok
+rebooted into A with /data intact
+ok
+Phase 16 and 28 services gate passed
+gate services rc=0 335s

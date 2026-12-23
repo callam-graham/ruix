@@ -46,27 +46,33 @@ fn router_lowers_networking_forwarding_and_nat() {
     let net = &m.services["networking"];
     assert!(net.one_shot);
     assert!(net.writable.contains("/proc/sys/net"));
-    let script = net.command.last().unwrap();
-    for part in [
-        "echo 1 > /proc/sys/net/ipv4/ip_forward",
-        "rename wan 52:54:00:00:00:01;",
-        "rename lan 52:54:00:00:00:02;",
-        "ip link add link lan name iot type vlan id 20;",
-        "ip address add 192.168.20.1/24 dev iot;",
-        "echo 2 > /proc/sys/net/ipv6/conf/wan/accept_ra;",
-        "nameserver 127.0.0.1",
-    ] {
-        assert!(script.contains(part), "{part} missing from {script}");
-    }
-    // The renames come before the VLAN on the renamed interface.
-    assert!(script.find("rename lan").unwrap() < script.find("type vlan").unwrap());
+    assert!(net.command[0].ends_with("-ruix-base-0.1.0-out/bin/ruix-net"));
+    assert_eq!(net.command[1..], ["up", "/etc/ruix/network.conf"]);
+    assert_eq!(net.stop_command[1], "down");
+    let conf: Vec<_> = m.static_files["/etc/ruix/network.conf"]
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .collect();
+    assert_eq!(
+        conf,
+        [
+            "forwarding",
+            "interface wan 52:54:00:00:00:01",
+            "interface lan 52:54:00:00:00:02",
+            "vlan iot lan 20",
+            "dhcp wan",
+            "address lan 192.168.10.1/24",
+            "address iot 192.168.20.1/24",
+            "nameserver 127.0.0.1",
+        ]
+    );
 
     // DHCP on wan only, as its own service; name servers are declared, so
     // its lease does not replace resolv.conf.
     let dhcp = &m.services["dhcp-wan"];
     assert!(dhcp.requires.contains("networking"));
     assert!(!m.services.contains_key("dhcp-lan"));
-    assert!(!m.static_files["/etc/ruix/udhcpc-wan.script"].contains("resolv.conf"));
+    assert_eq!(dhcp.command[1..], ["dhcp", "wan", "--no-dns"]);
 
     // The phone's static preshared key is a secret of the interface's
     // service.

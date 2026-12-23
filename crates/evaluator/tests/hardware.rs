@@ -28,22 +28,14 @@ fn desktop_loads_modules_with_firmware() {
     assert!(links.iter().any(|(s, t)| *t == "/run/ruix/modules"
         && s.ends_with("-linux-6.12.121-desktop-out/lib/modules")));
     assert!(
-        links
-            .iter()
-            .any(|(s, t)| *t == "/sbin/modprobe" && s.ends_with("-busybox-1.38.0-out/bin/busybox"))
+        links.iter().any(
+            |(s, t)| *t == "/sbin/modprobe" && s.ends_with("-ruix-base-0.1.0-out/bin/modprobe")
+        )
     );
-    let firmware = m
-        .activation
-        .iter()
-        .find_map(|a| match a {
-            ruix_common::ActivationAction::Exec { name, argv, .. } if name == "kernel-firmware" => {
-                Some(argv.last().unwrap().clone())
-            }
-            _ => None,
-        })
-        .unwrap();
-    assert!(firmware.contains("-linux-firmware-desktop-20261124-out/lib/firmware"));
-    assert!(firmware.ends_with("> /sys/module/firmware_class/parameters/path"));
+    assert!(m.activation.iter().any(|a| matches!(a,
+        ruix_common::ActivationAction::KernelSetting { path, value }
+            if path == "/sys/module/firmware_class/parameters/path"
+                && value.ends_with("-linux-firmware-desktop-20261124-out/lib/firmware"))));
     let modules = &m.services["kernel-modules"];
     assert_eq!(modules.user, "root");
     // (device-group "snd" "audio"): changing device files' group and mode.
@@ -53,14 +45,8 @@ fn desktop_loads_modules_with_firmware() {
     );
     // On a read-only mount a device file's group and mode cannot change.
     assert!(modules.writable.contains("/dev"));
-    let script = modules.command.last().unwrap();
-    assert!(script.contains("-name modalias"));
-    assert!(script.contains("find /dev/snd -type c"));
-    assert!(script.ends_with("uevent /etc/ruix/hotplug"));
-    let hotplug = &m.static_files["/etc/ruix/hotplug"];
-    assert!(hotplug.contains("modprobe -q \"$MODALIAS\""));
-    assert!(hotplug.contains("add:snd/*)"));
-    assert!(hotplug.contains("chgrp audio \"/dev/$DEVNAME\""));
+    assert!(modules.command[0].ends_with("-ruix-base-0.1.0-out/bin/ruix-devices"));
+    assert_eq!(modules.command[1..], ["run", "--group", "snd", "audio"]);
 }
 
 #[test]
@@ -88,12 +74,9 @@ fn builder_runs_the_daemon_and_serves_substitutes() {
             .contains("/run/secrets/ruix-substitutes/secret-key")
     );
     assert!(publish.writable.contains("/var/lib/ruix-substitutes"));
-    assert!(
-        publish
-            .command
-            .last()
-            .unwrap()
-            .contains("/sbin/ruix publish --all ")
+    assert_eq!(
+        publish.command[..5],
+        ["/sbin/ruix", "publish", "--all", "--interval", "300"]
     );
     let http = &m.services["substitute-http"];
     assert_eq!(
@@ -110,8 +93,8 @@ fn builder_runs_the_daemon_and_serves_substitutes() {
 
     // Module loading is locked after activation.
     assert!(m.activation.iter().any(|a| matches!(a,
-        ruix_common::ActivationAction::Exec { name, argv, .. }
-            if name == "kernel-module-lock" && argv.last().unwrap().contains("modules_disabled"))));
+        ruix_common::ActivationAction::KernelSetting { path, value }
+            if path == "/proc/sys/kernel/modules_disabled" && value == "1")));
 }
 
 #[test]
@@ -139,17 +122,15 @@ fn desktop_runs_dbus_pipewire_and_privileged_passwd() {
         .collect();
     let (_, machine_id) = execs.iter().find(|(n, _)| *n == "dbus-machine-id").unwrap();
     assert_eq!(machine_id[1], "--ensure=/var/lib/dbus/machine-id");
-    // passwd: copied set-user-ID root, under a temporary name first.
-    let (_, passwd) = execs
-        .iter()
-        .find(|(n, _)| *n == "privileged-passwd")
-        .unwrap();
-    let script = passwd.last().unwrap();
-    assert!(
-        script.contains("-busybox-1.38.0-passwd-out/bin/passwd /run/privileged/bin/.passwd.new")
-    );
-    assert!(script.contains("chmod 4755 /run/privileged/bin/.passwd.new"));
-    assert!(script.ends_with("/run/privileged/bin/passwd"));
+    // passwd and su: copied set-user-ID root, with their PAM services.
+    for (name, package) in [("passwd", "shadow-rs-0.6.0"), ("su", "sudo-rs-0.2.16")] {
+        assert!(m.activation.iter().any(|a| matches!(a,
+            ruix_common::ActivationAction::Copy { source, target, mode: 0o4755, owner: Some(o), .. }
+                if source.ends_with(&format!("-{package}-out/bin/{name}"))
+                    && *target == format!("/run/privileged/bin/{name}") && o == "root")));
+        let pam = &m.static_files[&format!("/etc/pam.d/{name}")];
+        assert!(pam.contains("-linux-pam-1.7.4-out/lib/security/pam_unix.so"));
+    }
     let session = &m.static_files["/etc/greetd/session"];
     assert!(
         session.contains("export PATH=\"/run/privileged/bin:/ruix/current/profile/bin:$PATH\"")

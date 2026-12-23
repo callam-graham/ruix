@@ -27,7 +27,6 @@
         (root "xkbcomp-1.5.0" "out")
         (root "xwayland-satellite-0.8.3" "out")
         (root "adwaita-icon-theme-51.0" "out")
-        (root "busybox-1.38.0-passwd" "out")
         (root "shadow-rs-0.6.0" "out")
         (root "sudo-rs-0.2.16" "out")
         (root "desktop-profile" "out"))

@@ -20,6 +20,9 @@
 (import "../lib/services/hardware.scm")
 (import "../lib/services/desktop.scm")
 (import "../lib/session.scm")
+(import "../lib/accounts.scm")
+(import "../lib/userland.scm")
+(import "../lib/services/accounts.scm")
 
 (operating-system
   (host-name "desktop")
@@ -28,7 +31,7 @@
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile" "grub-efi-2.14"))
   (packages (list "desktop-profile"))
-  (definitions linux-desktop linux-firmware grub image-tools session)
+  (definitions linux-desktop linux-firmware grub image-tools session accounts userland)
   (groups (list (user-group "users" 100) (user-group "audio" 63)))
   (users (list (user-account "alice" 1000 "users" "/home/alice"
                              (shell "/ruix/current/profile/bin/sh")
@@ -45,10 +48,10 @@
          (service dbus-service-type)
          (service greetd-service-type
                   (greetd-configuration (greetd-users "alice") (session-pipewire)))
-         (service privileged-program-service-type (list %passwd-program))
+         (service account-programs-service-type)
          (service ntp-service-type)
          (service syslog-service-type)
          (service openssh-service-type
                   (openssh-configuration
-                   "core-profile"
+                   "desktop-profile"
                    (ssh-authorized-keys "ssh-mldsa44-ed25519 AAAAreplace-me example"))))))

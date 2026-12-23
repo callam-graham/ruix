@@ -1,0 +1,32 @@
+built 1, substituted 0, reused 57 derivation(s)
+ruix: generation /ruix/store/326b8e2f0ce6c4b3ef1f-containers-generation
+hello's container closure: openssl-3.5.10-gnu-out coreutils-9.4-out zlib-1.4-gnu-out bzip2-1.0.8-gnu-out xz-5.8.5-gnu-out glibc-2.44-out bash-5.2.15-out musl-1.2.6-x86_64-static-out python-3.13.18-gnu-out libffi-3.8.3-out sqlite-3.55.0-out 
+pid=2 parent=1 uid=971
+root=dev etc lib proc ruix tmp var
+store=1
+host=probe
+interfaces=lo sit0
+CapEff:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+unshare-refused
+done
+probe: PID 2 as uid 971, host name probe, network devices: lo sit0, 1 store path(s), seccomp, no capabilities, unshare refused
+hog: memory.max 33554432, oom_kill 1
+forker: held at pids.max 8 (0 tasks)
+Uid:	960	960	960	960
+Groups:	961 
+CapEff:	0000000000000400
+Seccomp:	2
+proxy: SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / X25519MLKEM768 / id-ecPublicKey
+backend: hello from hello for 10.0.2.2
+hello's container holds exactly its closure (11 store paths)
+a classical-only client (X25519) is refused
+HTTP: 308 to https://app.test/x
+acme StoppedFailed { reason: "secret /run/secrets/acme/cloudflare-token is missing (send it with `ruix deploy --secrets`)" } restarts=0 failure=secret /run/secrets/acme/cloudflare-token is missing (send it with `ruix deploy --secrets`)
+hello Running restarts=0 failure=-
+hog Running restarts=0 failure=-
+reverse-proxy Running restarts=0 failure=-
+acme: waits for its token secret
+Phase 22 container gate passed
+gate containers rc=0 1202s

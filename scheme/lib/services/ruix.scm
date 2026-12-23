@@ -33,7 +33,6 @@
 
 (import "network.scm")
 
-(define ruix-services-busybox "busybox-1.38.0")
 (define %ruix-bubblewrap "bubblewrap-0.13.1")
 
 ;; --- The daemon.
@@ -92,25 +91,17 @@
 (define %substitute-dir "/var/lib/ruix-substitutes")
 (define %substitute-key "/run/secrets/ruix-substitutes/secret-key")
 
-(define (%publish-loop c)
-  (let ((bb (file-append ruix-services-busybox "/bin/busybox"))
-        (interval (number->string (%get (cadr c) "interval" 300))))
-    (string-append
-     "while :; do "
-     "/sbin/ruix publish --all --secret-key " %substitute-key
-     " --to " %substitute-dir " --store /ruix > /dev/null || echo 'ruix-substitutes: publishing failed' >&2; "
-     bb " sleep " interval "; done")))
-
 (define substitute-server-service-type
   (service-type
    "substitute-server"
    (list
     (service-extension steelman-root-service-type
       (lambda (c)
-        (let ((bb (file-append ruix-services-busybox "/bin/busybox"))
+        (let ((interval (number->string (%get (cadr c) "interval" 300)))
               (port (number->string (%get (cadr c) "port" 8080))))
           (list (steelman-service "substitute-publish"
-                  (list bb "sh" "-c" (%publish-loop c))
+                  (list "/sbin/ruix" "publish" "--all" "--interval" interval "--secret-key" %substitute-key
+                        "--to" %substitute-dir "--store" "/ruix")
                   (user "ruix-substitutes") (writable-paths %substitute-dir)
                   (secrets %substitute-key))
                 (steelman-service "substitute-http"

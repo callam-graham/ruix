@@ -148,6 +148,7 @@ system() {  # name peer services...
 (import "channel:ruix/scheme/lib/network-security.scm")
 (import "channel:ruix/scheme/lib/network-services.scm")
 (import "channel:ruix/scheme/lib/services/openssh.scm")
+(import "channel:ruix/scheme/lib/userland.scm")
 (import "channel:ruix/scheme/lib/services/base.scm")
 (import "channel:ruix/scheme/lib/services/network.scm")
 (import "channel:ruix/scheme/lib/services/router.scm")
@@ -160,7 +161,7 @@ system() {  # name peer services...
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile"))
   (packages (list "core-profile"))
-  (definitions linux-server image-tools network-security network-services)
+  (definitions linux-server image-tools network-security network-services userland)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (authorized-keys (list "$deploy_pub"))
   (services

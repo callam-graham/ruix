@@ -49,11 +49,11 @@ contents (xwayland-satellite's one failing test).
          (service dbus-service-type)
          (service greetd-service-type
                   (greetd-configuration (greetd-users "alice") (session-pipewire)))
-         (service privileged-program-service-type (list %passwd-program))
+         (service account-programs-service-type)
          ...)))
 ```
 
-- `desktop-profile` is the system profile: the core programs, niri,
+- `desktop-profile` is the system profile: the base profile, niri,
   foot, fuzzel, xwayland-satellite and Xwayland, `wpctl` (volume) and
   PipeWire's `pw-cli` and `pw-dump`, the fonts and the Adwaita cursors.
 - `seatd-service-type` runs seatd, which opens the display and input
@@ -73,8 +73,8 @@ contents (xwayland-satellite's one failing test).
 - X programs: niri starts xwayland-satellite (from the profile) when one
   connects, and xwayland-satellite starts Xwayland. OpenGL works for them
   through Mesa's GLX.
-- `privileged-program-service-type` with `%passwd-program` lets people
-  change their own passwords: the session's `PATH` starts with
+- `account-programs-service-type` gives people `passwd`, for their own
+  passwords, and `su`: the session's `PATH` starts with
   `/run/privileged/bin`.
 
 `greetd-configuration` takes:

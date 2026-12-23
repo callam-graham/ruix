@@ -1,0 +1,87 @@
+ruix: fetched anstream-1.0.1.crate from https://static.crates.io/crates/anstream/anstream-1.0.1.crate as /ruix/store/26ms5mzjzdokjrho5hjlozf4bk3tibrodpxepcfonqxmdkm6jleq-anstream-1.0.1.crate
+ruix: fetched anstyle-1.0.15.crate from https://static.crates.io/crates/anstyle/anstyle-1.0.15.crate as /ruix/store/mpgngvpurs2ajsutq3rlkljmd65gjvji4afl5gv6642ml2y443qa-anstyle-1.0.15.crate
+ruix: fetched anstyle-parse-1.0.1.crate from https://static.crates.io/crates/anstyle-parse/anstyle-parse-1.0.1.crate as /ruix/store/nuzuscksirdqhyksv34b52f2frgll44as5ztegy7z26bqi26wmya-anstyle-parse-1.0.1.crate
+ruix: fetched anstyle-query-1.1.6.crate from https://static.crates.io/crates/anstyle-query/anstyle-query-1.1.6.crate as /ruix/store/gwhveyljxtkquyndkfpnmbxyprtog466cch3os6kdl4g4rsbjlta-anstyle-query-1.1.6.crate
+ruix: fetched anstyle-wincon-3.0.12.crate from https://static.crates.io/crates/anstyle-wincon/anstyle-wincon-3.0.12.crate as /ruix/store/7tlpucgy3pzla2zwwwrz3guwnmpptvp6x65nxzwz2wh7womglmya-anstyle-wincon-3.0.12.crate
+ruix: fetched axum-0.8.9.crate from https://static.crates.io/crates/axum/axum-0.8.9.crate as /ruix/store/rdeofwmsracqo7jtht6saw7ecue2c3zdpl4afnnpds76mateskpa-axum-0.8.9.crate
+ruix: fetched axum-core-0.5.6.crate from https://static.crates.io/crates/axum-core/axum-core-0.5.6.crate as /ruix/store/vjcq7yn4rapliyhhnrpq5eqnculucjbu7p7skiqhpfzstap4zblq-axum-core-0.5.6.crate
+ruix: fetched can-you-hear-me-fe5dd189e8aebaa4e3c24b0476dc274d1cbc484c.tar.gz from https://github.com/callam-graham/can-you-hear-me/archive/fe5dd189e8aebaa4e3c24b0476dc274d1cbc484c.tar.gz as /ruix/store/33rcqsritzpwvzpxf7otne5r4sp4zkmfjphmbgikc7x5guszgoja-can-you-hear-me-fe5dd189e8aebaa4e3c24b0476dc274d1cbc484c.tar.gz
+ruix: fetched cc-1.13.0.crate from https://static.crates.io/crates/cc/cc-1.13.0.crate as /ruix/store/xby3wfh6qhvdkctbygwntgfqmgzlhpm3wv2way5hif67rvy6iy6q-cc-1.13.0.crate
+ruix: fetched colorchoice-1.0.6.crate from https://static.crates.io/crates/colorchoice/colorchoice-1.0.6.crate as /ruix/store/okimqyooectm3vjuwwwpg6gqpe5qp24qb6exxdv2jg5ptpg2vgna-colorchoice-1.0.6.crate
+ruix: fetched find-msvc-tools-0.1.17.crate from https://static.crates.io/crates/find-msvc-tools/find-msvc-tools-0.1.17.crate as /ruix/store/6jpcbckfepsvxmasnhtucssdgwpbir6pezv6qgmovew2yde63poa-find-msvc-tools-0.1.17.crate
+ruix: fetched getrandom-0.4.4.crate from https://static.crates.io/crates/getrandom/getrandom-0.4.4.crate as /ruix/store/fg66obbbvgw3fdkz5hbqgcwfih7jtr63rbdyhmc5toul6owyz42a-getrandom-0.4.4.crate
+ruix: fetched http-1.6.0.crate from https://static.crates.io/crates/http/http-1.6.0.crate as /ruix/store/d7gojopspuzu563dr4xsbi4rfdbn22usnlzephnbr7mdizg6naya-http-1.6.0.crate
+ruix: fetched hyper-1.13.1.crate from https://static.crates.io/crates/hyper/hyper-1.13.1.crate as /ruix/store/uq6xjpvesvf6csxtygnpzjx77gwmv7j7u5nhzrrbcqhpndhjnwaq-hyper-1.13.1.crate
+ruix: fetched ipnet-2.12.3.crate from https://static.crates.io/crates/ipnet/ipnet-2.12.3.crate as /ruix/store/gep5lyaexniq75o3fdrrohd3tzvvgyct5gkphsq4o4m236zz52xq-ipnet-2.12.3.crate
+ruix: fetched lru-slab-0.1.3.crate from https://static.crates.io/crates/lru-slab/lru-slab-0.1.3.crate as /ruix/store/6myxffwempp3c2w7omgpczxxfny7tg46j3uupdztkwdhdz6pbh6q-lru-slab-0.1.3.crate
+ruix: fetched matchit-0.8.4.crate from https://static.crates.io/crates/matchit/matchit-0.8.4.crate as /ruix/store/6cq76cm7crraa3c2n6rue4bugan2j7bqoixi5nbj3f6ryhxtsmza-matchit-0.8.4.crate
+ruix: fetched memchr-2.8.4.crate from https://static.crates.io/crates/memchr/memchr-2.8.4.crate as /ruix/store/2buebqvuiedqu2lconmubbdrs3izlub2cxuwpot3on5lxrvkylfa-memchr-2.8.4.crate
+ruix: fetched mime-0.3.18.crate from https://static.crates.io/crates/mime/mime-0.3.18.crate as /ruix/store/tmfblhek4kgyple72eikfwi6dcfk43w6dednz2g5xhfxdy4ygdtq-mime-0.3.18.crate
+ruix: fetched mime_guess-2.0.5.crate from https://static.crates.io/crates/mime_guess/mime_guess-2.0.5.crate as /ruix/store/lks3eyjo22egtt5ikcf6vgczbvh66i3sevawukzoymz6fdpsfrdq-mime_guess-2.0.5.crate
+ruix: fetched multer-3.1.0.crate from https://static.crates.io/crates/multer/multer-3.1.0.crate as /ruix/store/ibe3uv4jwb74kc2gknqrlk3pvjzxekffby5unl5zqyci2crsf5nq-multer-3.1.0.crate
+ruix: fetched pin-project-lite-0.2.19.crate from https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.19.crate as /ruix/store/hrlg4kxd7jow34l5zvwnx4vnsvtczg2qzkn52o6vbbqe6ga47ypa-pin-project-lite-0.2.19.crate
+ruix: fetched quinn-0.11.12.crate from https://static.crates.io/crates/quinn/quinn-0.11.12.crate as /ruix/store/to5xopwkshaz6ekwjnekwdbvus2njn4k3ayepxwu4rbq6ldvztza-quinn-0.11.12.crate
+ruix: fetched quinn-proto-0.11.19.crate from https://static.crates.io/crates/quinn-proto/quinn-proto-0.11.19.crate as /ruix/store/tzibq3kcrjgboyamd22dqya6los3fg56h42rrie6dmygna4l7pkq-quinn-proto-0.11.19.crate
+ruix: fetched quinn-udp-0.5.16.crate from https://static.crates.io/crates/quinn-udp/quinn-udp-0.5.16.crate as /ruix/store/635j4m7jju2v57nmq2o3g3gaawflysmmu2gyl3pfcv3u5kib2vaq-quinn-udp-0.5.16.crate
+ruix: fetched r-efi-7.2.0.crate from https://static.crates.io/crates/r-efi/r-efi-7.2.0.crate as /ruix/store/dxi5c65mrbpj7nsoi7iyxa3zeotspnymhuxr4kh2bighjpq2sjiq-r-efi-7.2.0.crate
+ruix: fetched rand-0.10.5.crate from https://static.crates.io/crates/rand/rand-0.10.5.crate as /ruix/store/iwq2j3z3q2ifsx47kiybcjlktdte4phq2xxmgfsugkzmpimxqwuq-rand-0.10.5.crate
+ruix: fetched rand_pcg-0.10.3.crate from https://static.crates.io/crates/rand_pcg/rand_pcg-0.10.3.crate as /ruix/store/2f4lelbgubegqd3gpq3s5vyd7e3q4wlh3g4ulmlnervbtr7s5j4q-rand_pcg-0.10.3.crate
+ruix: fetched reqwest-0.13.5.crate from https://static.crates.io/crates/reqwest/reqwest-0.13.5.crate as /ruix/store/6t7zxmzhrdpq5bnvsfmmnenml7iyo5qq5vicspxj6yjilmw32jxa-reqwest-0.13.5.crate
+ruix: fetched rustc-hash-2.1.4.crate from https://static.crates.io/crates/rustc-hash/rustc-hash-2.1.4.crate as /ruix/store/goghdttset47pmtaekvjpsqky4vbgzwkan2ydx7p47jdxlozy5eq-rustc-hash-2.1.4.crate
+ruix: fetched rustls-0.23.48.crate from https://static.crates.io/crates/rustls/rustls-0.23.48.crate as /ruix/store/rbtjcyok7r3kcuntu2gh7r644idtsmhekrebkc2wqo25kk3qau5a-rustls-0.23.48.crate
+ruix: fetched serde_path_to_error-0.1.20.crate from https://static.crates.io/crates/serde_path_to_error/serde_path_to_error-0.1.20.crate as /ruix/store/xxc3kv62ithb2fulc5pa5k3exnzigtsdhgf5bhs7q5ajy46fq4uq-serde_path_to_error-0.1.20.crate
+ruix: fetched signal-hook-registry-1.4.9.crate from https://static.crates.io/crates/signal-hook-registry/signal-hook-registry-1.4.9.crate as /ruix/store/xermcqqlha2exmsvglxhqjuj53tpc2n3ibdflxs64y22lch7pqeq-signal-hook-registry-1.4.9.crate
+ruix: fetched spin-0.9.9.crate from https://static.crates.io/crates/spin/spin-0.9.9.crate as /ruix/store/xspuull4k6d5rsl45fb5td2e64kpotxa5bwzoontn6aibhhqfqva-spin-0.9.9.crate
+ruix: fetched sync_wrapper-1.0.3.crate from https://static.crates.io/crates/sync_wrapper/sync_wrapper-1.0.3.crate as /ruix/store/hbsui7zdz2mmfgsjlzkir2l5snjp47nv4j4plvjgvy52rssuqbua-sync_wrapper-1.0.3.crate
+ruix: fetched tinyvec-1.13.3.crate from https://static.crates.io/crates/tinyvec/tinyvec-1.13.3.crate as /ruix/store/mc4qphtqc32sixncxwjgyo2udvaibaw7e3jnbuhujmb25zbf6ffq-tinyvec-1.13.3.crate
+ruix: fetched toml-1.2.3+spec-1.1.0.crate from https://static.crates.io/crates/toml/toml-1.2.3+spec-1.1.0.crate as /ruix/store/fu3vy5niyeb3daskt475jkvsh7d3ha3jbxrmr5e6ncttwgx6h2yq-toml-1.2.3+spec-1.1.0.crate
+ruix: fetched toml_parser-1.1.7+spec-1.1.0.crate from https://static.crates.io/crates/toml_parser/toml_parser-1.1.7+spec-1.1.0.crate as /ruix/store/enrweg6i6ku5ebmmwumdfw4z4cyqqn3nnfd37vthfr3x6gmjisga-toml_parser-1.1.7+spec-1.1.0.crate
+ruix: fetched unicase-2.10.0.crate from https://static.crates.io/crates/unicase/unicase-2.10.0.crate as /ruix/store/4dqu2ioqm5zghqustww65nahb3x4g6r7ldrz3qgwn75eisnbavca-unicase-2.10.0.crate
+ruix: fetched windows-link-0.101.0.crate from https://static.crates.io/crates/windows-link/windows-link-0.101.0.crate as /ruix/store/fu5frswb2c4bpo6jcbwu3su57xhkxd2jwqsq2qejgo4wjya3lfvq-windows-link-0.101.0.crate
+ruix: fetched windows-sys-0.101.0.crate from https://static.crates.io/crates/windows-sys/windows-sys-0.101.0.crate as /ruix/store/5kz6ttyo76kwsdfplfm3pta2e7sy6i6jtrnjuz32b3l63htjdnmq-windows-sys-0.101.0.crate
+ruix: fetched zeroize-1.9.2.crate from https://static.crates.io/crates/zeroize/zeroize-1.9.2.crate as /ruix/store/l6saq2jfgxggmwidfupfhwwqipgkmz2a3cqrnlfdu66csobzomkq-zeroize-1.9.2.crate
+built 3, substituted 0, reused 47 derivation(s)
+ruix: generation /ruix/store/13fec6b7ce9ff051447b-homelab-generation
+built 2, substituted 0, reused 11 derivation(s)
+ruix: generation /ruix/store/d77a235bc8bfa994a725-homelab-generation
+generations: first 13fec6b7ce9ff051447b7f517863198827400f196e5d32f9dfb718fa5a7e5c4a (homelab-profile), grafted d77a235bc8bfa994a7250f96a9355382a6a5cb923b441d32d206dd35792e2983 (homelab-profile-grafted)
+first boot: sshd running; cyhm waits for its token (not in the image)
+ruix: deploy 13fec6b7ce9ff051447b7f517863198827400f196e5d32f9dfb718fa5a7e5c4a: 0 of 31 store path(s) to send
+ruix: installed 1 secret(s)
+ruix: deploy 13fec6b7ce9ff051447b7f517863198827400f196e5d32f9dfb718fa5a7e5c4a: sent 1 secret(s)
+ruix: received 0 store path(s); generation 13fec6b7ce9ff051447b7f517863198827400f196e5d32f9dfb718fa5a7e5c4a
+switched from 13fec6b7ce9ff051447b7f517863198827400f196e5d32f9dfb718fa5a7e5c4a to 13fec6b7ce9ff051447b7f517863198827400f196e5d32f9dfb718fa5a7e5c4a (ok kept=networking,dhcp-eth0,ntpd,sshd stopped= started=cyhm)
+Uid:	950	950	950	950
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+NoNewPrivs:	1
+token -r--------    1 950      950             33 Dec 23 05:47 /run/secrets/cyhm/token
+secrets drwx--x--x    2 0        0                0 Dec 23 05:47 /run/secrets/cyhm
+state drwx------    2 950      950           4096 Dec 23 05:46 /var/lib/cyhm
+ramfs /run/secrets ramfs rw,nosuid,nodev,noexec,relatime,mode=711 0 0
+cyhm:x:950:950::/var/lib/cyhm:/bin/false
+hostname homelab
+first: cyhm runs as cyhm (uid 950) with no_new_privs and no capabilities; its token is
+       /run/secrets/cyhm/token (ramfs, mode 400, owner cyhm) and nowhere under /etc or /var
+first: 401 without the token or with a wrong one; POST /v1/polish -> {"text":"hello from the homelab","raw":"hello from the homelab","profile":"raw","polished":false,"warnings":[],"stt_ms":0,"llm_ms":0,"speech_dbfs":null,"silent":false}
+ruix: deploy d77a235bc8bfa994a7250f96a9355382a6a5cb923b441d32d206dd35792e2983: 2 of 31 store path(s) to send
+ruix: installed 1 secret(s)
+ruix: deploy d77a235bc8bfa994a7250f96a9355382a6a5cb923b441d32d206dd35792e2983: sent 1 secret(s)
+ruix: substituting /ruix/store/i2pk2jgvqq6xywaskbkvlzzobjl4h7v35rdpsx7dqdvschzzmsla-cyhm-config-1.1-out from file:///tmp/receive-0ycWsn/deployment/substitutes
+ruix: substituting /ruix/store/nibqw4dmz6i537fwjpr4smi45qga7x66gvur7rtcgexhrux6x6gq-homelab-profile-grafted-out from file:///tmp/receive-0ycWsn/deployment/substitutes
+ruix: received 2 store path(s); generation d77a235bc8bfa994a7250f96a9355382a6a5cb923b441d32d206dd35792e2983
+switched from 13fec6b7ce9ff051447b7f517863198827400f196e5d32f9dfb718fa5a7e5c4a to d77a235bc8bfa994a7250f96a9355382a6a5cb923b441d32d206dd35792e2983 (ok kept=networking,dhcp-eth0,ntpd,sshd stopped=cyhm started=cyhm)
+grafted: deployed live (sshd kept, cyhm replaced); configuration 1.1's raw-gpu answers
+grafted: ruix ctl restart cyhm
+ok
+root file system clean (state valid, no journal recovery needed)
+reboot: services stopped, / remounted read-only; the token is not on the disk or in the store
+ruix: deploy d77a235bc8bfa994a7250f96a9355382a6a5cb923b441d32d206dd35792e2983: 0 of 31 store path(s) to send
+ruix: installed 1 secret(s)
+ruix: deploy d77a235bc8bfa994a7250f96a9355382a6a5cb923b441d32d206dd35792e2983: sent 1 secret(s)
+ruix: received 0 store path(s); generation d77a235bc8bfa994a7250f96a9355382a6a5cb923b441d32d206dd35792e2983
+after the reboot: cyhm waited for its token, and serves once it is deployed again
+ok
+root file system clean (state valid, no journal recovery needed)
+Phase 15 homelab gate passed
+gate homelab rc=0 339s

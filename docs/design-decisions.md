@@ -137,10 +137,12 @@ cost.
 **Services log through `steelman`, rotated by size** (decided 2026-12-11).
 - *Guix:* Shepherd log files, rotated by `rottlog`/`log-rotation-service-type`.
 - *NixOS:* the systemd journal.
-- *Why:* plain files under `/var/log/ruix` that need no extra service; `steelman` rotates them itself. System messages go through BusyBox `syslogd`, which rotates its own file.
+- *Why:* plain files under `/var/log/ruix` that need no extra service; `steelman` rotates them itself. System messages (`/dev/log`, `/dev/kmsg`) are written by `steelman` too since Phase 28, to `/var/log/messages`; an unprivileged child parses them, never PID 1.
 
-**NTP without authentication** (decided 2026-12-11).
-- BusyBox `ntpd`, as its own account with only `CAP_SYS_TIME`. It has no NTS, so a network attacker can shift the clock; there is no asymmetric cryptography to make post-quantum. An NTS client is a candidate for later.
+**Authenticated time by default** (decided 2026-12-22, replacing BusyBox's `ntpd`).
+- *Guix:* `ntp-service-type` runs ntpd against pool.ntp.org, without authentication.
+- *ruix:* ntpd-rs, as its own account with only `CAP_SYS_TIME`, asks NTS servers; servers without NTS must be named with `(plain-ntp-servers ...)`. NTS needs valid certificates, so a roughly right clock: `steelman` saves the time while the clock is synchronised and restores it at boot, forward only.
+- *Cost:* the default servers are a short fixed list rather than a pool. The TLS key exchange is hybrid post-quantum only with servers that support it; what it protects is the time of day, which is not secret.
 
 **Vulnerability matching is done by ruix, against NVD** (decided 2026-12-11).
 - *Guix:* `guix lint -c cve` matches package names and versions against NVD's feeds.
@@ -225,11 +227,20 @@ cost.
 
 **Set-user-ID programs live on a tmpfs of their own** (Phase 27, 2026-12-20).
 - *Guix:* `privileged-programs` copies programs set-user-ID to `/run/privileged/bin` at activation.
-- *ruix:* the same place and service (`privileged-program-service-type`), but `/run` is mounted nosuid, so `steelman` mounts `/run/privileged` as a separate tmpfs that allows set-user-ID files (still nodev). The passwd program is a BusyBox with only that applet, statically linked, so the set-user-ID binary runs nothing else whatever name it is started by.
+- *ruix:* the same place and service (`privileged-program-service-type`), but `/run` is mounted nosuid, so `steelman` mounts `/run/privileged` as a separate tmpfs that allows set-user-ID files (still nodev). The programs are `passwd` from shadow-rs and `su` from sudo-rs (Phase 28), each built alone.
 
 **Device files get their groups from the module loader** (Phase 27, 2026-12-20).
 - *Guix:* udev rules give sound cards to the audio group (and logind grants the session's seat).
 - *ruix:* with no udev, `kernel-modules-service-type`'s uevent handler, which already loads modules for new devices, also applies `(device-group "snd" "audio")`: the device files under `/dev/snd` go to the group audio, at boot and when added.
+
+**Networking is ruix's own program** (Phase 28, 2026-12-22).
+- *Guix:* `static-networking` through Guile's netlink library, and ISC's dhclient or dhcpcd for DHCP.
+- *ruix:* `ruix-net` (Rust, `crates/net`) sets links, addresses and routes over netlink and takes DHCP leases, as sandboxed services outside PID 1. The service types only write its configuration file.
+- *Why:* no shell scripts between the declaration and the kernel, a DHCP client that parses hostile messages in memory-safe code, and one small program instead of three.
+
+**No BusyBox on installed systems** (Phase 28, 2026-12-22).
+- *Guix:* GNU coreutils and friends in every profile.
+- *ruix:* `base-profile` has uutils' Rust commands, and C programs only where those fall short (dash, gawk, tar, gzip, util-linux, iproute2). The initramfs keeps BusyBox. `ruix-devices` loads kernel modules and handles uevents instead of kmod and udev.
 
 ## Direction
 

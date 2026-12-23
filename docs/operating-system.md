@@ -18,7 +18,7 @@ and `ruix deploy` use.
   (kernel-arguments (list "quiet"))
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile"))
-  (packages (list "core-profile"))
+  (packages (list "base-profile"))
   (definitions linux-x86_64 image-tools)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")
                       (file-system "/var/cache" "tmpfs" "tmpfs"
@@ -26,7 +26,7 @@ and `ruix deploy` use.
   (substitutes (list "https://example.org/substitutes") (list "<name>:mldsa65-ed25519:<key>"))
   (authorized-keys (list "<deploy key>"))
   (services (list (service openssh-service-type
-                           (openssh-configuration "core-profile"
+                           (openssh-configuration "base-profile"
                                                   (ssh-authorized-keys "ssh-mldsa44-ed25519 AAAA..."))))))
 ```
 
@@ -48,7 +48,7 @@ private ruix-homelab channel's `scheme/systems/homelab.scm` is a real one.
 | `timezone`, `locale` | `/etc/timezone`; `TZ` and `LANG` in every service's environment unless it sets them |
 | `kernel` | a package with `bzImage` |
 | `kernel-arguments` | appended to the generation's boot entry |
-| `initrd` | a BusyBox package for the initramfs |
+| `initrd` | a BusyBox package for the initramfs (the running system does not use it) |
 | `bootloader` | `(syslinux-bootloader <image tools profile>)` |
 | `file-systems` | mounted by `steelman` at boot, parents first, and unmounted at shutdown; `/` must be `LABEL=RUIXROOT` ext4 (the initramfs mounts it). Options: `(mount-options ...)`, `(create-mount-point)`, `(check-with (file-append "e2fsprogs-1.47.4" "/sbin/e2fsck"))` to run `<checker> -p <device>` first (errors it cannot fix leave the file system unmounted) |
 | `swap-devices` | paths or `LABEL=` of swap areas |
@@ -72,10 +72,11 @@ account an initial password as a crypt(3) hash (`openssl passwd -6`, or
 of the machine, so change the password with `passwd` after the first
 login: root with `passwd <name>`, and people their own with
 `/run/privileged/bin/passwd` when the system has
-`(service privileged-program-service-type (list %passwd-program))`
-(`scheme/lib/services/base.scm`: a set-user-ID BusyBox with only
-`passwd`, copied there at activation; `steelman` mounts `/run/privileged`
-without nosuid). A password set on the machine is kept: activation (`ruix system
+`(service account-programs-service-type)` (`scheme/lib/services/accounts.scm`,
+with `accounts` from `scheme/lib/accounts.scm` in the definitions): `passwd`
+from shadow-rs and `su` from sudo-rs, both checking passwords through PAM,
+copied there set-user-ID root at activation (`steelman` mounts
+`/run/privileged` without nosuid). A password set on the machine is kept: activation (`ruix system
 switch`, `ruix deploy`) and every boot keep the running system's hash for
 each account that still exists, as Guix does, so the declared one is only
 the initial password. Graphical logins (greetd) need one.
@@ -204,10 +205,10 @@ The ruix channel's service types:
 
 | Service type | File | What |
 |---|---|---|
-| `dhcp-client-service-type` | `services/base.scm` | `(dhcp-client "eth0")`: BusyBox `udhcpc` (root, sandboxed, `net_admin`, `net_raw`, `net_bind_service`); DNS servers go to `/run/ruix/net/resolv.conf`, which `/etc/resolv.conf` links to |
+| `dhcp-client-service-type` | `services/base.scm` | `(dhcp-client "eth0")`: a one-shot `networking` and the lease's service `dhcp-eth0`, both `ruix-net` (root, sandboxed, only `net_admin` once its sockets are open); DNS servers go to `/run/ruix/net/resolv.conf`, which `/etc/resolv.conf` links to |
 | `static-networking-service-type` | `services/base.scm` | `(static-networking "eth0" "192.168.1.10/24" "192.168.1.1" (list "192.168.1.1"))`: a one-shot service |
-| `ntp-service-type` | `services/base.scm` | `(ntp-configuration (list "pool.ntp.org"))`: BusyBox `ntpd` (package `busybox-1.38.0-ntpd`) as `ntp` (uid 123) with only `sys_time`; requires `networking` |
-| `syslog-service-type` | `services/base.scm` | `(syslog-configuration size-KiB keep)`: `syslogd` writing `/var/log/messages`, rotated, and `klogd` |
+| `ntp-service-type` | `services/base.scm` | ntpd-rs with NTS servers, as `ntp` (uid 123) with only `sys_time`; requires `networking` (below) |
+| `syslog-service-type` | `services/base.scm` | `(syslog-configuration size-KiB keep)`: `steelman` writes `/dev/log`'s and the kernel's messages to `/var/log/messages`, rotated (below) |
 | `openssh-service-type` | `services/openssh.scm` | post-quantum host key and key exchange by default |
 | `cyhm-service-type` | `services/cyhm.scm` | can-you-hear-me's server, as its own account, with its token as a secret |
 | `selah-service-type` | `services/selah.scm` | selah, the media server, in a container that reads the media libraries and writes only its own state; behind the reverse proxy (example: `scheme/systems/media.scm`) |
@@ -215,10 +216,67 @@ The ruix channel's service types:
 | `reverse-proxy-service-type` | `services/web.scm` | `ruix-proxy`: TLS 1.3 with post-quantum key exchange in front of the machine's web services, in a container (below) |
 | `wasm-service-type` | `services/wasm.scm` | a WebAssembly component run by `ruix-wasm`, granted only what it declares, in a container (below) |
 
-Both networking service types are named `networking`, so services can
-`(requirement "networking")`. NTP has no authentication here (BusyBox
-`ntpd` has no NTS); it is not asymmetric cryptography, but a network
-attacker can shift the clock.
+Every networking service type has a service named `networking`, so services
+can `(requirement "networking")`. Add `userland` (`scheme/lib/userland.scm`)
+to the system's definitions: it has the programs of these services and
+`base-profile`.
+
+### Networking
+
+`dhcp-client-service-type`, `static-networking-service-type` and
+`networking-service-type` (several interfaces; see [Routers](router.md))
+write `/etc/ruix/network.conf` for `ruix-net` (`crates/net`), which sets
+links, addresses and routes itself, over netlink. Each interface with DHCP
+has a service of its own, `dhcp-<interface>`:
+
+- it opens its sockets as root and then keeps only `CAP_NET_ADMIN`;
+- the kernel drops the address if the lease ends without being renewed;
+- after a restart it asks for the address it had, and an interface that
+  comes back confirms its lease rather than losing it.
+
+`ruix-net show` prints the links, addresses and routes; iproute2's `ip` and
+`bridge` are in `base-profile`.
+
+### Time
+
+`ntp-service-type` runs ntpd-rs. Its default servers are asked over NTS (RFC
+8915), which authenticates the time they give, so an attacker on the
+network cannot shift the clock:
+
+```scheme
+(service ntp-service-type)
+(service ntp-service-type
+         (ntp-configuration (list "nts.example.org")
+                            (plain-ntp-servers "192.168.1.1")))
+```
+
+`(plain-ntp-servers ...)` adds servers without NTS, whose answers can be
+forged; keep them to your own network. With four or more servers, three
+must agree before the clock changes. NTS uses TLS 1.3, and ntpd-rs asks for
+the hybrid post-quantum key exchange (X25519MLKEM768) first; a server
+without it gets X25519, and a recorded exchange broken later would reveal
+only what the time was.
+
+NTS checks certificates, which needs a roughly right clock. `steelman`
+saves the time every ten minutes and at shutdown (`/var/lib/ruix/clock`)
+while the clock is synchronised, and never starts a machine earlier than
+that; a new image starts no earlier than when it was made. `ntp-ctl status`
+needs `--config /etc/ntpd-rs/ntp.toml`.
+
+### The system log
+
+With `(service syslog-service-type)`, `steelman` keeps
+`/var/log/messages`: what programs send to `/dev/log`, and the kernel's
+messages, one line each, with the time, facility and priority:
+
+```text
+2026-12-22T18:30:53Z auth.info sshd[12]: Accepted publickey for root
+```
+
+The file is rotated at the configured size (1 MiB by default), keeping
+`messages.1` (the newest) and so on. An unprivileged process reads and
+checks the messages, never PID 1. What a service prints itself is in its own log,
+`/var/log/ruix/<service>.log`.
 
 ### The reverse proxy and certificates
 

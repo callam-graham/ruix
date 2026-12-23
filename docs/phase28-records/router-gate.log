@@ -1,0 +1,23 @@
+wrote ~/ruix-tmp/p28/gtmp/tmp.Sz5zvdeDip/secrets-router/wireguard/wg0.key (send it with ruix deploy --secrets)
+keys: the router's WireGuard key VWliyo0Ux79nJQHDIkmuKY4Cc5shIuaglRQv5uYuvnQ=; ruix wireguard peer declared: (wireguard-peer "isp" "e7u11YPDWbLZK4EtlDxYMRDBuKJ5aFMhPuEY1jnD918=" (list "10.8.0.2/32") (preshared-key))
+built 0, substituted 0, reused 9 derivation(s)
+ruix: generation /ruix/store/b8609d30950345a4bd6f-isp-generation
+built 0, substituted 0, reused 10 derivation(s)
+ruix: generation /ruix/store/c0220b7cdcad71139f48-router-generation
+built 0, substituted 0, reused 7 derivation(s)
+ruix: generation /ruix/store/c9c3d36645ede7330035-lan-generation
+generations: isp b8609d30950345a4bd6f7c94dba9e2bdec129bdacd376fee132e5d3530fc28a5, router c0220b7cdcad71139f48c09a07960fb20ae4b2f82d174f49837feb90b166a9fa, lan c9c3d36645ede7330035151ede405b43185ed549c2c850bfbd878450dd82a7d4
+booted isp, router and lan-host
+networking: the router's interfaces are named by MAC address (mgmt, wan, lan) with VLAN iot on lan; wan has 192.168.2.10 from isp's DHCP, lan-host 192.168.10.5 from the router's (reserved as nas), with the router as its gateway
+DNS: lan-host resolves nas.home.arpa (dnsmasq, from its reservation) and gate.test (through Unbound) at the router, on lan and on the iot VLAN
+NAT: lan-host fetches isp's page through the router, though isp has no route to the LAN (masquerading); isp fetches lan-host's page from the router's WAN port 8080 (the port forward)
+firewall: isp's direct connection to lan-host is dropped by the router's forward chain, and logged
+WireGuard: with a preshared key the router does not have, isp's handshake fails and no traffic passes
+ok
+WireGuard: with the preshared key from ruix wireguard peer, isp joins wg0 and reaches lan-host through the tunnel (forwarded from wg0 to lan)
+DHCP: the router renewed its two-minute lease (its end moved from 1797998793 to 1797998908) and kept its address
+ok
+ok
+ok
+Phase 25 router gate passed
+gate router rc=0 279s

@@ -78,8 +78,10 @@
 ;; peer's address changed. The interface comes up without these
 ;; endpoints (not waiting for DNS); the service sets them.
 
-(define network-busybox "busybox-1.38.0")
-(define (%nbb) (file-append network-busybox "/bin/busybox"))
+(import "base.scm")
+
+;; A short script's shell, and base64 (scheme/lib/userland.scm).
+(define (%network-sh) (file-append "dash-0.5.13.6" "/bin/dash"))
 (define %nftables-package "nftables-1.1.7")
 (define %wireguard-tools-package "wireguard-tools-1.0.20260223")
 (define %rosenpass-package "rosenpass-0.2.3")
@@ -233,9 +235,9 @@
               (etc-file "/etc/nftables-fallback.conf" %fallback-ruleset))))
     (service-extension activation-service-type
       (lambda (c)
-        (let ((bb (%nbb)) (nft (%nft)))
+        (let ((nft (%nft)))
           (list (activation-program "firewall"
-                  (list bb "sh" "-c"
+                  (list (%network-sh) "-c"
                         (string-append
                          nft " -f /etc/nftables.conf && exit 0; "
                          "echo 'ruix-firewall: /etc/nftables.conf did not load; loading the fallback ruleset' >&2; "
@@ -339,10 +341,9 @@
 ;; key and port, its peers (a random preshared key for Rosenpass's), its
 ;; addresses, and routes to the peers' allowed IPs.
 (define (%wg-up c)
-  (let* ((bb (%nbb)) (wg (%wg)) (dev (%wg-name c)))
+  (let* ((net (%ruix-net)) (wg (%wg)) (dev (%wg-name c)))
     (string-append
-     bb " ip link delete " dev " 2>/dev/null; set -e; "
-     bb " ip link add " dev " type wireguard; "
+     "set -e; " net " wireguard create " dev "; "
      wg " set " dev " private-key " (%wg-key c) " listen-port " (number->string (%wg-port c)) "; "
      (apply string-append
             (map (lambda (p)
@@ -360,15 +361,13 @@
                           "")
                       (if (equal? (%get o "rosenpass" "") "")
                           ""
-                          (string-append bb " head -c 32 /dev/urandom | " bb " base64 | "
+                          (string-append wg " genpsk | "
                                          wg " set " dev " peer " (%peer-key p) " preshared-key /dev/stdin; ")))))
                  (%wg-peers c)))
-     (apply string-append
-            (map (lambda (a) (string-append bb " ip address add " a " dev " dev "; ")) (%wg-addresses c)))
-     bb " ip link set " dev " up; "
-     (apply string-append
-            (map (lambda (ip) (string-append bb " ip route replace " ip " dev " dev "; "))
-                 (apply append (map %peer-ips (%wg-peers c))))))))
+     net " wireguard up " dev
+     (apply string-append (map (lambda (a) (string-append " --address " a)) (%wg-addresses c)))
+     (apply string-append (map (lambda (ip) (string-append " --route " ip))
+                               (apply append (map %peer-ips (%wg-peers c))))))))
 
 (define (%toml-string s) (string-append "\"" s "\""))
 (define (%rp-config c)
@@ -394,12 +393,12 @@
 
 ;; Rosenpass: decode the peers' public keys, then exchange keys.
 (define (%rp-start c)
-  (let ((bb (%nbb)))
+  (let ((base64 (file-append "uutils-coreutils-0.13.0" "/bin/base64")))
     (string-append
      "set -e; "
      (apply string-append
             (map (lambda (p)
-                   (string-append bb " base64 -d < " (%rp-etc c) "/" (%peer-name p) ".pk.b64 > "
+                   (string-append base64 " -d < " (%rp-etc c) "/" (%peer-name p) ".pk.b64 > "
                                   (%rp-state c) "/" (%peer-name p) ".pk; "))
                  (%rosenpass-peers c)))
      "exec " (file-append %rosenpass-package "/bin/rosenpass") " exchange-config " (%rp-etc c) "/config.toml")))
@@ -410,21 +409,20 @@
    (list
     (service-extension steelman-root-service-type
       (lambda (c)
-        (let ((bb (%nbb)) (dev (%wg-name c)))
+        (let ((sh (%network-sh)) (dev (%wg-name c)))
           (append
            (list (steelman-service (string-append "wireguard-" dev)
-                   (list bb "sh" "-c" (%wg-up c))
+                   (list sh "-c" (%wg-up c))
                    (user "root") (capabilities "net_admin") (one-shot)
                    (apply secrets (cons (%wg-key c) (map (lambda (p) (%peer-psk c p)) (%psk-peers c))))
                    (requirement "networking")
-                   (stop-command bb "ip" "link" "delete" dev)))
+                   (stop-command (%ruix-net) "wireguard" "delete" dev)))
            (if (%uses-rosenpass? c)
                (list (steelman-service (%rp-name c)
-                       (list bb "sh" "-c" (%rp-start c))
+                       (list sh "-c" (%rp-start c))
                        (user "rosenpass") (capabilities "net_admin")
                        (environment-variables
-                        (list (list "PATH" (string-append (file-append %wireguard-tools-package "/bin")
-                                                          ":" (file-append network-busybox "/bin")))
+                        (list (list "PATH" (file-append %wireguard-tools-package "/bin"))
                               (list "RUST_LOG" "info")))
                        (writable-paths (%rp-state c))
                        (secrets (string-append (%rp-secrets c) "/secret-key")

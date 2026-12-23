@@ -106,13 +106,16 @@ rosenpass gen-keys --secret-key "$work/secrets-b-wrong/rosenpass-wg0/secret-key"
 echo "keys: WireGuard a $(cat "$work/a.wg.pub"), b $(cat "$work/b.wg.pub");" \
   "Rosenpass public keys of $(stat -c %s "$work/secrets-a/rosenpass-wg0/public-key") bytes"
 
-bb=/bin/busybox
+# The systems have no BusyBox; this one is a test tool (ping, wget,
+# nslookup), linked by the "gate-tools" service below.
+bb=/run/busybox-gate
 system() {  # machine number peer peer-number
   cat > "$work/os-$1.scm" <<EOF
 (import "channel:ruix/scheme/lib/linux-server.scm")
 (import "channel:ruix/scheme/lib/image-tools.scm")
 (import "channel:ruix/scheme/lib/network-security.scm")
 (import "channel:ruix/scheme/lib/services/openssh.scm")
+(import "channel:ruix/scheme/lib/userland.scm")
 (import "channel:ruix/scheme/lib/services/base.scm")
 (import "channel:ruix/scheme/lib/services/network.scm")
 (include-text peer-rosenpass-key "$3.rosenpass.b64")
@@ -122,8 +125,8 @@ system() {  # machine number peer peer-number
   (kernel "linux-6.12.121-server")
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile"))
-  (packages (list "core-profile"))
-  (definitions linux-server image-tools network-security)
+  (packages (list "base-profile"))
+  (definitions linux-server image-tools network-security userland)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (authorized-keys (list "$deploy_pub"))
   (services
@@ -133,8 +136,10 @@ system() {  # machine number peer peer-number
                    (list bb "sh" "-c" (string-append bb " ip link set eth1 up && " bb " ip address add 192.168.77.$2/24 dev eth1"))
                    (user "root") (capabilities "net_admin") (one-shot))))
          (service syslog-service-type)
+         (simple-service "gate-tools" activation-service-type
+           (list (activation-link bb "/run/busybox-gate")))
          (service openssh-service-type
-                  (openssh-configuration "core-profile"
+                  (openssh-configuration "base-profile"
                                          (ssh-authorized-keys "$(cat "$work/clientkey.pub")")))
          (service firewall-service-type
                   (firewall-configuration
@@ -248,7 +253,7 @@ psk_b=$(on b "$wg_on show wg0 preshared-keys" | cut -f2)
 [[ $psk_a == "$psk_b" ]] || { echo "preshared keys differ: a $psk_a b $psk_b" >&2; exit 1; }
 [[ $(probe b 10.77.0.1 22) == open ]] || { echo "a's SSH port does not answer b through the tunnel" >&2; exit 1; }
 rp=$(on a 'for p in /proc/[0-9]*; do
-    /bin/busybox tr "\0" " " < $p/cmdline 2>/dev/null | /bin/busybox grep -q "^/ruix/store/[^ ]*/bin/rosenpass exchange-config" && /bin/busybox grep -E "^(Uid|CapEff):" $p/status
+    /run/busybox-gate tr "\0" " " < $p/cmdline 2>/dev/null | /run/busybox-gate grep -q "^/ruix/store/[^ ]*/bin/rosenpass exchange-config" && /run/busybox-gate grep -E "^(Uid|CapEff):" $p/status
   done; true')
 grep -q "Uid:[[:space:]]*124[[:space:]]" <<<"$rp" && grep -q "CapEff:[[:space:]]*0000000000001000" <<<"$rp" \
   || { echo "rosenpass: $rp" >&2; exit 1; }
