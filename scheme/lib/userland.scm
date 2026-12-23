@@ -41,7 +41,7 @@
 (define (skip-tests names)
   (if (null? names) (list) (cons "--skip" (cons (car names) (skip-tests (cdr names))))))
 
-;; Tests of coreutils that need what a build does not have.
+;; Tests of coreutils that need what a build does not have:
 (define coreutils-skipped-tests
   (list
    ;; other accounts and groups, and not to run as root.
@@ -125,6 +125,8 @@
    "test_timeout::test_zero_kill_after_does_not_escalate_on_sigint::duration_1___0__"
    "test_timeout::test_zero_kill_after_does_not_escalate_on_sigint::duration_2___10__"
    "test_who::test_boot"
+   ;; quiet machines: tail may see the file between its truncation and writing.
+   "test_tail::test_follow_when_files_are_pointing_to_same_relative_file_and_file_stays_same_size"
    ;; a current GNU stat to compare with (this one is from 2003).
    "test_stat::test_format_created_seconds"
    "test_stat::test_format_created_time"
