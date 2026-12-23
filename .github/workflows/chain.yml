@@ -501,7 +501,7 @@ jobs:
           : > "$WORK/roots.txt"
           for m in scheme/chains/linux-server.scm scheme/chains/userland.scm scheme/chains/ruix-web.scm scheme/packages/pebble.scm \
                    scheme/chains/network-security.scm scheme/chains/network-services.scm; do
-            "$RUIX" build "$m" --store "$WORK/store" --keep-going >> "$WORK/roots.txt"
+            "$RUIX" build "$m" --store "$WORK/store" --keep-going --max-silent-time 3600 >> "$WORK/roots.txt"
           done
       - *publish
       - *mirror

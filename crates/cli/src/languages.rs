@@ -95,7 +95,7 @@ fn package_name(path: &str) -> &str {
 }
 
 /// The data file's key for a package: its name, or its name before the
-/// version (`busybox` for `busybox-1.38.0-ntpd`).
+/// version (`openssl` for `openssl-3.5.10-gnu`).
 fn key_of<'a>(data: &'a Data, name: &str) -> Option<&'a str> {
     data.keys()
         .filter(|key| {

@@ -38,6 +38,102 @@
 (define (github-tag repository tag)
   (list (string-append "https://github.com/" repository "/archive/refs/tags/" tag ".tar.gz")))
 
+(define (skip-tests names)
+  (if (null? names) (list) (cons "--skip" (cons (car names) (skip-tests (cdr names))))))
+
+;; Tests of coreutils that need what a build does not have.
+(define coreutils-skipped-tests
+  (list
+   ;; other accounts and groups, and not to run as root.
+   "test_chgrp::basic_succeeds"
+   "test_chgrp::test_from_option"
+   "test_chgrp::test_from_with_reference"
+   "test_chgrp::test_numeric_group_formats"
+   "test_chgrp::test_preserve_root"
+   "test_chgrp::test_preserve_root_symlink"
+   "test_chgrp::test_preserve_root_symlink_cwd_root"
+   "test_chgrp::test_subdir_permission_denied"
+   "test_chgrp::test_traverse_symlinks"
+   "test_chown::test_chown_only_owner"
+   "test_chown::test_chown_only_owner_colon"
+   "test_chown::test_chown_only_user_id"
+   "test_chown::test_chown_owner_group"
+   "test_chown::test_chown_owner_group_id"
+   "test_chown::test_chown_owner_group_mix"
+   "test_cp::test_cp_r_symlink"
+   "test_date::test_date_set_valid"
+   "test_date::test_date_set_valid_2"
+   "test_date::test_date_set_valid_3"
+   "test_date::test_date_set_valid_4"
+   "test_id::test_id_groups_ordering"
+   "test_id::test_id_name"
+   "test_id::test_id_no_specified_user"
+   "test_logname::test_normal"
+   "test_logname::test_output_format"
+   "test_mv::test_mv_cross_device_preserves_ownership"
+   "test_mv::test_mv_cross_device_preserves_ownership_recursive"
+   "test_tee::linux_only::test_permission_denied_clean"
+   "test_test::test_file_not_owned_by_egid"
+   "test_test::test_file_not_owned_by_euid"
+   "test_touch::test_touch_system_fails"
+   ;; French messages, which are not built in.
+   "test_error_messages_french_translation"
+   "test_french_colored_error_messages"
+   "test_help_messages_french_translation"
+   "test_sort::test_french_translations"
+   "test_chmod::test_chmod_colored_output"
+   "test_date::test_date_rejects_nonexistent_dst_inputs"
+   "test_df::test_column_width_if_header_contains_unicode_chars"
+   "test_env::test_env_french"
+   "test_ls::test_localized_possible_values"
+   "test_sort::test_argument_suggestion"
+   "test_sort::test_clap_localization_help_message"
+   "test_sort::test_clap_localization_invalid_value"
+   "test_sort::test_clap_localization_unknown_argument"
+   "test_sort::test_error_colors_disabled"
+   "test_sort::test_error_colors_enabled"
+   "test_sort::test_help_colors_disabled"
+   "test_sort::test_help_colors_enabled"
+   ;; time zone data.
+   "test_date::test_date_iso_numeric_timezone"
+   "test_date::test_date_locale_default_format_timezone_position"
+   "test_date::test_date_tz"
+   "test_date::test_date_tz_various_formats"
+   "test_date::test_date_tz_with_relative_time"
+   "test_date::test_date_utc_time"
+   "test_date::test_date_utc_vs_local"
+   ;; devices, programs and files the sandbox does not have (its sh is bash 2.05b, which loses traps under sh -c).
+   "test_chmod::test_chmod_readonly_filesystem"
+   "test_cp::test_cp_one_file_system"
+   "test_cp::test_cp_reflink_always_failure"
+   "test_cp::test_cp_reflink_never"
+   "test_env::test_attached_option_value_does_not_consume_command"
+   "test_env::test_env0_from_with_command"
+   "test_env::test_flags_after_command"
+   "test_env::test_option_value_starting_with_split_string_is_not_split"
+   "test_hostname::test_hostname_ip"
+   "test_install::test_install_dev_full_as_dst"
+   "test_ls::test_device_number"
+   "test_ls::test_ls_capabilities"
+   "test_sort::test_spill_write_error_does_not_panic"
+   "test_tail::test_stdin_via_script_redirection_and_pipe"
+   "test_timeout::test_forward_sigint_to_child::duration_1___0__"
+   "test_timeout::test_forward_sigint_to_child::duration_2___10__"
+   "test_timeout::test_kill_subprocess"
+   "test_timeout::test_terminate_child_on_receiving_terminate::duration_1___0__"
+   "test_timeout::test_terminate_child_on_receiving_terminate::duration_2___10__"
+   "test_timeout::test_zero_kill_after_does_not_escalate_on_sigint::duration_1___0__"
+   "test_timeout::test_zero_kill_after_does_not_escalate_on_sigint::duration_2___10__"
+   "test_who::test_boot"
+   ;; a current GNU stat to compare with (this one is from 2003).
+   "test_stat::test_format_created_seconds"
+   "test_stat::test_format_created_time"
+   "test_stat::test_fs_format"
+   "test_stat::test_multi_files"
+   "test_stat::test_percent_escaping"
+   "test_stat::test_symlinks"
+   "test_stat::test_terse_normal_format"))
+
 ;; Every command of coreutils but stdbuf (it preloads a shared library,
 ;; which a static build cannot make) and SELinux's two. One program with a
 ;; link for each command.
@@ -46,7 +142,9 @@
                  "5830c023555ea8e98505e8cfb09524d3097f427c5e58ef197a943e6cb73af9b0"
                  (github-tag "uutils/coreutils" "0.13.0")
                  coreutils-crates
-                 (cargo-test-flags "--lib" "--bins" "--tests")
+                 (apply cargo-test-flags
+                        (append (list "--lib" "--bins" "--tests" "--no-fail-fast" "--" "--exact")
+                                (skip-tests coreutils-skipped-tests)))
                  (source-directory "coreutils-0.13.0")
                  (patches coreutils-advisories-patch)
                  (cargo-flags "--features" "feat_os_unix_musl")
@@ -61,7 +159,17 @@ done
                  "43d1fbb69a0e67e708435bd104966d1dd61357755452b733db9dabfd66cbf974"
                  (github-tag "uutils/findutils" "0.11.0")
                  findutils-crates
-                 (cargo-test-flags "--lib" "--bins" "--tests")
+                 ;; Skipped: a test that root may not write /etc/shadow, one of
+                 ;; creation times (Rust has none on musl, so find has no
+                 ;; -newerB), one of the source files' times, which builds set,
+                 ;; one that runs /bin/true, and one that wants more than the
+                 ;; 128 KiB of arguments musl reports as xargs's limit.
+                 (cargo-test-flags "--lib" "--bins" "--tests" "--"
+                                   "--skip" "get_or_create_file_test"
+                                   "--skip" "newer_time_matcher"
+                                   "--skip" "test_find_newer_xy_before_changed_time"
+                                   "--skip" "exec_accepts_relative_path_entries"
+                                   "--skip" "xargs_explicit_size_can_exceed_default_cap")
                  (source-directory "findutils-0.11.0")
                  (patches findutils-advisories-patch)
                  (post-install-commands "rm \"${PREFIX}/bin/testing-commandline\"")))
@@ -71,7 +179,9 @@ done
                  "74f9c60ae86a63433bc82190e473b943057153d63f6ad39e646cc84350a3d9fa"
                  (github-tag "uutils/diffutils" "v0.6.0")
                  diffutils-crates
-                 (cargo-test-flags "--lib" "--bins" "--tests")
+                 ;; Those skipped need an ed.
+                 (cargo-test-flags "--lib" "--bins" "--tests" "--"
+                                   "--skip" "ed_diff::tests::test_permutations")
                  (source-directory "diffutils-0.6.0")
                  (patches diffutils-advisories-patch)
                  (post-install-commands "
@@ -114,17 +224,26 @@ ln -s diffutils \"${PREFIX}/bin/cmp\"
                  "c55a57d399112d5509b17518e756acb613886702bccfe9243ba2020a664fc066"
                  (github-tag "reubeno/brush" "brush-shell-v0.5.0")
                  brush-crates
-                 (cargo-test-flags "--lib" "--bins" "--tests")
+                 ;; Not its comparison with bash, which wants a complete
+                 ;; system around it (some cases never end without one).
+                 (cargo-test-flags "--lib" "--bins" "--test" "brush-version-tests"
+                                   "--test" "brush-completion-tests"
+                                   "--test" "brush-integration-tests")
                  (source-directory "brush-brush-shell-v0.5.0")
                  (patches brush-advisories-patch)
                  (cargo-install-paths "brush-shell")))
 
+;; Its Find and Replace need the ICU library (C++), which it loads while
+;; running and a static program cannot: they say so instead of searching.
 (define edit
   (cargo-package "edit-2.0.0" "edit-2.0.0.tar.gz"
                  "f35da309c5f3d92b10e5c4b2267e4d5e29d809b2aa460e80326b11f7feba72a5"
                  (github-tag "microsoft/edit" "v2.0.0")
                  edit-crates
-                 (cargo-test-flags "--lib" "--bins" "--tests")
+                 (cargo-test-flags "--lib" "--bins" "--tests" "--"
+                                   ;; Replacing needs ICU.
+                                   "--skip" "replace_one_zero_width"
+                                   "--skip" "replace_all_zero_width")
                  (patches edit-advisories-patch)
                  (cargo-install-paths "crates/edit")))
 
@@ -170,7 +289,9 @@ ln -s diffutils \"${PREFIX}/bin/cmp\"
                  (patches ntpd-rs-advisories-patch)
                  (cargo-packages "ntpd" "ntp-proto")
                  (cargo-flags "--no-default-features" "--features" "ntpd/aws-lc,ntpd/rustcrypto")
-                 (cargo-test-flags "--lib" "--bins")
+                 (cargo-test-flags "--lib" "--bins" "--"
+                                   ;; It asks a DNS server.
+                                   "--skip" "allow_srv_direct_name_resolution")
                  (cargo-install-paths "ntpd")))
 
 ;; The system profile of installed systems (Phase 28): OpenSSH and musl's
