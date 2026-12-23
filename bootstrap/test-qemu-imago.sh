@@ -78,17 +78,18 @@ deploy_pub=$("$ruix" substitute-key generate imago-deploy-1 --secret-out "$work/
 password() { head -c 24 /dev/urandom | base64 | tr -d '/+=' | head -c 24; }
 admin_password=$(password)
 ann_password=$(password)
-mkdir -p "$work/secrets/imago"
+mkdir -p "$work/secrets/imago" "$work/secrets/acme"
+printf 'not-a-token\n' > "$work/secrets/acme/cloudflare-token" # never used: the certificate is new
 printf '%s\n' "$admin_password" > "$work/secrets/imago/admin"
 
 # A test CA and the proxy's certificate for app.test.
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 30 \
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 90 \
   -subj /CN=gate-ca -keyout "$work/ca.key" -out "$work/ca.pem" 2>/dev/null
 openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=app.test \
   -keyout "$work/app.key" -out "$work/app.csr" 2>/dev/null
 printf 'subjectAltName=DNS:app.test\n' > "$work/app.ext"
 openssl x509 -req -in "$work/app.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" \
-  -CAcreateserial -days 30 -extfile "$work/app.ext" -out "$work/app.pem" 2>/dev/null
+  -CAcreateserial -days 90 -extfile "$work/app.ext" -out "$work/app.pem" 2>/dev/null
 # PEM lines joined with \n for printf in the machine's activation.
 pem() { awk '{printf "%s\\\\n", $0}' "$1"; }
 
@@ -176,7 +177,7 @@ fail() {
 }
 boot() {  # label
   qemu-system-x86_64 "${accel[@]}" -m 2048 -smp 2 \
-    -netdev user,id=net0,hostfwd=tcp::2222-:22,hostfwd=tcp::8443-:443 -device e1000,netdev=net0 \
+    -netdev user,id=net0,restrict=on,hostfwd=tcp::2222-:22,hostfwd=tcp::8443-:443 -device e1000,netdev=net0 \
     -drive "file=$image,format=raw,if=ide,index=0" -boot c -display none \
     -serial "file:$work/serial-$1.log" -monitor none -no-reboot &
   qemu_pid=$!
