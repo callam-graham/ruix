@@ -108,6 +108,8 @@ jobs:
                 echo "url = https://github.com/$GITHUB_REPOSITORY/releases/download/substitutes-$r"
               done | awk '!seen[$0]++'
               grep -v '^#' keys/substitutes.pub | grep . | sed 's/^/trusted-key = /'
+              # When upstream fails or changes a file (publish-sources.sh).
+              echo "source-mirror = https://github.com/$GITHUB_REPOSITORY/releases/download/sources-{prefix}/{sha256}"
             } > "$RUIX_CONFIG_DIR/substitutes"
             cat "$RUIX_CONFIG_DIR/substitutes"
             touch "$WORK/substituted"

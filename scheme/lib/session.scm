@@ -236,9 +236,10 @@
                                                               wayland-package)
                                               (list llvm-package xwayland-package)))
                   ;; Its integration tests run Xwayland on a test compositor,
-                  ;; with their sockets in XDG_RUNTIME_DIR.
+                  ;; with their sockets in XDG_RUNTIME_DIR. They wait 50 or
+                  ;; 100 ms for it to react, too little on a busy machine.
                   (prepare-commands
-                   "XDG_RUNTIME_DIR=\"${base_dir}/../runtime\"; mkdir -p \"${XDG_RUNTIME_DIR}\"; chmod 700 \"${XDG_RUNTIME_DIR}\"; export XDG_RUNTIME_DIR")
+                   "sed -i -e 's/timespec_from_millis(50)/timespec_from_millis(500)/' -e 's/timespec_from_millis(100)/timespec_from_millis(1000)/' tests/integration.rs; grep -q 'timespec_from_millis(500)' tests/integration.rs || exit 1; XDG_RUNTIME_DIR=\"${base_dir}/../runtime\"; mkdir -p \"${XDG_RUNTIME_DIR}\"; chmod 700 \"${XDG_RUNTIME_DIR}\"; export XDG_RUNTIME_DIR")
                   ;; Not the doc tests: R4's Rust has no rustdoc. One
                   ;; integration test is skipped: with Xwayland 26.1, after an
                   ;; X window takes the clipboard from a Wayland client, it

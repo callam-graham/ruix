@@ -26,7 +26,10 @@
                   (build-inputs linux-pam-package libxcrypt-package)
                   (cargo-packages "uu_passwd" "uu_shadow_core")
                   (cargo-flags "--features" "uu_passwd/pam")
-                  (cargo-test-flags "--lib" "--bins")
+                  (cargo-test-flags "--lib" "--bins" "--"
+                                    ;; They give files to another account.
+                                    "--skip" "test_atomic_write_preserves_mode_owner_and_group"
+                                    "--skip" "skel::tests::test_copy_")
                   (cargo-install-paths "src/uu/passwd"))
    ;; Only su: with one person's machine and SSH keys, ruix has no sudo
    ;; rules to keep.
