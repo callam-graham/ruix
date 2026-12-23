@@ -26,8 +26,9 @@
                   ;; unpacked source tree in the store may not.
                   (unpack-in-build)
                   (cargo-packages "ruix-net" "ruix-devices")
-                  ;; Not the doc tests: R4's Rust has no rustdoc (there are none).
-                  (cargo-test-flags "--lib" "--bins" "--tests")
+                  ;; crates/net/tests needs network namespaces, which builds may
+                  ;; not make: ruix's own CI runs it.
+                  (cargo-test-flags "--lib" "--bins")
                   (cargo-install-paths "crates/net" "crates/devices")
                   (post-install-commands "ln -s ruix-devices \"${PREFIX}/bin/modprobe\""))
    (security-identity ruix-base-package "cpe:2.3:a:ruix:ruix-base:0.1.0")))

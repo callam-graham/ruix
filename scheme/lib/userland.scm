@@ -190,9 +190,7 @@ ln -s diffutils \"${PREFIX}/bin/cmp\"
          ;; activation by kernel-modules-service-type.
          (list "lib/modules" "" "/run/ruix/modules")
          (list "bin/ip" "iproute2" "sbin/ip")
-         (list "bin/bridge" "iproute2" "sbin/bridge")
-         (list "bin/losetup" "util-linux" "sbin/losetup")
-         (list "bin/blkid" "util-linux" "sbin/blkid"))
+         (list "bin/bridge" "iproute2" "sbin/bridge"))
    (%links "bin" "ssh" (list "ssh" "ssh-keygen"))
    (%links "sbin" "ssh" (list "sshd"))
    (%links "libexec" "ssh" (list "sshd-session" "sshd-auth"))
@@ -215,7 +213,9 @@ ln -s diffutils \"${PREFIX}/bin/cmp\"
    (%links "bin" "gawk" (list "gawk" "awk"))
    (%links "bin" "tar" (list "tar"))
    (%links "bin" "gzip" (list "gzip" "gunzip" "zcat"))
-   (%links "bin" "util-linux" (list "mount" "umount" "lsblk" "findmnt" "dmesg" "logger"))
+   (%links "bin" "util-linux" (list "blkid" "blockdev" "dmesg" "fdisk" "findmnt" "flock" "fstrim" "hwclock" "logger" "losetup"
+                 "lsblk" "lscpu" "lsns" "mkswap" "mount" "nsenter" "setsid" "sfdisk" "swapoff" "swapon"
+                 "umount" "unshare" "wipefs"))
    (%links "bin" "ruix-base" (list "ruix-net"))
    (%links "bin" "ntpd-rs" (list "ntp-ctl"))))
 (define base-profile-packages
