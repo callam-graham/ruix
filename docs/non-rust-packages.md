@@ -17,7 +17,7 @@ Describe a new package in the data file and run this again. The command
 fails on a package the file does not describe, and CI's `desktop` stage
 fails when this document is not up to date.
 
-**Scope.** The run-time closures of the eight example systems
+**Scope.** The run-time closures of the nine example systems
 (`scheme/systems/`) with the files that boot them, then the packages no
 example system uses. Programs used only to build packages (GCC, Perl,
 Python, Meson and so on) and the bootstrap chain are out of scope, as are
@@ -78,6 +78,7 @@ Versions of the Rust projects were read from their GitHub releases on
 | fuzzel | C | launcher | desktop | walker 2.17 (needs GTK 4), anyrun (maintenance mode) | watch |
 | grub-efi | C | UEFI boot | builder, desktop | a small UEFI loader in Rust, or the kernel's EFI stub alone | watch |
 | harfbuzz | C++ | shaping text | desktop | HarfRust 0.16 | watch |
+| imago-web | prebuilt | imago's web interface, a file of its release | photos | building it in imago's repository | watch |
 | libdisplay-info | C | reading monitor descriptions | desktop | Rust bindings exist, which still load it | watch |
 | libdrm | C | display access | desktop | Rust bindings exist, which still load it | watch |
 | libffi | C | calling functions by description, for Wayland and GLib | desktop | goes with its users | watch |
@@ -141,11 +142,12 @@ Versions of the Rust projects were read from their GitHub releases on
 | Package | C inside | Used for | In systems | Rust candidate | Status |
 |---|---|---|---|---|---|
 | cyhm | aws-lc or ring | a homelab service | – | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
+| imago | aws-lc, zstd, lz4 | photo library | photos | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
 | ntpd-rs | aws-lc | time | all | RustCrypto's ml-kem (not audited) | watch |
 | rosenpass | liboqs, libsodium | post-quantum keys for WireGuard | vpn | libcrux, which its repository already refers to | watch |
 | ruix | aws-lc, SQLite, zstd, xz | package manager and steelman (PID 1) | – | RustCrypto's ml-dsa and ml-kem (not audited); Turso; ruzstd | watch |
 | ruix-wasm | aws-lc, SQLite, zstd | WebAssembly components | – | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
-| ruix-web | aws-lc | reverse proxy and ACME client | media, web | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
+| ruix-web | aws-lc | reverse proxy and ACME client | media, photos, web | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
 | selah | aws-lc or ring, zstd, lz4 | media server | media | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
 | surrealdb | aws-lc, ring, jemalloc, zstd, lz4 | database | database | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
 | shadow-rs | bindings to Linux-PAM | passwd | desktop | see linux-pam | none |
@@ -156,7 +158,7 @@ Versions of the Rust projects were read from their GitHub releases on
 | Package | Language | Used for | In systems | Rust candidate | Status |
 |---|---|---|---|---|---|
 | adwaita-icon-theme | data | cursors | desktop | – | data |
-| base-profile | data | links to programs | builder, database, example, media, router, vpn, web | – | data |
+| base-profile | data | links to programs | builder, database, example, media, photos, router, vpn, web | – | data |
 | ca-certificates | data | trusted certificate authorities | all | – | data |
 | core-profile | data | links to programs | – | – | data |
 | desktop-profile | data | links to programs | desktop | – | data |

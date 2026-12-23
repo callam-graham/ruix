@@ -36,6 +36,8 @@
 "gzip": {"language": "C", "role": "compressing files", "candidate": "a gzip command on zlib-rs or flate2", "status": "next"},
 "harfbuzz": {"language": "C++", "role": "shaping text", "candidate": "HarfRust 0.16", "status": "watch"},
 "image-tools-profile": {"language": "data", "role": "links to programs", "status": "data"},
+"imago": {"language": "Rust", "role": "photo library", "candidate": "RustCrypto's ml-dsa and ml-kem (not audited)", "status": "watch", "contains": "aws-lc, zstd, lz4"},
+"imago-web": {"language": "prebuilt", "role": "imago's web interface, a file of its release", "candidate": "building it in imago's repository", "status": "watch"},
 "iproute2": {"language": "C", "role": "ip and bridge, for people", "candidate": "ruix-net show covers viewing; nothing does the rest", "status": "watch"},
 "kmod": {"language": "C", "role": "indexing kernel modules at build time", "candidate": "ruix's own module loader's index", "status": "next"},
 "libdisplay-info": {"language": "C", "role": "reading monitor descriptions", "candidate": "Rust bindings exist, which still load it", "status": "watch"},

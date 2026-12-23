@@ -651,12 +651,14 @@ jobs:
       - *ruix
       - *restore
       - *swap
-      - name: Build the apps written for ruix (selah, which embeds SurrealDB's library)
+      - name: Build the apps written for ruix (selah and imago, which embed SurrealDB's library)
         timeout-minutes: 310
         run: |
           bootstrap/log-memory.sh &
           : > "$WORK/roots.txt"
-          RUIX_BUILD_CORES=2 "$RUIX" build scheme/chains/selah.scm --store "$WORK/store" --keep-failed >> "$WORK/roots.txt"
+          for app in selah imago; do
+            RUIX_BUILD_CORES=2 "$RUIX" build "scheme/chains/$app.scm" --store "$WORK/store" --keep-failed >> "$WORK/roots.txt"
+          done
       - *failed-tests
       - *publish
       - *mirror

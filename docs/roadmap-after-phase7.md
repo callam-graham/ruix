@@ -878,8 +878,8 @@ server, a photo manager and an agent harness, each in its own repository):
   the machine's network (all three);
 - the `wasm32-unknown-unknown` target, wasm-bindgen and Trunk, to build web
   interfaces written in Rust (media server and photo manager:
-  `selah-web-0.1.0` is a prebuilt binary source until then, and imago's will
-  be another);
+  `selah-web-0.1.0` and `imago-web-0.1.0` are prebuilt binary sources until
+  then);
 - ML inference at run time (photo manager: faces, search): a second, optional
   container that only talks to the first, with models as pinned sources, and
   a GPU if there is one;
