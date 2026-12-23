@@ -205,7 +205,10 @@ that deploys them) follow `docs/manual/src/building-apps.md`: a
 WebAssembly component where the work fits, else a native container; what
 they need from ruix goes in the roadmap's "What the apps need".
 SurrealDB (`scheme/lib/surrealdb.scm`, CI stage `databases`) is the main
-database for those apps; `ruix lint --baseline` also takes crate advisory
+database for those apps, run by `surrealdb-service-type`
+(`scheme/lib/services/surrealdb.scm`, example `scheme/systems/database.scm`;
+gate `bootstrap/test-qemu-surrealdb.sh`, passed 2026-12-23,
+`docs/surrealdb-records/`); `ruix lint --baseline` also takes crate advisory
 IDs (`security/surrealdb-advisories.txt`).
 selah, the media server (public, github.com/callam-graham/selah), is the
 first of those apps packaged here: `scheme/lib/selah.scm`, service type

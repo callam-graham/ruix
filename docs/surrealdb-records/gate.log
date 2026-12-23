@@ -1,0 +1,32 @@
+built 0, substituted 0, reused 8 derivation(s)
+ruix: generation /ruix/store/0a79dca2f3f61213cfd8-database-generation
+first boot: SurrealDB waits for its root password
+ruix: deploy 0a79dca2f3f61213cfd84ecefa26c3e933047d81068f01f0eb471ec3b2a83f8a: 0 of 28 store path(s) to send
+ruix: installed 2 secret(s)
+ruix: deploy 0a79dca2f3f61213cfd84ecefa26c3e933047d81068f01f0eb471ec3b2a83f8a: sent 2 secret(s)
+ruix: received 0 store path(s); generation 0a79dca2f3f61213cfd84ecefa26c3e933047d81068f01f0eb471ec3b2a83f8a
+Uid:	952	952	952	952
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+state drwx------ 3 952 952 4096 Dec 23 14:01 /var/lib/surrealdb
+secret -r-------- 1 952 952 29 Dec 23 14:01 /run/secrets/surrealdb/root
+memory.max 1073741824
+memory.current 55857152
+listen    0: 0100007F:1F40 00000000:0000 0A 00000000:00000000 00:00000000 00000000   952        0 1985 1 00000000f8998e74 100 0 0 10 0                      
+SurrealDB runs as uid 952 in its container, on 127.0.0.1:8000 only
+guest: 2026-12-23T14:01:36.080175Z ERROR surrealdb_server::cli: One or more statements failed
+wrong: 2026-12-23T14:01:36.979964Z ERROR surrealdb_server::cli: There was a problem with authentication
+the app, in its own container with its own user, wrote its first record
+the app in another namespace: other: ["You don't have permission to change to the main namespace","The table 'private' does not exist"]
+after restarting SurrealDB: both records are there
+after killing SurrealDB: steelman restarted it, all three records are there
+after the reboot: neither password is on the disk or in the store
+ruix: deploy 0a79dca2f3f61213cfd84ecefa26c3e933047d81068f01f0eb471ec3b2a83f8a: 0 of 28 store path(s) to send
+ruix: installed 2 secret(s)
+ruix: deploy 0a79dca2f3f61213cfd84ecefa26c3e933047d81068f01f0eb471ec3b2a83f8a: sent 2 secret(s)
+ruix: received 0 store path(s); generation 0a79dca2f3f61213cfd84ecefa26c3e933047d81068f01f0eb471ec3b2a83f8a
+after the reboot: the records are there
+SurrealDB gate passed
+gate surrealdb rc=0 142s

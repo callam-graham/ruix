@@ -114,6 +114,42 @@ Whichever way it runs, an app should behave like this.
   gets the machine's network (`(host-network)`) if it needs any.
 - Do not require a fixed port or host name; take them as arguments.
 
+### Database
+
+SurrealDB is the main database for apps on ruix. For data only one app
+uses, embed it as a library (the `surrealdb` crate with SurrealKV) in the
+app's data directory; SQLite is fine too. When apps share data, or people
+query it, use the database service:
+
+```scheme
+(service surrealdb-service-type
+         (surrealdb-configuration (surrealdb-memory-mib 2048)))
+```
+
+- It listens on `127.0.0.1:8000`, so the app's container needs
+  `(host-network)`. Take the address as an argument.
+- Its root password is the secret `surrealdb/root`. An app never uses it:
+  an administrator gives each app a user of its own database, once:
+
+  ```console
+  # SURREAL_PASS=$(cat /run/secrets/surrealdb/root) \
+      /sbin/surreal sql --endpoint ws://127.0.0.1:8000 --username root
+  > DEFINE NAMESPACE app; USE NS app; DEFINE DATABASE app; USE NS app DB app;
+  > DEFINE USER app ON DATABASE PASSWORD "..." ROLES EDITOR;
+  ```
+
+  (`--password` would show the password in the process list. Upstream's
+  `surreal sql` also saves what is typed to `history.txt`; `/sbin/surreal`
+  prevents that.)
+- The app reads that password from a secret of its own
+  (`/run/secrets/<app>/db`), signs in at the database level, and keeps
+  trying if the database is not up yet or its user does not exist.
+- Guests are refused, and queries cannot make outgoing connections unless
+  the system allows it (`surrealdb-arguments`).
+
+The options are in `scheme/lib/services/surrealdb.scm`; an example system
+is `scheme/systems/database.scm`.
+
 ### Logging
 
 - Write logs to standard output and standard error, one line per event.
@@ -227,12 +263,9 @@ protocol crate they share with the server.
 
 Plan around these, and record what your app needs (below):
 
-- No database service yet. SurrealDB is planned as the main one (see
-  the roadmap); meanwhile, and for data only one app uses, embed a
-  database in the app's data directory (SurrealDB as a library with
-  SurrealKV, or SQLite).
 - Containers cannot share a private network yet: a client reaches a TCP
-  service in another container only through the machine's network.
+  service in another container (SurrealDB, for example) only through the
+  machine's network.
 - No device access in containers: their `/dev` is minimal, so no GPU or
   hardware video acceleration.
 - `cargo-package` builds static musl programs; Rust programs linking C

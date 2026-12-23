@@ -853,6 +853,8 @@ release (4.0: 2030-11-03).
   database), has a closure of itself alone, and a QEMU machine runs it
   with `surrealdb-service-type`: an app container reaches it, the data
   survives a restart, and it refuses requests without the root password.
+  *Passed 2026-12-23* (`bootstrap/test-qemu-surrealdb.sh`,
+  `docs/surrealdb-records/gate.log`).
 
 ### What the apps need
 

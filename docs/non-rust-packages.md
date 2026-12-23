@@ -17,7 +17,7 @@ Describe a new package in the data file and run this again. The command
 fails on a package the file does not describe, and CI's `desktop` stage
 fails when this document is not up to date.
 
-**Scope.** The run-time closures of the seven example systems
+**Scope.** The run-time closures of the eight example systems
 (`scheme/systems/`) with the files that boot them, then the packages no
 example system uses. Programs used only to build packages (GCC, Perl,
 Python, Meson and so on) and the bootstrap chain are out of scope, as are
@@ -147,7 +147,7 @@ Versions of the Rust projects were read from their GitHub releases on
 | ruix-wasm | aws-lc, SQLite, zstd | WebAssembly components | – | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
 | ruix-web | aws-lc | reverse proxy and ACME client | media, web | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
 | selah | aws-lc or ring, zstd, lz4 | media server | media | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
-| surrealdb | aws-lc, ring, jemalloc, zstd, lz4 | database | – | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
+| surrealdb | aws-lc, ring, jemalloc, zstd, lz4 | database | database | RustCrypto's ml-dsa and ml-kem (not audited) | watch |
 | shadow-rs | bindings to Linux-PAM | passwd | desktop | see linux-pam | none |
 | sudo-rs | bindings to Linux-PAM | su | desktop | see linux-pam | none |
 
@@ -156,7 +156,7 @@ Versions of the Rust projects were read from their GitHub releases on
 | Package | Language | Used for | In systems | Rust candidate | Status |
 |---|---|---|---|---|---|
 | adwaita-icon-theme | data | cursors | desktop | – | data |
-| base-profile | data | links to programs | builder, example, media, router, vpn, web | – | data |
+| base-profile | data | links to programs | builder, database, example, media, router, vpn, web | – | data |
 | ca-certificates | data | trusted certificate authorities | all | – | data |
 | core-profile | data | links to programs | – | – | data |
 | desktop-profile | data | links to programs | desktop | – | data |
