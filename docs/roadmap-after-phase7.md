@@ -868,14 +868,21 @@ server, a photo manager and an agent harness, each in its own repository):
 - device access for containers (GPU and hardware video acceleration) and
   large read-only media mounts (media server, photo manager);
 - ffmpeg, and Rust programs linking C libraries through glibc with
-  `cargo-package` (media server, photo manager);
+  `cargo-package` (media server). The photo manager,
+  [imago](https://github.com/callam-graham/imago), does without (2026-12-23):
+  HEIC photos and stills of H.264 and H.265 videos are decoded by Rust
+  libraries. It would need ffmpeg only to convert videos that a browser
+  cannot play;
 - a database: SurrealDB (above) is the main one; containers sharing a
   private network, or Unix sockets, so a database's clients need not use
   the machine's network (all three);
 - the `wasm32-unknown-unknown` target, wasm-bindgen and Trunk, to build web
-  interfaces written in Rust (media server: `selah-web-0.1.0` is a prebuilt
-  binary source until then);
-- ML inference at run time (photo manager: faces, search);
+  interfaces written in Rust (media server and photo manager:
+  `selah-web-0.1.0` is a prebuilt binary source until then, and imago's will
+  be another);
+- ML inference at run time (photo manager: faces, search): a second, optional
+  container that only talks to the first, with models as pinned sources, and
+  a GPU if there is one;
 - WebAssembly components as sandboxed tools and plugins, sharing the grant
   model of `ruix-wasm` (agent harness);
 - HTTP/2 to clients through the proxy, and WebSocket serving for
