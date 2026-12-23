@@ -201,7 +201,9 @@ sources (`scheme/lib/wasm-toolchain.scm`: `llvm-wasm-1.98.1`,
 `cargo test -p ruix-wasm` needs the `wasm32-wasip2` rustup target (else
 its component tests skip).
 Apps written for ruix (in their own repositories, packaged in the channel
-that deploys them) follow `docs/manual/src/building-apps.md`: a
+that deploys them) follow `docs/manual/src/building-apps.md`: Rust-first,
+including web backends and databases (Kotlin only in Android apps, where
+they meet the operating system); a
 WebAssembly component where the work fits, else a native container; what
 they need from ruix goes in the roadmap's "What the apps need".
 SurrealDB (`scheme/lib/surrealdb.scm`, CI stage `databases`) is the main

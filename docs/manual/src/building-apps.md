@@ -10,6 +10,32 @@ The conventions below make an app easy to package, confine and deploy on
 ruix. None of them ties the app to ruix: a program that follows them runs
 just as well under systemd, in Docker or by hand.
 
+## Choosing the language
+
+**Apps for ruix are Rust-first.** Write every part of an app in Rust unless
+this section allows otherwise:
+
+| Part | Use |
+|---|---|
+| Services, command-line tools, desktop programs | Rust |
+| Web app backends | Rust: not Node, Python, PHP or similar |
+| Web interfaces | served by the Rust backend; HTML and plain files, or Rust compiled to WebAssembly (see [Builds](#builds)) |
+| Databases | favour ones written in Rust; SurrealDB is the main one (see [Database](#database)) |
+| Android apps | Rust where possible, Kotlin where Android needs it |
+
+Prefer Rust for dependencies and for the services an app relies on, too,
+even when the Rust project is younger than its C counterpart. Where nothing
+in Rust does the job (ffmpeg, for example), use what does, and record in
+the app's documentation what it is and why.
+
+**Android is the one exception to writing the app itself in Rust.** Kotlin
+is acceptable where the app has to interface with the Android operating
+system: activities and other user interface, services, notifications,
+permissions, media sessions and other platform APIs. Keep that layer thin.
+Protocol, networking, storage, cryptography and the app's own logic belong
+in Rust crates, shared with the server where they can be and called from
+Kotlin through bindings (UniFFI, for example).
+
 ## Choosing how the app runs
 
 ruix runs a service in one of three ways (see [Service
@@ -118,8 +144,8 @@ Whichever way it runs, an app should behave like this.
 
 SurrealDB is the main database for apps on ruix. For data only one app
 uses, embed it as a library (the `surrealdb` crate with SurrealKV) in the
-app's data directory; SQLite is fine too. When apps share data, or people
-query it, use the database service:
+app's data directory; SQLite is acceptable where SurrealDB does not fit.
+When apps share data, or people query it, use the database service:
 
 ```scheme
 (service surrealdb-service-type
@@ -257,7 +283,8 @@ The system then routes a host name to it:
 
 Clients (Android, desktop) are built and shipped outside ruix, which is a
 server distribution; keep them in the app's repository next to the
-protocol crate they share with the server.
+protocol crate they share with the server. Android clients follow [the
+language rules above](#choosing-the-language).
 
 ## What ruix does not provide yet
 
@@ -287,14 +314,17 @@ features deliberately rather than as workarounds in an app.
 
 Before proposing an app's design or a change to it:
 
-1. Decide per part: WebAssembly component if it fits (above), else a native
+1. Rust for every part, including web backends; a database written in Rust
+   (SurrealDB first). Kotlin only in an Android app, only where it meets
+   the operating system.
+2. Decide per part: WebAssembly component if it fits (above), else a native
    container. Say which and why.
-2. Configuration by arguments and environment; state in one data
+3. Configuration by arguments and environment; state in one data
    directory; secrets from files; logs to standard output.
-3. HTTP on a Unix socket (and TCP), plain, behind the proxy; outgoing
+4. HTTP on a Unix socket (and TCP), plain, behind the proxy; outgoing
    connections listed.
-4. `Cargo.lock` committed; no network in the build or the tests;
+5. `Cargo.lock` committed; no network in the build or the tests;
    `ruix lint --cve --cargo-lock` clean; no Node.
-5. Post-quantum (hybrid) for any asymmetric cryptography the app does.
-6. Anything ruix lacks goes into the roadmap's "What the apps need", not
+6. Post-quantum (hybrid) for any asymmetric cryptography the app does.
+7. Anything ruix lacks goes into the roadmap's "What the apps need", not
    into a workaround.
