@@ -178,8 +178,9 @@ recipes come from a pull or a checkout.
 
 A private channel holds what is specific to the homelab, and packages of
 projects that stay private. It lives outside this repository, at
-`~/Projects/ruix-homelab`, to be pushed to the homelab's Forgejo, and
-imports `channel:ruix/scheme/lib/cyhm.scm`:
+`~/Projects/ruix-homelab`, hosted for now as a private GitHub repository
+(it moves to a self-hosted forge when the homelab is rebuilt on ruix, after
+1.0), and imports `channel:ruix/scheme/lib/cyhm.scm`:
 
 - **cyhm's configuration** is two versioned packages, `cyhm-config-1.0`
   and `-1.1`. The API token is a secret, so it is a system static file,
