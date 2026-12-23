@@ -9,6 +9,8 @@
 ;;      its own libraries, PIE and the stack protector by default;
 ;;   4. gcc-13.4.0-gnu-check: it builds a dynamically linked C++ program
 ;;      that runs.
+;;   5. gcc-libs-13.4.0: that GCC's shared libraries alone, which packages
+;;      load at run time (Phase 28), so none keeps the compiler.
 ;; glibc-2.44.tar.xz: the same from mirrors.kernel.org and
 ;; ftpmirror.gnu.org, and its GNU signature verifies (Andreas K. Huettel,
 ;; RSA key FD19E6D31B192EE4DC63EAD3DC2B16215ED5412A), checked 2026-12-11.
@@ -18,6 +20,7 @@
 (include-text gcc-13.4.0-gnu-pass1-sh "bash/gcc-13.4.0-gnu-pass1.sh")
 (include-text glibc-2.44-sh "bash/glibc-2.44.sh")
 (include-text gcc-13.4.0-gnu-sh "bash/gcc-13.4.0-gnu.sh")
+(include-text gcc-libs-sh "bash/gcc-libs.sh")
 (include-text shrink-runpath-c "c/shrink-runpath.c")
 
 ;; shrink-runpath (c/shrink-runpath.c): drops RUNPATH directories holding
@@ -46,6 +49,8 @@
 (define glibc-version "2.44")
 (define glibc-package "glibc-2.44")
 (define gnu-gcc "gcc-13.4.0-gnu")
+(define gcc-libs-package "gcc-libs-13.4.0")
+(define gnu-gcc-lib64 (string-append "@input:" gnu-gcc "/x86_64-unknown-linux-gnu/lib64"))
 (define gcc-archives (list "gcc-13.4.0.tar.xz" "gmp-6.3.0.tar.xz" "mpfr-4.1.1.tar.xz" "mpc-1.3.1.tar.gz"))
 (define glibc-toolchain-env
   (list (environment "STATIC_MUSL" (string-append "@input:" x86-static-musl))
@@ -99,4 +104,8 @@
                 (cons (environment "GLIBC" (string-append "@input:" glibc-package)) glibc-toolchain-env)
                 (list))
    gnu-gcc-check
-   shrink-runpath))
+   shrink-runpath
+   (system-step gcc-libs-package gcc-libs-sh (list) "" "" (list)
+                (list gnu-gcc glibc-package "shrink-runpath")
+                (list (environment "GNU_GCC_LIBS" gnu-gcc-lib64))
+                (list))))

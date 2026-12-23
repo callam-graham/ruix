@@ -1,7 +1,7 @@
 ;; The graphical desktop (Phase 27): niri on Wayland, and what it needs.
 ;;   ruix build scheme/chains/desktop.scm --store DIR
-(import "../lib/session.scm")
-(module session
+(import "../lib/accounts.scm")
+(module accounts
         (root "pkgconf-3.0.11" "out")
         (root "wayland-1.26.0" "out")
         (root "wayland-protocols-1.50" "out")
@@ -28,4 +28,6 @@
         (root "xwayland-satellite-0.8.3" "out")
         (root "adwaita-icon-theme-51.0" "out")
         (root "busybox-1.38.0-passwd" "out")
+        (root "shadow-rs-0.6.0" "out")
+        (root "sudo-rs-0.2.16" "out")
         (root "desktop-profile" "out"))

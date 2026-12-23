@@ -11,7 +11,8 @@
 ;; go-build-system.scm). C and C++ are built by the glibc GCC (glibc.scm)
 ;; and linked dynamically against glibc, as Guix's packages are: every
 ;; library is found through RUNPATHs to store paths, trimmed after
-;; installation to the directories each file loads from (shrink-runpath).
+;; installation to the directories each file loads from (shrink-runpath),
+;; with GCC's own libraries taken from gcc-libs (glibc-finish.sh).
 ;; `(static-musl)` builds with R2.12's GCC, statically against musl,
 ;; instead. Rust is linked statically against musl, or with `(link-against-glibc)` dynamically against glibc. `ruix linkage` reports
 ;; how an output is linked.
@@ -83,6 +84,7 @@
 (import "meson-ninja.scm")
 
 (include-text build-common-sh "bash/build-common.sh")
+(include-text glibc-finish-sh "bash/glibc-finish.sh")
 (include-text gnu-build-sh "bash/gnu-build.sh")
 (include-text cmake-build-sh "bash/cmake-build.sh")
 (include-text meson-build-sh "bash/meson-build.sh")
@@ -224,6 +226,11 @@ src_unpack() {
                        (map (lambda (p) (string-append "@input:" p "/lib")) inputs))
                ":"))
 
+;; What glibc-finish.sh needs: GCC's libraries, in the compiler and alone.
+(define %glibc-finish-env
+  (list (environment "GNU_GCC_LIBS" gnu-gcc-lib64)
+        (environment "GCC_LIBS" (string-append "@input:" gcc-libs-package "/lib"))))
+
 ;; pkg-config (Phase 27): when pkgconf is a build input, it answers for
 ;; the inputs' lib/pkgconfig and share/pkgconfig. A library's .pc file may
 ;; name others (Requires), which must be build inputs as well.
@@ -274,13 +281,14 @@ src_unpack() {
                                                                         "/x86_64-unknown-linux-gnu/lib64")
                                                          ""))))
                      (environment "RUNPATH" (if static "" (%runpath inputs))))
+               (if static (list) %glibc-finish-env)
                (%pkg-config-env inputs)
                (%compiler-env static)
                (extra-env opts)
                (%get opts "build-environment" (list))))
          ;; The step adds R2.12's compiler and the base tools itself.
          (defaults (append (list "perl-5.42.3" "bc-1.08.1" "flex-2.6.4" "bison-3.8.2") x86-new-tools))
-         (compilers (if static (list) (list gnu-gcc glibc-package "shrink-runpath")))
+         (compilers (if static (list) (list gnu-gcc glibc-package gcc-libs-package "shrink-runpath")))
          (tools (append compilers extra-tools inputs
                         (filter (lambda (t) (not (member t inputs))) defaults))))
     (declarations
@@ -289,7 +297,7 @@ src_unpack() {
      ;; unpacked in the build.
      ((if (%ends-with archive ".tar.bz2") %build-step-in-place %build-step)
                   name archive sha256 urls (%get opts "source-directory" name)
-                  (string-append build-common-sh script) tools env (list)
+                  (string-append build-common-sh (if static "" glibc-finish-sh) script) tools env (list)
                   (%patch-files (%get opts "patches" (list))) (list)))))
 
 (define (gnu-package name archive sha256 urls . options)
@@ -376,11 +384,12 @@ cargo_vendor() {
      (apply declarations (map (lambda (a) (source (car a) (cadr a) (caddr a) "source")) extras))
      ((if (equal? (%get opts "unpack-in-build" 0) 1) %build-step-in-place %build-step)
                   name archive sha256 urls (%get opts "source-directory" name)
-                  (string-append cargo-musl-sh (if glibc cargo-glibc-sh "") build-common-sh cargo-build-sh
+                  (string-append cargo-musl-sh (if glibc cargo-glibc-sh "") build-common-sh
+                                 (if glibc glibc-finish-sh "") cargo-build-sh
                                  (if (null? crate-patch-texts) "" %crate-patches-sh))
                   (append (list system-musl (if glibc rustc-gnu-package-name "rustc-1.98.1")
                                 "gcc-13.4.0-shared")
-                          (if glibc (list gnu-gcc glibc-package "shrink-runpath") (list))
+                          (if glibc (list gnu-gcc glibc-package gcc-libs-package "shrink-runpath") (list))
                           x86-new-tools inputs)
                   (append
                    (if glibc
@@ -393,6 +402,7 @@ cargo_vendor() {
                                                   (string-join (map (lambda (p) (string-append "@input:" p "/lib"))
                                                                     inputs)
                                                                ":")))
+                               %glibc-finish-env
                                (%pkg-config-env inputs)
                                (%bindgen-env inputs))
                        (list))

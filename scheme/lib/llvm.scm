@@ -64,7 +64,9 @@
                     "\"${PREFIX}/bin/clang\" -cc1 -triple spir64-unknown-unknown -emit-llvm-bc -cl-std=CL2.0 ruix-t.cl -o ruix-t.bc\n"
                     "printf 'int f(int x) { return x * 2; }\\n' > ruix-t.c\n"
                     "\"${PREFIX}/bin/clang\" --target=amdgcn-amd-amdhsa -mcpu=gfx1030 -ffreestanding -O2 -c ruix-t.c -o ruix-t.o\n"
-                    "test -s ruix-t.bc && test -s ruix-t.o"))
+                    "test -s ruix-t.bc && test -s ruix-t.o\n"
+                    ;; Developers' Python scripts, which would keep Python.
+                    "rm -r \"${PREFIX}/bin/hmaptool\" \"${PREFIX}/bin/git-clang-format\" \"${PREFIX}/share/clang/clang-format-diff.py\" \"${PREFIX}/share/opt-viewer\""))
                   (without-tests "LLVM's and Clang's lit suites (some 100,000 tests) take hours longer than the build; the install checks compile with it instead"))
    ;; Header files and grammars only.
    (cmake-package spirv-headers-package "SPIRV-Headers-fb1379425b16e58dcbdda7be0f8604a7f5cdce78.tar.gz"
@@ -82,7 +84,8 @@
                   (post-install-commands
                    (string-append
                     "printf 'OpCapability Shader\\nOpMemoryModel Logical GLSL450\\n' > ruix-t.spvasm\n"
-                    "\"${PREFIX}/bin/spirv-as\" ruix-t.spvasm -o ruix-t.spv && \"${PREFIX}/bin/spirv-dis\" ruix-t.spv | grep -q Shader"))
+                    "\"${PREFIX}/bin/spirv-as\" ruix-t.spvasm -o ruix-t.spv && \"${PREFIX}/bin/spirv-dis\" ruix-t.spv | grep -q Shader\n"
+                    "rm \"${PREFIX}/bin/spirv-lesspipe.sh\""))
                   (without-tests "its suite needs GoogleTest, Effcee and RE2's sources in external/"))
    (cmake-package spirv-llvm-translator-package "SPIRV-LLVM-Translator-23.1.4.tar.gz"
                   "8fdf6e9f1991b883af31e7592bb535f7191a1f24438ad8b833099a0989725e86"

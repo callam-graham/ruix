@@ -1,9 +1,11 @@
-/* shrink-runpath FILE...: in each 64-bit little-endian ELF file, drop the
+/* shrink-runpath [--replace OLD NEW] FILE...: in each 64-bit little-endian ELF file, drop the
  * RUNPATH (or RPATH) directories that hold none of the file's needed
  * libraries, as Nix's patchelf --shrink-rpath does, so an output refers
  * only to the store objects it loads from. $ORIGIN entries are kept.
  * The string is rewritten in place (it only gets shorter; the rest is
- * zeroed). Other files are left alone. For ruix's gnu-package (Phase 20).
+ * zeroed). With --replace, a kept directory OLD becomes NEW, which must
+ * not be longer (GCC's own library directory becomes gcc-libs', Phase 28).
+ * Other files are left alone. For ruix's gnu-package (Phase 20).
  */
 #include <elf.h>
 #include <fcntl.h>
@@ -15,6 +17,7 @@
 
 static unsigned char *data;
 static size_t size;
+static const char *replace_old, *replace_new;
 
 static int read_file(const char *path) {
     int fd = open(path, O_RDONLY);
@@ -82,7 +85,7 @@ static int shrink(const char *path) {
         }
         if (keep) {
             if (*kept) strcat(kept, ":");
-            strcat(kept, dir);
+            strcat(kept, replace_old && strcmp(dir, replace_old) == 0 ? replace_new : dir);
         }
     }
     if (strlen(kept) < len) {
@@ -105,7 +108,16 @@ done:
 }
 
 int main(int argc, char **argv) {
-    int failed = 0;
-    for (int i = 1; i < argc; i++) failed |= shrink(argv[i]);
+    int failed = 0, first = 1;
+    if (argc > 3 && strcmp(argv[1], "--replace") == 0) {
+        replace_old = argv[2];
+        replace_new = argv[3];
+        first = 4;
+        if (strlen(replace_new) >= strlen(replace_old)) {
+            fprintf(stderr, "shrink-runpath: %s is not shorter than %s\n", replace_new, replace_old);
+            return 1;
+        }
+    }
+    for (int i = first; i < argc; i++) failed |= shrink(argv[i]);
     return failed;
 }

@@ -136,6 +136,9 @@
                   (configure-flags "-Dlibwacom=false" "-Ddebug-gui=false" "-Dtests=false"
                                    "-Ddocumentation=false" "-Dlua-plugins=disabled"
                                    "-Dudev-dir=@output:out/lib/udev")
+                  ;; Its measuring and recording scripts need Python and evdev.
+                  (post-install-commands
+                   "for f in \"${PREFIX}\"/libexec/libinput/*; do if head -n 1 \"$f\" | grep -aq '^#!.*python'; then rm \"$f\"; fi; done")
                   (without-tests "its suite needs the Check library and uinput devices"))
    (meson-package seatd-package "seatd-0.9.3.tar.gz"
                   "302564d54d8e28191fadfd734f2675ecb0c9e0615a58011b89ef15dfa4dbaa96"

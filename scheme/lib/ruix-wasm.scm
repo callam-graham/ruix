@@ -7,13 +7,13 @@
 (import "build-system.scm")
 (import "ruix-wasm-crates.scm")
 
-(define ruix-wasm-commit "a436377a414a689b1b023fb291d24142d21410c4")
+(define ruix-wasm-commit "3d6fd8a6a6b20d8b035ce1bf99bd42c93d35c20b")
 (define ruix-wasm-package "ruix-wasm-0.1.0")
 
 (define ruix-wasm
   (declarations
    (cargo-package ruix-wasm-package (string-append "ruix-" ruix-wasm-commit ".tar.gz")
-                  "2d4199b56d1fbdebe03e4f733a8a94b20d56c7d0b28b6a378e459115ace7585d"
+                  "67478d34bb6bfabecac46a515e121a02aa33628481f9b2f8f303d975caeb6b9a"
                   (list (string-append "https://github.com/callam-graham/ruix/archive/"
                                        ruix-wasm-commit ".tar.gz"))
                   ruix-wasm-crates

@@ -1,0 +1,11 @@
+# Crate advisories in Nushell 0.118.0's Cargo.lock that have no
+# semver-compatible fix (scheme/lib/userland.scm).
+#
+#   ruix lint --cve --cargo-lock Cargo.lock --baseline security/nushell-advisories.txt
+
+# quick-xml 0.39.4 (slow or memory-hungry parsing of hostile XML; fixed in
+# 0.41, a breaking release). It comes only by wayland-scanner, which reads
+# the Wayland protocol files of the crates at build time. Nushell's own
+# XML commands use 0.42.
+RUSTSEC-2026-0194
+RUSTSEC-2026-0195

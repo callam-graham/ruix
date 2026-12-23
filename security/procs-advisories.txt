@@ -1,0 +1,8 @@
+# Crate advisories in procs 0.14.12's Cargo.lock that have no
+# semver-compatible fix (scheme/lib/userland.scm).
+#
+#   ruix lint --cve --cargo-lock Cargo.lock --baseline security/procs-advisories.txt
+
+# rkyv 0.7.46 (out-of-bounds reads in hostile archives), an optional
+# dependency of a decimal number crate, which procs does not enable.
+RUSTSEC-2026-0235

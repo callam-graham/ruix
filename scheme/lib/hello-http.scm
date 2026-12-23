@@ -9,7 +9,7 @@
 
 (define hello-http
   (wasm-component-package "hello-http-0.1.0" (string-append "ruix-" ruix-wasm-commit ".tar.gz")
-                          "2d4199b56d1fbdebe03e4f733a8a94b20d56c7d0b28b6a378e459115ace7585d"
+                          "67478d34bb6bfabecac46a515e121a02aa33628481f9b2f8f303d975caeb6b9a"
                           (list (string-append "https://github.com/callam-graham/ruix/archive/"
                                                ruix-wasm-commit ".tar.gz"))
                           hello-http-crates

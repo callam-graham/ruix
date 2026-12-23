@@ -20,6 +20,8 @@
 ;; 2026-12-19.
 (import "graphics.scm")
 
+(include-text glib-tools-sh "bash/glib-tools.sh")
+
 (define libpng-package "libpng-1.6.59")
 (define freetype-package "freetype-2.15.0")
 (define harfbuzz-package "harfbuzz-15.2.0")
@@ -27,6 +29,7 @@
 (define gperf-package "gperf-3.3")
 (define pcre2-package "pcre2-10.50")
 (define glib-package "glib-2.90.3")
+(define glib-tools-package "glib-tools-2.90.3")
 (define cairo-package "cairo-1.18.6")
 (define fribidi-package "fribidi-1.0.18")
 (define pango-package "pango-1.58.3")
@@ -36,7 +39,7 @@
   (append %graphics-requires
           (list (list libpng-package "zlib-1.4-gnu")
                 (list freetype-package "zlib-1.4-gnu" libpng-package)
-                (list glib-package pcre2-package "libffi-3.8.3" "zlib-1.4-gnu")
+                (list glib-package pcre2-package "libffi-3.8.3" "zlib-1.4-gnu" glib-tools-package)
                 (list harfbuzz-package freetype-package glib-package)
                 (list fontconfig-package freetype-package expat-package)
                 (list cairo-package pixman-package freetype-package fontconfig-package libpng-package
@@ -83,7 +86,23 @@
                   (prepare-commands
                    (string-append "export PYTHONPATH=@input:" python-packaging-name
                                   "/lib/python3.13/site-packages"))
+                  ;; Its Python scripts go to glib-tools; the .pc files name
+                  ;; those by name alone, found on PATH.
+                  (post-install-commands
+                   (string-append
+                    "tools=\"${PREFIX}/share/glib-2.0/tools\"; mkdir -p \"${tools}\"\n"
+                    "for t in glib-mkenums glib-genmarshal gdbus-codegen; do\n"
+                    "  sed '1s|.*|#!/usr/bin/env python3|' \"${PREFIX}/bin/$t\" > \"${tools}/$t\"; rm \"${PREFIX}/bin/$t\"\n"
+                    "done\n"
+                    "rm \"${PREFIX}/bin/gtester-report\"\n"
+                    "sed -i -E 's#^(glib_mkenums|glib_genmarshal|gdbus_codegen)=.*/#\\1=#' \"${PREFIX}\"/lib/pkgconfig/*.pc\n"
+                    "grep -qx glib_mkenums=glib-mkenums \"${PREFIX}/lib/pkgconfig/glib-2.0.pc\""))
                   (without-tests "many of its tests need D-Bus, a mount table and a writable home"))
+   (system-step glib-tools-package glib-tools-sh (list) "" "" (list)
+                (list glib-package "python-3.13.18")
+                (list (environment "GLIB" (string-append "@input:" glib-package))
+                      (environment "PYTHON" "@input:python-3.13.18"))
+                (list))
    (meson-package harfbuzz-package "harfbuzz-15.2.0.tar.xz"
                   "e2ec49090744383cdbe7df808c1cedaafba06a97be8dc4211fe546ba585f12cb"
                   (list "https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz")

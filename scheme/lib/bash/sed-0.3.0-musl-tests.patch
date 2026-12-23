@@ -1,0 +1,21 @@
+The functions these unit tests call exist only with glibc.
+--- a/src/sed/fast_io.rs
++++ b/src/sed/fast_io.rs
+@@ -1878,7 +1878,7 @@
+     }
+ 
+     #[test]
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+     fn test_aligned_copy_respects_existing_out_offset() {
+         let mut infile = tempfile().unwrap();
+         let mut outfile = tempfile().unwrap();
+@@ -1918,7 +1918,7 @@
+     }
+ 
+     #[test]
+-    #[cfg(target_os = "linux")]
++    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+     fn test_reliable_copy_file_range_rustix_path() {
+         let mut infile = tempfile().unwrap();
+         let mut outfile = tempfile().unwrap();

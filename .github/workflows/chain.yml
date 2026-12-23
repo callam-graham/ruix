@@ -495,13 +495,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - *ruix
       - *restore
-      - name: Build the server kernel, ruix-web, Pebble (Phase 22), the network security packages (Phase 24) and dnsmasq and Unbound (Phase 25)
+      - name: Build the server kernel, the userland (Phase 28), ruix-web, Pebble (Phase 22), the network security packages (Phase 24) and dnsmasq and Unbound (Phase 25)
         timeout-minutes: 310
         run: |
           : > "$WORK/roots.txt"
-          for m in scheme/chains/linux-server.scm scheme/chains/ruix-web.scm scheme/packages/pebble.scm \
+          for m in scheme/chains/linux-server.scm scheme/chains/userland.scm scheme/chains/ruix-web.scm scheme/packages/pebble.scm \
                    scheme/chains/network-security.scm scheme/chains/network-services.scm; do
-            "$RUIX" build "$m" --store "$WORK/store" >> "$WORK/roots.txt"
+            "$RUIX" build "$m" --store "$WORK/store" --keep-going >> "$WORK/roots.txt"
           done
       - *publish
       - *mirror
