@@ -218,7 +218,8 @@ first of those apps packaged here: `scheme/lib/selah.scm`, service type
 stage `apps`. Its web interface is a prebuilt file of its release.
 imago, the photo library (public, github.com/callam-graham/imago), is
 packaged the same way: `scheme/lib/imago.scm`, `scheme/lib/services/imago.scm`,
-`scheme/systems/photos.scm`, the same CI stage.
+`scheme/systems/photos.scm`, the same CI stage; gate
+`bootstrap/test-qemu-imago.sh`, passed 2026-12-23 (`docs/imago-records/`).
 Phase 24 (network security, `docs/manual/src/network.md`): packages in
 `scheme/lib/network-security.scm` (nftables, wireguard-tools, Rosenpass
 0.2.3 with `(crate-patches ...)` replacing oqs-sys's bindgen step and

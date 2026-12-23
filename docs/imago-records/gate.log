@@ -1,0 +1,32 @@
+built 0, substituted 0, reused 10 derivation(s)
+ruix: generation /ruix/store/709e5ee18cec4cc5bca7-photos-generation
+first boot: imago waits for its administrator's password
+ruix: deploy 709e5ee18cec4cc5bca72c9059ce2c862b80a4fe6bed10bd04559cda6ac249dc: 0 of 30 store path(s) to send
+ruix: installed 2 secret(s)
+ruix: deploy 709e5ee18cec4cc5bca72c9059ce2c862b80a4fe6bed10bd04559cda6ac249dc: sent 2 secret(s)
+ruix: received 0 store path(s); generation 709e5ee18cec4cc5bca72c9059ce2c862b80a4fe6bed10bd04559cda6ac249dc
+Uid:	953	953	953	953
+CapEff:	0000000000000000
+CapBnd:	0000000000000000
+NoNewPrivs:	1
+Seccomp:	2
+directory drwx------ 4 953 953 4096 Dec 23 22:23 /var/lib/imago
+directory drwx------ 3 953 953 4096 Dec 23 22:23 /srv/imago
+directory drwxr-xr-x 2 953 953 60 Dec 23 22:23 /run/imago
+memory.max 2147483648
+memory.current 84598784
+interfaces lo sit0 
+root imago older 
+imago runs as uid 953 in its container, without a network
+through the proxy: the web interface; the timeline needs a session
+the library's photo is there, once its user is
+an upload over HTTPS: a preview, the same file, and nobody else sees it
+Of 1 photos and videos, 0 were here and 1 were copied, with 1 albums and 0 people.
+an Immich library came from its backup
+after killing imago: steelman restarted it, and Ann is still signed in
+ruix: deploy 709e5ee18cec4cc5bca72c9059ce2c862b80a4fe6bed10bd04559cda6ac249dc: 0 of 30 store path(s) to send
+ruix: installed 2 secret(s)
+ruix: deploy 709e5ee18cec4cc5bca72c9059ce2c862b80a4fe6bed10bd04559cda6ac249dc: sent 2 secret(s)
+ruix: received 0 store path(s); generation 709e5ee18cec4cc5bca72c9059ce2c862b80a4fe6bed10bd04559cda6ac249dc
+after a reboot: everything is there
+imago gate passed
