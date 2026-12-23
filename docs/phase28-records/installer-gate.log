@@ -1,0 +1,10 @@
+generations: installer 17172f8163c9b328c76b2792905ef0e4d00083945bcaaef3d5cedd4e134e7d5a, target 5b34420c9e9c3674e157db7566a04ac6d9f858f3f54e434196940ef2c593561a
+boot installer: SSH up
+installed generation 5b34420c9e9c3674e157db7566a04ac6d9f858f3f54e434196940ef2c593561a onto /dev/sdb
+INSTALLED
+installer: wrote generation 5b34420c9e9c3674e157db7566a04ac6d9f858f3f54e434196940ef2c593561a to /dev/sdb
+boot installed: SSH up
+installed disk boots generation 5b34420c9e9c3674e157db7566a04ac6d9f858f3f54e434196940ef2c593561a alone; its store has 0 collectable object(s)
+qemu-system-x86_64: terminating on signal 15 from pid 1597016 (bash)
+Phase 11 installer check passed
+gate installer rc=0 83s

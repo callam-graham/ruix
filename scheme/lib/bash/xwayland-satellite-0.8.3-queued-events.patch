@@ -1,0 +1,71 @@
+--- a/src/lib.rs	2026-12-23 06:06:23.552201955 -0500
++++ b/src/lib.rs	2026-12-23 06:23:02.317718648 -0500
+@@ -244,6 +244,12 @@
+             xstate.update_global_scale(scale);
+         }
+ 
++        // Do not sleep on an event that was read while waiting for a reply:
++        // a selection request would wait until something else happens.
++        if xstate.has_queued_event() {
++            continue;
++        }
++
+         match poll(&mut fds, None) {
+             Ok(_) => {
+                 if !fds[3].revents().is_empty() {
+--- a/src/xstate/mod.rs	2026-12-23 06:06:23.553150212 -0500
++++ b/src/xstate/mod.rs	2026-12-23 06:49:41.774923625 -0500
+@@ -111,6 +111,7 @@
+     selection_state: SelectionState,
+     settings: Settings,
+     max_req_bytes: usize,
++    queued_event: Option<xcb::Event>,
+ }
+ 
+ impl XState {
+@@ -223,6 +224,7 @@
+         let max_req_bytes = (connection.get_maximum_request_length() * 4 - 32) as usize;
+ 
+         let mut r = Self {
++            queued_event: None,
+             connection,
+             wm_window,
+             root,
+@@ -334,6 +336,22 @@
+             .unwrap();
+     }
+ 
++    /// Whether libxcb has an event that it read while waiting for a reply.
++    /// Polling the X socket does not show it; handle_events handles it.
++    pub fn has_queued_event(&mut self) -> bool {
++        if self.queued_event.is_none() {
++            self.queued_event = self.connection.poll_for_queued_event().unwrap();
++        }
++        self.queued_event.is_some()
++    }
++
++    fn next_event(&mut self) -> Option<xcb::Event> {
++        match self.queued_event.take() {
++            Some(event) => Some(event),
++            None => self.connection.poll_for_event().unwrap(),
++        }
++    }
++
+     pub fn handle_events(&mut self, server_state: &mut super::RealServerState) {
+         macro_rules! unwrap_or_skip_bad_window_cont {
+             ($err:expr) => {
+@@ -342,9 +360,13 @@
+         }
+ 
+         let mut ignored_windows = Vec::new();
+-        while let Some(event) = self.connection.poll_for_event().unwrap() {
++        while let Some(event) = self.next_event() {
+             trace!("x11 event: {event:?}");
+ 
++            // What the compositor sent before this event (the click that a move
++            // answers) is on another socket: read that first.
++            server_state.run();
++
+             if self.handle_selection_event(&event, server_state) {
+                 continue;
+             }

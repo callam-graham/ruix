@@ -695,8 +695,8 @@ as an orchestrator of WebAssembly services, optional) is in
   Still to come: xdg-desktop-portal (programs asking niri to share a
   screen) and devices plugged in during a session.
 
-- **Phase 28: a Rust userland** (scope agreed 2026-12-22; plan
-  approved 2026-12-22). Replace BusyBox on installed systems.
+- **Phase 28: a Rust userland** (plan approved 2026-12-22; done
+  2026-12-23). Replace BusyBox on installed systems.
 
   *Policy.* The long-term aim is a system written entirely in Rust, so a
   Rust project is preferred even with a shorter track record than its C
@@ -774,6 +774,8 @@ as an orchestrator of WebAssembly services, optional) is in
   a program's and the kernel's messages reach the log, a login with Nushell
   works, and a generation with BusyBox rolls back and forward to one
   without. The catalog matches what the systems contain.
+  *Passed 2026-12-23* (`docs/phase28-records/`). dash rather than brush is
+  `/bin/sh`, as step 1 records.
 
 Then: a review of the maintainer's homelab, deciding what is rewritten in
 Rust and what is packaged. No hypervisor: services run directly on one or
