@@ -46,6 +46,7 @@
                  "5830c023555ea8e98505e8cfb09524d3097f427c5e58ef197a943e6cb73af9b0"
                  (github-tag "uutils/coreutils" "0.13.0")
                  coreutils-crates
+                 (cargo-test-flags "--lib" "--bins" "--tests")
                  (source-directory "coreutils-0.13.0")
                  (patches coreutils-advisories-patch)
                  (cargo-flags "--features" "feat_os_unix_musl")
@@ -60,6 +61,7 @@ done
                  "43d1fbb69a0e67e708435bd104966d1dd61357755452b733db9dabfd66cbf974"
                  (github-tag "uutils/findutils" "0.11.0")
                  findutils-crates
+                 (cargo-test-flags "--lib" "--bins" "--tests")
                  (source-directory "findutils-0.11.0")
                  (patches findutils-advisories-patch)
                  (post-install-commands "rm \"${PREFIX}/bin/testing-commandline\"")))
@@ -69,6 +71,7 @@ done
                  "74f9c60ae86a63433bc82190e473b943057153d63f6ad39e646cc84350a3d9fa"
                  (github-tag "uutils/diffutils" "v0.6.0")
                  diffutils-crates
+                 (cargo-test-flags "--lib" "--bins" "--tests")
                  (source-directory "diffutils-0.6.0")
                  (patches diffutils-advisories-patch)
                  (post-install-commands "
@@ -81,6 +84,7 @@ ln -s diffutils \"${PREFIX}/bin/cmp\"
                  "aabb48c5f14aa46befa4b0b2848889d3ca2ff819d5855acfab590f7f47d223b9"
                  (github-tag "uutils/grep" "0.2.0")
                  grep-crates
+                 (cargo-test-flags "--lib" "--bins" "--tests")
                  (source-directory "grep-0.2.0")
                  (patches grep-advisories-patch)))
 
@@ -89,6 +93,7 @@ ln -s diffutils \"${PREFIX}/bin/cmp\"
                  "d879d292ff93f4f769f299fb183be69d3ea6bcedeb2a698d944595ebc3a8dd6c"
                  (github-tag "uutils/sed" "0.3.0")
                  sed-crates
+                 (cargo-test-flags "--lib" "--bins" "--tests")
                  (source-directory "sed-0.3.0")
                  (patches sed-advisories-patch sed-musl-tests-patch)))
 
@@ -109,6 +114,7 @@ ln -s diffutils \"${PREFIX}/bin/cmp\"
                  "c55a57d399112d5509b17518e756acb613886702bccfe9243ba2020a664fc066"
                  (github-tag "reubeno/brush" "brush-shell-v0.5.0")
                  brush-crates
+                 (cargo-test-flags "--lib" "--bins" "--tests")
                  (source-directory "brush-brush-shell-v0.5.0")
                  (patches brush-advisories-patch)
                  (cargo-install-paths "brush-shell")))
@@ -118,6 +124,7 @@ ln -s diffutils \"${PREFIX}/bin/cmp\"
                  "f35da309c5f3d92b10e5c4b2267e4d5e29d809b2aa460e80326b11f7feba72a5"
                  (github-tag "microsoft/edit" "v2.0.0")
                  edit-crates
+                 (cargo-test-flags "--lib" "--bins" "--tests")
                  (patches edit-advisories-patch)
                  (cargo-install-paths "crates/edit")))
 
