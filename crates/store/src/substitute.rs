@@ -136,6 +136,12 @@ impl Substituter {
             .collect()
     }
 
+    /// The run-time references of the store path `path`, from the first
+    /// trusted info document for it; `None` if no server has one.
+    pub fn references(&self, path: &str) -> Option<Vec<String>> {
+        self.find(path).map(|(_, info)| info.references)
+    }
+
     /// The first trusted, well-formed info document for `path`, with the
     /// base URL it came from. Untrusted or malformed documents are reported
     /// and skipped.

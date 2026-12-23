@@ -293,6 +293,13 @@ pub const GROUPS: &[Group] = &[
                 summary: "Manage named GC roots.",
             },
             CommandDoc {
+                name: "languages",
+                synopsis: &[
+                    "languages <system.scm>... --data <file> [--update <document>] [--store <directory>] [--substitute-urls \"<url> ...\" --trusted-keys <file> | --substitutes <file>]",
+                ],
+                summary: "List the packages in operating systems' run-time closures that are not written in Rust, with what could replace them, from a data file (security/languages.json); fails when it does not describe one. Closures come from the store or the substitutes' info documents, without downloading packages. --update rewrites the tables between a document's markers.",
+            },
+            CommandDoc {
                 name: "linkage",
                 synopsis: &[
                     "linkage <store-path | module.scm>... [--closure] [--files] [--store <directory>]",
@@ -375,9 +382,9 @@ pub const GROUPS: &[Group] = &[
                 name: "publish",
                 synopsis: &[
                     "publish <store-path>... --secret-key <file> --to <directory> [--part-size <bytes>] [--store <directory>]",
-                    "publish --all --secret-key <file> --to <directory> [--part-size <bytes>] [--store <directory>]",
+                    "publish --all [--interval <seconds>] --secret-key <file> --to <directory> [--part-size <bytes>] [--store <directory>]",
                 ],
-                summary: "Write signed substitutes for store paths and their closure (--all: every output of the store). Outputs already in <directory> are skipped.",
+                summary: "Write signed substitutes for store paths and their closure (--all: every output of the store). Outputs already in <directory> are skipped. With --interval, publish again after that many seconds, until stopped.",
             },
             CommandDoc {
                 name: "substitute-key",

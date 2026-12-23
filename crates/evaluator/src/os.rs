@@ -285,7 +285,8 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
                 uid: integer(&x[1], "account uid")?,
                 gid,
                 home: string(&x[3])?.to_owned(),
-                shell: string(&x[4])?.to_owned(),
+                // A package's program (Nushell) or a path of the machine.
+                shell: r.resolve(string(&x[4])?)?,
                 supplementary_groups: strings(&x[5], "supplementary groups")?
                     .into_iter()
                     .collect(),
@@ -665,7 +666,8 @@ mod tests {
                      (environment-variables (list (list "CONFIG" (file-append "profile" "/etc/app.toml"))))
                      (actions (service-action "check" (file-append "app" "/bin/app") "check"))))))
          (service-extension account-service-type
-           (lambda (port) (list (user-group "app" 900) (user-account "app" 900 "app" "/var/lib/app" (password "$6$s$h")))))
+           (lambda (port) (list (user-group "app" 900) (user-account "app" 900 "app" "/var/lib/app"
+                                      (shell (file-append "app" "/bin/sh")) (password "$6$s$h")))))
          (service-extension activation-service-type
            (lambda (port) (list (create-directory "/var/lib/app" 448 (owner "app") (group "app")))))
          (service-extension secret-service-type
@@ -717,6 +719,7 @@ mod tests {
         assert!(app.environment["CONFIG"].ends_with("-profile-out/etc/app.toml"));
         assert!(app.actions["check"][0].ends_with("/bin/app"));
         assert_eq!(m.accounts["app"].gid, 900);
+        assert!(m.accounts["app"].shell.ends_with("-app-out/bin/sh"));
         assert_eq!(m.accounts["app"].password.as_deref(), Some("$6$s$h"));
         assert_eq!(m.groups["app"].gid, 900);
         assert_eq!(m.secrets["/run/secrets/app/token"].mode, 0o400);

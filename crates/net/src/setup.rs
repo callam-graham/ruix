@@ -178,3 +178,40 @@ pub fn down(net: &mut Netlink, config: &Config) {
         }
     }
 }
+
+/// The links with their addresses, then the main table's routes, for
+/// people: `eth0 up 52:54:00:00:00:01`, `  address 10.0.2.15/24` and
+/// `route default via 10.0.2.2 dev eth0`.
+pub fn show(net: &mut Netlink) -> Result<String, String> {
+    let fail = |e: io::Error| format!("netlink: {e}");
+    let (links, addresses, routes) = (
+        net.links().map_err(fail)?,
+        net.addresses().map_err(fail)?,
+        net.routes().map_err(fail)?,
+    );
+    let mut text = String::new();
+    for link in &links {
+        let state = if link.up { "up" } else { "down" };
+        let mac = mac_text(&link.mac);
+        text += format!("{} {state} {mac}", link.name).trim_end();
+        text.push('\n');
+        for a in addresses.iter().filter(|a| a.index == link.index) {
+            text += &format!("  address {}/{}\n", a.address, a.prefix);
+        }
+    }
+    for route in &routes {
+        text += "route ";
+        text += &match route.destination {
+            Some((ip, prefix)) => format!("{ip}/{prefix}"),
+            None => "default".to_owned(),
+        };
+        if let Some(gateway) = route.gateway {
+            text += &format!(" via {gateway}");
+        }
+        if let Some(link) = links.iter().find(|l| l.index == route.index) {
+            text += &format!(" dev {}", link.name);
+        }
+        text.push('\n');
+    }
+    Ok(text)
+}

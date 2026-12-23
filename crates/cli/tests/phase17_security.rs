@@ -4,6 +4,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::path::Path;
 use std::process::{Command, Output};
 
 fn ruix(args: &[&str]) -> Output {
@@ -383,6 +384,40 @@ fn check_rebuilds_and_challenge_reports_a_tampered_substitute() {
         "--store",
         s,
     ]));
+    // As a service: publishes, and goes on until it is stopped.
+    let again = d.join("served-again");
+    let mut service = Command::new(env!("CARGO_BIN_EXE_ruix"))
+        .args(["publish", "--all", "--interval", "1", "--secret-key"])
+        .arg(d.join("key"))
+        .arg("--to")
+        .arg(&again)
+        .args(["--store", s])
+        .spawn()
+        .unwrap();
+    let count = |dir: &Path| fs::read_dir(dir).map_or(0, Iterator::count);
+    for _ in 0..200 {
+        if count(&again) >= count(&served) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let running = service.try_wait().unwrap().is_none();
+    service.kill().unwrap();
+    service.wait().unwrap();
+    assert!(running && count(&again) >= count(&served));
+    let refused = ruix(&[
+        "publish",
+        &b,
+        "--interval",
+        "0",
+        "--secret-key",
+        "k",
+        "--to",
+        "t",
+    ]);
+    assert!(!refused.status.success());
+
     let url = format!("file://{}", served.display());
     let challenge = |what: &str| {
         ruix(&[

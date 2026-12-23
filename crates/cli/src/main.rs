@@ -6,6 +6,7 @@ mod endpoints;
 mod help;
 mod image;
 mod import;
+mod languages;
 mod linkage;
 mod lint;
 mod pack;
@@ -602,6 +603,7 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
         "store" if rest.first().is_some_and(|arg| arg == "verify") => store_verify(&rest[1..])?,
         "deploy" => system::deploy(rest)?,
         "challenge" => challenge(rest)?,
+        "languages" => languages::languages(rest)?,
         "linkage" => linkage::linkage(rest)?,
         "wireguard" => wireguard::wireguard(rest)?,
         "serve" => serve::serve(rest)?,
@@ -935,8 +937,16 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
         }
         "publish" => {
             let (rest, flags) = take_flags(rest, &["--all"])?;
-            let (mut paths, opts) =
-                options(&rest, &["--store", "--secret-key", "--to", "--part-size"])?;
+            let (mut paths, opts) = options(
+                &rest,
+                &[
+                    "--store",
+                    "--secret-key",
+                    "--to",
+                    "--part-size",
+                    "--interval",
+                ],
+            )?;
             let (Some(key), Some(to)) = (opts.get("--secret-key"), opts.get("--to")) else {
                 return Err(usage().into());
             };
@@ -944,6 +954,15 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
             if paths.is_empty() == !all {
                 return Err(usage().into());
             }
+            let interval = match opts.get("--interval") {
+                Some(n) => Some(std::time::Duration::from_secs(
+                    n.parse()
+                        .ok()
+                        .filter(|n| *n > 0)
+                        .ok_or_else(|| format!("invalid --interval {n}"))?,
+                )),
+                None => None,
+            };
             let text = fs::read_to_string(key).map_err(|e| format!("{key}: {e}"))?;
             let key = ruix_substitute::keys::SecretKey::parse(&text)
                 .map_err(|e| format!("secret key: {e}"))?;
@@ -951,18 +970,31 @@ fn run_args(args: Vec<String>) -> Result<(), String> {
                 Some(n) => n.parse().map_err(|_| format!("invalid --part-size {n}"))?,
                 None => ruix_substitute::pack::DEFAULT_PART_SIZE,
             };
-            let store = ruix_store::Store::open_read_only(
-                opts.get("--store").map(String::as_str).unwrap_or(".ruix"),
-            )
-            .map_err(|e| format!("open store: {e}"))?;
-            if all {
-                paths = store
-                    .output_paths()
-                    .map_err(|e| format!("list outputs: {e}"))?;
+            let mut publish = || -> Result<Vec<String>, String> {
+                let store = ruix_store::Store::open_read_only(
+                    opts.get("--store").map(String::as_str).unwrap_or(".ruix"),
+                )
+                .map_err(|e| format!("open store: {e}"))?;
+                if all {
+                    paths = store
+                        .output_paths()
+                        .map_err(|e| format!("list outputs: {e}"))?;
+                }
+                store
+                    .publish(&paths, &key, Path::new(to), part_size)
+                    .map_err(|e| format!("publish: {e}"))
+            };
+            // A service (`--interval`) publishes until it is stopped; what
+            // fails (a store not made yet, a full disk) is tried again.
+            while let Some(interval) = interval {
+                match publish() {
+                    Ok(written) if written.is_empty() => {}
+                    Ok(written) => eprintln!("published {} output(s) to {to}", written.len()),
+                    Err(e) => eprintln!("ruix: {e}"),
+                }
+                std::thread::sleep(interval);
             }
-            let written = store
-                .publish(&paths, &key, Path::new(to), part_size)
-                .map_err(|e| format!("publish: {e}"))?;
+            let written = publish()?;
             for path in &written {
                 println!("{path}");
             }

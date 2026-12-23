@@ -349,6 +349,14 @@ ruix root add <name> <store-path> | remove <name> | list [--store <directory>]
 
 Manage named GC roots.
 
+### `ruix languages`
+
+```text
+ruix languages <system.scm>... --data <file> [--update <document>] [--store <directory>] [--substitute-urls "<url> ..." --trusted-keys <file> | --substitutes <file>]
+```
+
+List the packages in operating systems' run-time closures that are not written in Rust, with what could replace them, from a data file (security/languages.json); fails when it does not describe one. Closures come from the store or the substitutes' info documents, without downloading packages. --update rewrites the tables between a document's markers.
+
 ### `ruix linkage`
 
 ```text
@@ -451,10 +459,10 @@ Unpack an archive with ruix's hardened extractor.
 
 ```text
 ruix publish <store-path>... --secret-key <file> --to <directory> [--part-size <bytes>] [--store <directory>]
-ruix publish --all --secret-key <file> --to <directory> [--part-size <bytes>] [--store <directory>]
+ruix publish --all [--interval <seconds>] --secret-key <file> --to <directory> [--part-size <bytes>] [--store <directory>]
 ```
 
-Write signed substitutes for store paths and their closure (--all: every output of the store). Outputs already in <directory> are skipped.
+Write signed substitutes for store paths and their closure (--all: every output of the store). Outputs already in <directory> are skipped. With --interval, publish again after that many seconds, until stopped.
 
 ### `ruix substitute-key`
 

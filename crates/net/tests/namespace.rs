@@ -105,6 +105,14 @@ fn a_configuration_is_applied_and_changed_and_undone() {
         std::fs::read_to_string(&resolv).unwrap(),
         "nameserver 192.0.2.53\n"
     );
+    let shown = setup::show(&mut net).unwrap();
+    for line in [
+        "  address 192.168.20.1/24\n",
+        "route default via 10.1.0.9 dev br0\n",
+        "route 10.9.0.0/16 via 192.168.10.254 dev lan\n",
+    ] {
+        assert!(shown.contains(line), "{shown}");
+    }
     setup::up(&mut net, &text("192.168.10.2/25"), &resolv).unwrap_err(); // its gateway is outside
     assert_eq!(v4(&mut net, "lan"), [("192.168.10.2".parse().unwrap(), 25)]);
     setup::down(&mut net, &first);

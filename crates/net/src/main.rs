@@ -1,17 +1,20 @@
 //! ruix's network program; see the library. Subcommands:
 //!   up FILE, down FILE         the links, addresses and routes of FILE
 //!   dhcp INTERFACE [--no-dns]  take a DHCP lease and keep it
+//!   show                       links, addresses and routes
 //!   wireguard up INTERFACE [--address A/N]... [--route NET]...
 //!   wireguard create INTERFACE, wireguard delete INTERFACE
 
 use ruix_net::netlink::{Kind, Netlink, PROTO_STATIC, Route};
 use ruix_net::{client, config, setup};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const STATE: &str = "/run/ruix/net";
 const USAGE: &str = "usage: ruix-net up|down FILE
        ruix-net dhcp INTERFACE [--no-dns]
+       ruix-net show
        ruix-net wireguard create|delete INTERFACE
        ruix-net wireguard up INTERFACE [--address A/N]... [--route NETWORK]...";
 
@@ -40,6 +43,11 @@ fn run(args: &[&str]) -> Result<(), String> {
                 resolv_conf: dns.then_some(resolv_conf),
                 state: Some(PathBuf::from(format!("{STATE}/lease-{interface}"))),
             })
+        }
+        ["show"] => {
+            // A closed pipe (`ruix-net show | head`) is no error.
+            let _ = std::io::stdout().write_all(setup::show(&mut open()?)?.as_bytes());
+            Ok(())
         }
         ["wireguard", "create", name] => {
             let name = config::check_name(name)?;
