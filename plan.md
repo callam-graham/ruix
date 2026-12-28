@@ -391,6 +391,20 @@ promise or expand an earlier phase.
 
 ## 8. Progress Record
 
+- **2026-12-28 — Pre-deployment review** of `8d3edb9`. No machines run
+  ruix yet. The [proposed homelab pilot](docs/roadmap-after-phase7.md#homelab-readiness)
+  would test security updates, deployment checks, cold starts and recovery
+  on a dedicated server with disposable data. Phase 28's QEMU results
+  stand. Physical testing and the final 1.0 rebuild remain outstanding.
+  - **Development host follow-up.** [CI passed](https://github.com/callam-graham/ruix/actions/runs/51452741664).
+    Local workspace checking and formatting passed. The full local test
+    run was stopped during compilation. A focused rerun with dependency
+    optimisation disabled had 94 passes, one ignored test and one failure
+    on Arch Linux. In [the builder's sandbox test](crates/builder/src/tests.rs#L850),
+    `/usr/bin/cp` could not load `libacl.so.1` before the isolation checks
+    ran. Verify the host tool's library mounts and rerun the test on Arch
+    and the CI image.
+
 - **SurrealDB as a service — 2026-12-23 (gate passed):** `surrealdb-service-type` (`scheme/lib/services/surrealdb.scm`, example `scheme/systems/database.scm`, manual: "Database" in `building-apps.md`): its own account (uid 952) in a container on the machine's network, listening on `127.0.0.1:8000`, its root password a secret passed on in the environment.
   - **Memory:** SurrealDB sizes its caches from the machine's memory and does not see the container's limit, so the service type sets them from it (default 1024 MiB: 256 cache, 64 recent writes, queries refused above 768). Writing 800,000 records with these settings peaked at 475 MB.
   - **Gate** (development host, `docs/surrealdb-records/gate.log`): `bootstrap/test-qemu-surrealdb.sh`: waits for its password; guests and wrong passwords refused; an app in its own container with a user of its own database writes, and is refused another namespace; the records survive a restart, a kill and a reboot; the passwords are in no process's arguments, not on the disk and not in the store.

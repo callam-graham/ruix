@@ -781,20 +781,83 @@ Then: a review of the maintainer's homelab, deciding what is rewritten in
 Rust and what is packaged. No hypervisor: services run directly on one or
 a few ruix machines behind a reverse proxy.
 
+### Homelab readiness
+
+**Proposed 2026-12-28, pending review.** No machines run ruix yet.
+Use a dedicated server for a trial with disposable data. Keep the existing
+servers, router and administrative desktop independent of the trial.
+The [Phase 28 QEMU records](phase28-records/) cover service isolation,
+firewall rules, VPN authentication and rollback. The trial would check
+whether the actual hardware and services recover together. The final
+1.0 gate below stays last.
+
+#### What to demonstrate on the pilot
+
+1. **Know what needs patching.** The [28 December scan](https://github.com/callam-graham/ruix/actions/runs/52238691762)
+   checked 424 crates from ruix's lockfile and eight package identities
+   against NVD. The [weekly job](../.github/workflows/cve.yml) selects
+   R2 system and R6. Its green result leaves the wider system unassessed.
+   The [baseline](../security/cve-baseline.txt) accepted 372 matches for
+   Linux 6.12.121. The count alone cannot establish which apply. Review
+   the kernel pin and record applicability, patch evidence and a review
+   date for each exception against the server and desktop configurations.
+   Compare weekly coverage with each generation's runtime closure, including
+   the kernel, pinned application dependencies and prebuilt assets. Report
+   gaps explicitly. Rehearse one update through to verifying the running
+   version, rebuilding statically linked dependants where needed.
+2. **Verify deployments.** Today [deploy and switch](../crates/cli/src/system.rs#L666)
+   can warn and continue when the target manifest or channel history
+   cannot be checked. Test a strict policy for managed machines that
+   stops an unverifiable update before switching. Exercise first install
+   and deliberate rollback separately. Rehearse signing key rotation,
+   revocation and recovery with test keys.
+3. **Recover after a power cut.** In the [homelab gate](phase28-records/homelab-gate.log),
+   the service waited for its secret after reboot. Start the pilot with
+   the deployment host offline. Verify that essential services recover
+   unattended and that a missing secret keeps its service stopped and
+   raises an alert. Check that access to deliver secrets does not depend
+   on a VPN that needs those same secrets. Evaluate the encrypted secrets
+   proposal under [Later](#later) and test independent console recovery.
+4. **Restore onto a blank disk.** Rolling back a generation leaves mutable
+   data in place. Schedule encrypted backups to independent storage, keep
+   an offline or immutable copy and restore a consistent database and its
+   files together. Verify records and file contents through the application.
+   Record downtime and the age of the newest recovered data against limits
+   agreed for each service.
+
+#### Migration order
+
+Use the [hardware check](manual/src/hardware.md) before installation.
+Test storage, networking, firewall policy, monitoring and booting the
+previous generation on the server. Keep machine reports private.
+Record the tested revision, generation, results and outstanding issues
+without credentials or identifying network details.
+
+After 1.0 and a successful trial, start with a noncritical internal service.
+Observe it through an update and reboot before moving stateful applications.
+Keep a tested way back to the old host. Leave routing, DNS, VPN, backup
+infrastructure and public services until recovery works independently of them.
+
+Assess the [desktop](manual/src/desktop.md) separately. UEFI boot passed
+in QEMU. Secure Boot and LUKS remain outstanding. Before moving personal
+data or signing keys, demonstrate encrypted storage and recovery, session
+locking, browser updates, suspend and resume, device hotplug and the daily
+development workflow on the intended hardware.
+
 ### Final phase before 1.0: the whole chain from the seed (added 2026-12-14)
 
 This phase stays last, whatever phases are added before it; ruix reaches
 1.0 when it passes, and the maintainer starts using ruix then.
 
-Until then, CI builds incrementally: each `chain.yml` run restores the
-latest store, and after a fix to a late stage a run starts at that stage
-(`-f from_stage=<stage>`) instead of replaying the earlier ones. Many
-outputs in that store were therefore built by earlier recipes, ruix
-binaries and runners, and no single run has built everything from hex0
-since R4. `reproduce.yml` (hex0 to R2.12) and `reproduce-r4.yml` (hex0 to
+Until then, CI builds incrementally. On main, stages normally start with
+an empty store and download signed substitutes from earlier builds.
+Artifact mode restores a cumulative store. A dispatch can start at a late
+stage (`-f from_stage=<stage>`). Neither a successful incremental run nor
+an empty store populated from substitutes proves a full rebuild from hex0.
+`reproduce.yml` (hex0 to R2.12) and `reproduce-r4.yml` (hex0 to
 rustc 1.98.1) cover only the start of the chain.
 
-- Build every stage, from the hex0 seed to the last (today `apps`),
+- Build every stage, from the hex0 seed through all application and desktop stages,
   in a fresh store: no restored store artifact, no substitutes, no source
   mirror other than the recorded sources. A `chain.yml` dispatch option
   for an empty store, or a `reproduce-all.yml`, one job per stage
@@ -893,7 +956,7 @@ server, a photo manager and an agent harness, each in its own repository):
 - Encrypted secrets in channels, agenix-style. They are written in Rust, using a post-quantum hybrid recipient: ML-KEM-768 with X25519, the format of age's `mlkem768x25519` recipient. Each machine has its own recipient key, and secrets are decrypted on the target machine into `/run/secrets`.
 - Per-user services: a per-user `steelman`, like Guix Home's per-user Shepherd.
 - aarch64.
-- UEFI and LUKS.
+- Secure Boot and LUKS.
 - Concurrent builds with per-path locks.
 
 ### Documentation (from R5 onward, alongside the phases)
