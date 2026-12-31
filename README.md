@@ -30,6 +30,13 @@ ruix is young and x86_64 only. [The roadmap](docs/roadmap-after-phase7.md)
 and [the plan](plan.md) record its phases; [design
 decisions](docs/design-decisions.md) where it differs from Guix and NixOS.
 
+## Ruix Connect
+
+[Ruix Connect](crates/connect/README.md) explores remote access to individual
+homelab services from native apps. It assumes in-person enrollment and key
+distribution. The [Draft 1 review brief](docs/application-transport/crypto-review.md)
+covers the experimental protocol and its open security questions.
+
 ## Writing packages
 
 See [Writing packages](docs/manual/src/packages.md), or, for AI agents,

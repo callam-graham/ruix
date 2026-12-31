@@ -1,5 +1,10 @@
 # Ruix Connect Draft 1 independent review brief
 
+**Start with the [operating assumptions](../../crates/connect/README.md#operating-assumptions).**
+The administrator meets each user with their device and privately distributes
+a unique credential in person. Review begins after that handoff. The network,
+including traffic from other enrolled users, remains untrusted.
+
 **Decision sought.** Is the fixed exchange suitable for further implementation
 under the assumptions below? Identify changes required before freezing a wire
 version. Treat a recommendation to abandon the composition as a valid outcome.

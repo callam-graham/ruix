@@ -1,10 +1,91 @@
 # ruix-connect
 
-See the [v0.1 security contract](SPEC.md) for the requirements and open release gates.
+Ruix Connect aims to let a native Linux or Android app reach one service
+in a family homelab. For example, a family member could stream music
+from Selah on a phone without installing a VPN client or gaining a route
+to the home network. The same person's laptop would have its own grant.
+Losing the phone should leave the laptop working.
 
-Experimental native app library for Linux and Android. No public listener.
-The default lifecycle fixture uses unencrypted in-memory streams. Never
-supply real credentials to a test adapter.
+**Review status.** Draft 1 is an experiment awaiting independent
+cryptographic review. There is no public listener or production adapter.
+Deployment is deferred until at least Ruix 1.0 and requires a separate
+decision. Use synthetic credentials only.
+
+## Operating assumptions
+
+**Enrollment and key distribution happen in person.** The administrator
+knows the small group of users, meets each user with their device and
+can repeat that process when a device is replaced. The protocol assumes
+that this private handoff has already succeeded before the first packet.
+It provides no public signup, remote key delivery or network recovery.
+
+* **One grant per app installation, user and service.** The administrator
+  provisions a fresh random 32-byte shared secret and an opaque random
+  16-byte grant ID. Both sides know the intended server, service and
+  grant generation. The ID selects a grant and can be visible on the
+  network. Possession of the ID alone authorizes nothing.
+* **Provision separately from the app.** Keep the secret out of APKs,
+  builds, logs and backups. Signed updates should preserve private app
+  data. Reinstalling, replacing a device or suspecting a copied credential
+  calls for revocation and fresh in-person provisioning. These are
+  requirements for future clients. The lab has no enrollment UI.
+* **Trust the administrator, gateway and credential storage.** A copied
+  secret permits impersonation of either endpoint for that grant. A
+  compromise of the server's credential store can affect every grant
+  it holds. The gateway sees plaintext. A chat app such as Epistle needs
+  separate end-to-end encryption to keep messages private from the gateway.
+* **Treat the network and enrolled clients as untrusted.** The server
+  chooses the user and backend from current policy. Selah still decides
+  which media that user may access. Revocation must stop further work.
+  It cannot recall bytes already delivered.
+
+## How a connection works and why
+
+1. **Check the grant before replying.** In Draft 1 the client sends an
+   authenticated opening over UDP. The gateway checks the grant, message
+   tags and replay state before expensive key establishment or a reply.
+   The goal is silence for unknown or invalid traffic and very little
+   code exposed before authentication. UDP lets the application make
+   that decision before a transport handshake. Silence does not hide
+   traffic patterns or guarantee that the host or router stays silent.
+2. **Establish fresh keys for each connection.** In-person distribution
+   lets the endpoints authenticate with a pre-shared key without a public
+   certificate or enrollment service. A long-lived secret alone would
+   leave recorded sessions dependent on its continued secrecy. Draft 1
+   combines ephemeral ML-KEM-768 and X25519 and requires confirmation
+   from both peers before application data. Post-quantum confidentiality
+   and forward secrecy after later credential disclosure are review goals.
+3. **Deliver one ordered stream to the service.** The app exchanges bytes
+   through a common API. It can choose its own application protocol.
+   Browser compatibility and HTTP are optional. The experimental Ruix
+   transport handles loss, ordering and congestion without a virtual
+   network interface or a full TCP/IP stack. That choice gives Ruix
+   responsibility for reliable delivery, fair sharing and shutdown.
+4. **Keep replay history across restarts.** Draft 1 gives each attempt a
+   random session ID so phones need no durable monotonic counter. The
+   server must remember every accepted ID for the grant generation and
+   refuse new attempts at capacity. It needs an independently current
+   record of storage freshness. The lab simulates this with a separate
+   directory. Restoring both directories together can undo that protection.
+
+## Where to start a review
+
+The [review brief](../../docs/application-transport/crypto-review.md)
+identifies the exact wire profile, test vectors, open questions and
+reproduction steps. Read the [security contract](SPEC.md) with the
+[Draft 1 changes](FIXED-DRAFT-1.md), which supersede the earlier client
+counter design.
+
+* This crate contains the client API, grant registry and lifecycle tests.
+  Its default fixture uses unencrypted in-memory streams.
+* The [isolated provider workspace](../../docs/application-transport/providers)
+  contains the Draft 1 exchange, independent peers and the
+  [ordered transport](../../docs/application-transport/providers/transport/README.md).
+  Ruix owns the protocol code and uses existing libraries for cryptographic
+  primitives. Keeping the experiments separate limits dependencies in
+  the application crate.
+* The private TLS adapter below is a comparison. It is never a fallback
+  for a failed Draft 1 connection.
 
 ## Private TLS experiment
 
@@ -93,8 +174,8 @@ silent rejection. No PSK-only establishment, tickets or early data. The
 typed outcome records a decision made by trusted code. It cannot verify
 the decision or confer these properties on an ordinary socket.
 
-Evaluate QUIC first for interactive streams and keep TCP with TLS as a
-private comparison. Neither stock listener passes the public admission
+Earlier experiments compared QUIC with TCP and TLS for interactive
+streams. Neither stock listener passes the public admission
 requirement. Verify support for the exact external PSK profile before
 adopting a library. The [private benchmark](../../docs/application-transport/transport.md)
 used server certificates. QUIC already uses UDP. Only consider optional
@@ -105,7 +186,7 @@ on reliable streams. Epistle needs separate end-to-end message security.
 Run `cargo test --locked -p ruix-connect`. The Clatter fixture in the
 separate research workspace is not linked into this library.
 
-### Adapter selection
+### Earlier QUIC evaluation
 
 The stream control used Quinn 0.11.12 with rustls 0.23.49. In that
 revision the [client PSK binder](https://docs.rs/crate/rustls/0.23.49/source/src/client/tls13.rs)
