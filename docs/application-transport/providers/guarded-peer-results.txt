@@ -1,0 +1,11 @@
+case records seconds MiB/s gap_ms phases_or_concurrent_MiB/s min_decision_window max_decision_rtt_ms probes retries
+cancel 19 0.227 1.308 50 - 13 33.6 1 0
+cancel_ack 12 0.167 1.123 50 - 13 30.1 1 0
+request 64 0.860 1.163 300 - 13 34.0 4 0
+delayed 64 0.610 1.639 50 - 13 33.8 6 0
+close 64 0.610 1.639 50 - 13 33.9 4 0
+final 64 0.610 1.639 50 - 13 33.8 6 0
+final_ack 64 0.610 1.639 50 - 13 34.0 4 0
+steady 512 4.428 1.807 50 - 13 34.1 4 0
+changing 512 6.067 1.319 50 1.732,0.741,1.808 13 85.2 18 0
+tcp 512 8.285 0.966 199 0.509,1.589 13 137.1 28 2

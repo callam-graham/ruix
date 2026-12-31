@@ -3,6 +3,8 @@
 Roadmap Phases 12 and 17. It covers keeping systems patched and growing
 the package set.
 
+See the [workspace dependency review](dependency-review.md) for the CI inventory and component decisions.
+
 ## Grafts
 
 ```scheme
@@ -76,6 +78,8 @@ ruix lint <module.scm>... [--network] [--cve]
   database (api.osv.dev). It fetches each advisory. RustSec's
   informational ones (unmaintained, unsound) are warnings; the rest are
   errors, and the command fails.
+The weekly workflow scans each isolated transport research lockfile under
+  `docs/application-transport/*/Cargo.lock` separately from the root workspace.
 - **`--cve`, system packages (Phase 17):** a package with a security
   identity, `(security-identity "busybox-1.38.0"
   "cpe:2.3:a:busybox:busybox:1.38.0")`, is checked against NIST's National

@@ -1,0 +1,11 @@
+case handshake_ms records MiB/s max_gap_ms gaps_250ms packets peak_KiB cpu_s
+invalid silent 0.004
+stale silent 0.005
+retry 1085 8 0.465 75 0 340 3844 0.024
+flight 814 8 0.904 55 0 266 3880 0.019
+reply deadline 0.119
+steady 85 512 1.803 55 0 16177 3848 0.156
+loss 85 512 1.338 1096 1 19328 4316 0.202
+changing 84 512 2.224 53 0 15014 3900 0.169
+shared 94 512 0.902 55 0 16872 3876 0.224
+shared 93 512 0.901 59 0 16909 3840 0.226

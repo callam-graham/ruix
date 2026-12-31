@@ -1,0 +1,13 @@
+profile trial carrier records MiB/s peak_segments packets max_gap_ms stalls
+near 1 immediate 32 6.846 127 972 18 0
+near 2 immediate 32 7.071 127 972 18 0
+near 3 immediate 32 7.282 127 972 17 0
+remote 1 immediate 32 0.507 128 972 153 0
+remote 2 immediate 32 0.509 128 972 152 0
+remote 3 immediate 32 0.509 128 972 153 0
+busy 1 immediate 32 0.252 128 975 209 16
+busy 2 immediate 32 0.266 128 975 155 13
+busy 3 immediate 32 0.189 128 978 189 22
+long 1 immediate 256 0.757 128 7692 152 0
+long 2 immediate 256 0.751 128 7692 152 0
+long 3 immediate 256 0.753 128 7692 152 0

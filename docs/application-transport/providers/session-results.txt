@@ -1,0 +1,31 @@
+trial case setup_ms records MiB/s max_gap_ms peak_window injected_loss retries close_retries
+1 invalid silent
+1 unpaced 61 64 1.542 18 64 0 0 0
+1 steady 62 64 1.665 43 64 0 0 0
+1 burst 61 64 1.135 188 64 4 4 0
+1 setup 285 64 1.663 43 64 0 0 0
+1 cancel 62 11 1.168 43 64 0 0 0
+1 close 62 64 1.635 43 64 0 0 1
+1 receipt 62 64 1.663 43 64 0 0 1
+1 shared 61 64 1.031 44 64 0 0 0
+1 shared 62 64 0.868 43 64 0 0 0
+2 invalid silent
+2 unpaced 61 64 1.537 18 64 0 0 0
+2 steady 63 64 1.663 45 64 0 0 0
+2 burst 61 64 1.135 188 64 4 4 0
+2 setup 291 64 1.643 44 64 0 0 0
+2 cancel 61 11 1.186 43 64 0 0 0
+2 close 62 64 1.664 43 64 0 0 1
+2 receipt 63 64 1.656 44 64 0 0 1
+2 shared 61 64 1.051 44 64 0 0 0
+2 shared 62 64 0.863 43 64 0 0 0
+3 invalid silent
+3 unpaced 61 64 1.540 18 64 0 0 0
+3 steady 61 64 1.664 43 64 0 0 0
+3 burst 61 64 1.134 188 64 4 4 0
+3 setup 290 64 1.664 43 64 0 0 0
+3 cancel 61 11 1.186 43 64 0 0 0
+3 close 61 64 1.665 43 64 0 0 1
+3 receipt 61 64 1.664 43 64 0 0 1
+3 shared 61 64 0.885 43 64 0 0 0
+3 shared 62 64 1.017 43 64 0 0 0

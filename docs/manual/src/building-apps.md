@@ -190,6 +190,24 @@ is `scheme/systems/database.scm`.
   encrypts, choose a hybrid (ML-DSA with Ed25519, ML-KEM with X25519) or
   record why not.
 
+### Experimental native connections
+
+The workspace crate `ruix-connect` provides a client stream interface and
+an in-memory registry of per-installation grants. Enrollment is offline.
+The registry scopes a user to a service and cancels pending and active
+handlers on revocation. Keep deployed services on their existing connections.
+Run `cargo test -p ruix-connect` to exercise the lifecycle. On Linux with
+OpenSSL supporting X25519MLKEM768, add `--features private-tls` to exercise
+a certificate-free TLS 1.3 handshake with a unique offline key per installation
+and service. This experiment connects two in-memory endpoints only. TLS may
+reply before authentication. No public listener is provided. The separate
+Verus model checks revocation policy under idealized atomic grant changes.
+It does not verify the runtime or transport.
+A separate test authenticates the first TLS record before starting server TLS.
+Verus checks its executable counter decision. The separate Linux test
+`python3 docs/application-transport/lab/udp.py` measures UDP and ICMP replies
+on isolated loopback. It requires unprivileged user and network namespaces.
+
 ### Builds
 
 - Commit `Cargo.lock`, and build with `--locked`. ruix pins every crate

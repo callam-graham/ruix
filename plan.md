@@ -2005,3 +2005,225 @@ Next phase:
   `libc_nonshared.a`), with their referenced dependencies, as declared pins.
   Disk free space remained above 3.7 GiB during the attempts and returned to
   4.5 GiB afterward.
+
+### 2026-12-30 — Native application access research
+
+Added the experimental [ruix-connect workspace crate](crates/connect/README.md).
+Its transport-independent stream and grant lifecycle tests passed on Linux
+and an Android API 35 emulator. The ARM64 test executable linked. No network
+adapter or public endpoint is enabled. Evaluate QUIC first against the
+external PSK, fresh hybrid key exchange and silence requirements, retaining
+TCP/TLS as a private baseline. See the [research record](docs/application-transport/README.md).
+
+The optional `private-tls` experiment passed Linux in-memory TLS 1.3 tests
+with external PSKs, changing X25519MLKEM768 shares and rejection of mismatched
+credentials. No public or Android TLS transport was tested. The standalone
+[Verus model](crates/connect/verification/README.md) proved retired grant
+tokens stay retired across arbitrary later policy changes. Executable
+admission logic and packet-level silence still need separate checks.
+
+A test-only first-record admission experiment now gates server TLS on a
+separate offline MAC and a strictly increasing counter. Rejected probes
+produced zero in-memory bytes. Verus checked the shared executable counter
+decision. No wire transport, restart protection or packet silence claim.
+
+The [isolated UDP relay](docs/application-transport/udp.md) exercised IPv4
+and IPv6 with three MTUs. All 48 rejected cases produced zero UDP and ICMP
+responses. Six valid handshakes completed, with IP fragmentation at 1500
+and 1280. Keep both transport options open pending bounded delivery under
+loss. No public endpoint or production UDP stack was added.
+
+The [isolated delivery study](docs/application-transport/delivery.md) ran
+seven KCP and hybrid Noise simulations on Linux and an Android emulator.
+All exchanged encrypted data with a 1,200-byte cap. Resetting replay state
+admitted an old packet to the transport. Keep deployment on hold and compare
+TLS on the same carrier. No dependencies changed in ruix-connect.
+
+The [matched KCP study](docs/application-transport/comparison.md) checked
+restart, rotation, revocation and reordering with a durable session floor,
+a volatile packet window and five additional Verus obligations. Twenty
+isolated Linux transfers completed. Snapshot rollback, concurrent use and
+independent hybrid review remain open. The experiment stays outside
+ruix-connect.
+
+The [streaming and recovery study](docs/application-transport/streaming.md)
+tested 28 encrypted transfers and two mid-transfer revocations, simulated
+generation changes and stale local restores with a separate trusted record.
+Verus checked five further policy obligations. The weekly OSV workflow now
+also covers the three research lockfiles. No production transport change.
+
+The [carrier comparison](docs/application-transport/carriers.md) completed
+36 isolated encrypted transfers. Both KCP configurations missed synthetic
+remote playback deadlines. Linux TCP met them but lacks silent admission.
+The [security contract](crates/connect/SPEC.md) and
+[dependency review](docs/application-transport/assurance.md) define release
+requirements. The weekly inventory check complements OSV. Two fresh local
+Noise control builds matched. No production carrier or handshake selected.
+
+The [embedded TCP comparison](docs/application-transport/embedded.md)
+completed 42 further isolated transfers. Immediate KCP flushing improved
+clean throughput. TCP over authenticated UDP approached direct TCP on
+the short clean remote trial. Loss recovery remains open. The test-only
+[fixed handshake controller](crates/connect/src/fixed/mod.rs) gained three
+Verus checks. No production crypto, network adapter or new ruix-connect
+dependency was introduced.
+
+The [WireGuard comparison](docs/application-transport/sustained.md) recorded
+24 sustained transfers and eight sequence traces. Keep eight records as the
+streaming reference while investigating long delivery gaps under loss.
+The [candidate frame](crates/connect/src/fixed/frame.rs) authenticates
+test datagrams and tracks a 64-packet replay window. Verus reported six
+additional checks. The candidate remains test-only and separate from the
+network experiments. No production dependency change.
+
+The [timer experiment](docs/application-transport/timers.md) checked 24
+transfers. A disposable reduction in the computed retransmission timeout
+floor shortened controlled recovery but did not eliminate all stalls.
+Keep the pinned stack unchanged. The [hybrid fixture](crates/connect/HYBRID.md)
+binds three derived keys to a reserved session, exercises authenticated
+framing and the fixed controller around the private TLS adapter, and rejects
+six injected failures. Transport and crypto integration remains in memory.
+
+The [stress and hybrid integration trials](docs/application-transport/stress.md)
+verified 30 stress streams and 12 isolated hybrid transfers. The shortened
+timer caused repeated data under contention. Keep upstream settings.
+The [source review](docs/application-transport/review.md) records which
+parts ruix should own and what must be reviewed before adoption. The
+research harness shares the test envelope, key encoding and controller
+predicates without linking smoltcp into ruix-connect.
+
+The [reordering study](docs/application-transport/reordering.md) completed
+42 isolated transfers. Smaller receive buffers did not eliminate sustained
+stalls. Preserve replay bounds and stock timers. The [fixed hybrid
+draft](crates/connect/FIXED-DRAFT.md) is for review only. The [workspace
+dependency review](docs/dependency-review.md) adds a Linux CI inventory
+and records follow-up on redirect admission and Steel dependencies.
+
+The [pacing follow-up](docs/application-transport/reordering.md#bounded-pacing-follow-up)
+verified 24 transfers. Reordering stalls remain. The [draft state
+model](crates/connect/verification/draft.rs) passed four Verus proofs.
+The [dependency follow-up](docs/dependency-review.md) bounds HTTP redirects
+and patches sized-chunks in the workspace and pinned build recipes.
+
+The [adaptive pacing trials](docs/application-transport/reordering.md#adaptive-burst-limits)
+completed 27 isolated transfers. The fast path recovered throughput but
+reordered traffic still stalled. Keep the experimental setting opt-in.
+The [test controller](crates/connect/src/draft/mod.rs) handles synthetic
+events only. Nine Verus checks cover the shared guards and accounting
+properties. No wire adapter or cryptographic implementation was added.
+
+The [changing-link trials](docs/application-transport/reordering.md#changing-capacity-and-competing-streams)
+completed 27 transfers without playback misses. The [controller](crates/connect/verification/README.md#executable-controller-transitions)
+now shares its entire transition function with Verus. Bounded stream framing
+passes synthetic fragmentation and rejection tests. No crypto or deployment.
+
+[Wire checks](crates/connect/verification/README.md#wire-headers-and-fuzzing)
+verified eight header properties and exercised one million fuzz inputs.
+The [isolated providers](docs/application-transport/providers.md) exchanged
+ML-KEM-768 inputs in both directions on Linux and Android x86-64. ARM64
+builds linked. No deployment or draft cryptographic adapter.
+
+The [in-memory Rust handshake](docs/application-transport/handshake.md)
+exercised four flights with disposable keys. AWS-LC and RustCrypto matched
+ten NIST decapsulation cases and selected RFC vectors on Linux and Android
+x86-64. The source review identifies outstanding entropy, erasure and
+independent review work. No production adapter or public endpoint.
+
+The [record experiment](docs/application-transport/handshake.md) added
+portable libcrux ML-KEM as a test option, fallible randomness, scoped secret
+cleanup and encrypted records through authenticated close. The combined
+suite passed on Linux and Android x86-64. ARM64 linked only. The provider
+scan flagged an unmaintained transitive macro outside the tested target
+graphs. Provider selection, independent handshake vectors, full erasure
+review and the silent outer gate remain open. No production dependency.
+
+The [draft vector and opening gate](docs/application-transport/handshake.md)
+now cover an independent successful exchange, encrypted records and a
+two-packet authenticated M1 before server KEM work. Both Rust configurations
+matched the public vector. All 28 combined tests passed on Linux and Android
+x86-64. ARM64 linked. Verus checked 16 controller functions including record
+decisions and synchronous composition. The framing fuzz run passed 50,000
+inputs. Partial arrivals, durable replay state, reply accounting, network
+silence and external protocol review remain open. No public listener.
+
+The [Linux UDP experiment](docs/application-transport/datagrams.md) carried
+all draft flights, records and closes over isolated IPv4 loopback. Five
+rejected opening cases produced no replies. Reordered delivery passed and
+a missing record fragment timed out. File-backed counters passed restart
+and injected failure checks with a simulated witness. Real rollback
+authority, an independent reliable carrier, external review and deployment
+remain open. No public listener or production dependency was added.
+
+The [post-confirmation comparison](docs/application-transport/datagrams.md#reliable-delivery-after-confirmation)
+verified 1 MiB and both closes in all 18 Linux runs across smoltcp and KCP.
+Verus checked 14 datagram functions including six existing frame checks.
+The [Android probe](docs/application-transport/rollback.md) reproduced stale
+tag acceptance with the same software-backed key. Hardware freshness and
+a unified authenticated carrier remain open. No production dependency.
+
+The [integrated lab](docs/application-transport/integrated.md) carried the
+draft handshake and sustained records over smoltcp in authenticated UDP.
+The no-retry reply-loss control timed out. Bounded client retries recovered
+the tested handshake losses. One data loss gave a 1,096 ms gap. Shared
+streams passed. A server-only freshness decision model was tested without
+changing draft 0. A fork or replacement remains under consideration.
+
+The [timeout trial](docs/application-transport/integrated.md#recovery-diagnosis)
+traced early loss to the retransmit timer. A disposable 200 ms floor reduced
+the median gap from 1,095 to 296 ms. The upstream pin is unchanged. The
+[ordered model](docs/application-transport/ordered.md) passed 64 schedules
+and Verus checks. The [file ledger](docs/application-transport/rollback.md#persistent-ledger-experiment)
+passed restart and rotation tests with a simulated witness. No production
+transport or change to draft 0.
+
+The [Ruix byte carrier](docs/application-transport/ordered.md#byte-transport-over-isolated-udp)
+passed 36 comparison runs across four configurations. With 32 chunks it
+reduced first-loss stalls while trailing smoltcp in clean throughput.
+[Draft 1](crates/connect/FIXED-DRAFT-1.md) has independent vectors, a
+restart test and bounded admission checks. The two experiments remain
+separate. Pacing, fairness, reliable setup and independent server freshness
+remain open. No fork, public endpoint or production dependency change.
+
+The [Draft 1 session lab](docs/application-transport/session.md) joins
+the file ledger, hybrid handshake and Ruix UDP stream. Thirty isolated
+runs exercised pacing, competing transfers, burst recovery, silent denial,
+fresh setup retry, cancellation and acknowledged closes. Verus checked
+64-slot bounds and pacing decisions. Independent peers, control-message
+loss across phases and real rollback protection remain open.
+
+The [independent peer experiment](docs/application-transport/peers.md)
+split Draft 1 across two processes. Eleven bounded trials passed with
+control retries, delayed duplicate handling, 8 MiB delivery, rate changes
+and five-second TCP competition. Sustained TCP contention hit the session
+deadline. The diagnostic window floor is insufficient evidence to adopt.
+Verus checked control duplicate and retry decisions. Keep the carrier
+isolated pending congestion work, security review and rollback protection.
+
+The [adaptive controller](docs/application-transport/congestion.md)
+finished three sustained TCP contention runs inside the previous 90 s
+budget. The four-path split-queue study also found extra retries on a
+shallow queue and uneven sharing. Thirty ordered Verus checks passed.
+Keep the candidate opt-in in the provider lab while investigating
+retransmission cost and fairness. No production dependency changes.
+
+Ruix Connect deployment is deferred until at least Ruix 1.0. The isolated
+[transport crate](docs/application-transport/providers/transport/README.md)
+now owns the ordered queues and retry decisions. The [burst comparison](docs/application-transport/burst-recovery.md)
+covers selective retries and bounded growth. Both shorten burst stalls.
+Keep single-gap recovery as the adaptive baseline pending better sharing
+with TCP. The ordered harness verifies 36 items. No production linkage.
+
+The [impaired-link trials](docs/application-transport/burst-recovery.md#random-delay-and-loss)
+completed with both recovery modes. Keep guarded growth experimental.
+The standalone transport now owns retry timers and producer shutdown.
+The [first integration review](docs/application-transport/peer-review.md)
+records replay and close checks, 37 ordered verification items and the
+next grant, restart and independent review work. No deployment change.
+
+Ruix Connect Draft 1 has a [review brief](docs/application-transport/crypto-review.md)
+and reproducible isolated source snapshot. The [evidence](docs/application-transport/review-evidence.md)
+covers owner revocation, separate witness storage, restart after durable
+admission, a 48-datagram reference trace and two competing TCP flows.
+Preserve the review target until feedback. The independent assessment,
+trusted rollback authority and production integration remain open.
+Deployment stays deferred until at least Ruix 1.0.

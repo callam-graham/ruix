@@ -34,13 +34,29 @@ jobs:
           target/release/ruix lint --cve --baseline security/cve-baseline.txt \
             --cargo-lock Cargo.lock \
             scheme/chains/r2-system.scm scheme/chains/r6.scm 2>&1 | tee lint.txt
+      - name: Patched upstream, regression tests and transport research crates (OSV)
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          status=0
+          for lock in security/sized-chunks-upstream.lock vendor/sized-chunks/Cargo.lock docs/application-transport/*/Cargo.lock; do
+            echo "Checking $lock" | tee -a lint.txt
+            target/release/ruix lint --cve --cargo-lock "$lock" 2>&1 | tee -a lint.txt || status=1
+          done
+          exit "$status"
+      - name: Check delivery dependency inventory
+        if: ${{ !cancelled() }}
+        working-directory: docs/application-transport/delivery
+        run: |
+          cargo fetch --locked
+          python3 assure.py
       - name: Summary
         if: always()
         run: |
           {
             echo "## Vulnerability check"
             echo
-            grep -E '^(error|note): .*(CVE-|RUSTSEC-|GHSA-|fixed by)' lint.txt | sed 's/^/- /' || true
+            grep -E '^(error|note|warning): .*(CVE-|RUSTSEC-|GHSA-|fixed by)' lint.txt | sed 's/^/- /' || true
             echo
-            tail -n 2 lint.txt
+            grep -E '^(Checking |ruix lint:)' lint.txt || true
           } >> "$GITHUB_STEP_SUMMARY"

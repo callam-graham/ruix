@@ -1,0 +1,18 @@
+[package]
+name = "ruix-connect"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Experimental offline grants and reliable stream API for native ruix apps"
+
+[features]
+private-tls = ["dep:openssl", "dep:tokio-openssl"]
+
+[dependencies]
+openssl = { version = "0.10.83", optional = true }
+tokio-openssl = { version = "0.6.5", optional = true }
+tokio = { version = "1", features = ["io-util", "macros", "sync", "time"] }
+zeroize = "1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "test-util"] }

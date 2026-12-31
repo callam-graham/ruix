@@ -583,13 +583,31 @@ pub async fn serve_tls(listener: TcpListener, acceptor: TlsAcceptor, config: Arc
 
 /// Serve a plain-HTTP listener that only redirects to HTTPS.
 pub async fn serve_redirect(listener: TcpListener, config: Arc<Config>) {
+    // Independent per-listener budget. Redirects cannot consume TLS permits.
+    redirect_loop(
+        listener,
+        config,
+        Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS)),
+    )
+    .await;
+}
+
+async fn redirect_loop(
+    listener: TcpListener,
+    config: Arc<Config>,
+    slots: Arc<tokio::sync::Semaphore>,
+) {
     loop {
         let Ok((tcp, _)) = listener.accept().await else {
             tokio::time::sleep(Duration::from_millis(100)).await;
             continue;
         };
+        let Ok(slot) = slots.clone().try_acquire_owned() else {
+            continue;
+        };
         let config = config.clone();
         tokio::spawn(async move {
+            let _slot = slot;
             let service = service_fn(move |request| {
                 let response = redirect(request, &config);
                 async move { Ok::<_, Infallible>(response) }
@@ -659,6 +677,33 @@ mod tests {
 
     fn args(text: &str) -> Vec<String> {
         text.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn redirect_saturation_and_recovery() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                let config = Config::from_args(&args("--listen 127.0.0.1:443 --certificates /tmp --route app.example.org=http://127.0.0.1:8080")).unwrap();
+                let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let addr = listener.local_addr().unwrap();
+                let slots = Arc::new(tokio::sync::Semaphore::new(1));
+                let server = tokio::spawn(redirect_loop(listener, Arc::new(config), slots.clone()));
+                let held = TcpStream::connect(addr).await.unwrap();
+                while slots.available_permits() != 0 { tokio::task::yield_now().await; }
+                let mut excess = TcpStream::connect(addr).await.unwrap();
+                assert_eq!(excess.read(&mut [0]).await.unwrap(), 0);
+                drop(held);
+                drop(slots.acquire().await.unwrap());
+                let mut next = TcpStream::connect(addr).await.unwrap();
+                next.write_all(b"GET / HTTP/1.1\r\nHost: app.example.org\r\nConnection: close\r\n\r\n").await.unwrap();
+                let mut reply = String::new();
+                next.read_to_string(&mut reply).await.unwrap();
+                assert!(reply.starts_with("HTTP/1.1 308"));
+                drop(slots.acquire().await.unwrap());
+                server.abort();
+            }).await.unwrap();
+        });
     }
 
     #[test]

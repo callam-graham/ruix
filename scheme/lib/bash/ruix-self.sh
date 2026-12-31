@@ -10,6 +10,7 @@ src_unpack() {
     dirname="ruix-${COMMIT}"
     gzip -dc "${DISTFILES}/ruix-${COMMIT}.tar.gz" | tar --no-same-owner -xf -
     cargo_vendor
+    patch_chunks
 }
 
 src_prepare() {

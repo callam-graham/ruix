@@ -1,0 +1,39 @@
+[workspace]
+members = ["transport"]
+default-members = ["."]
+
+[package]
+name = "provider-check"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+integrated = ["rust","dep:smoltcp"]
+crux = ["rust", "dep:libcrux-ml-kem"]
+aws = ["dep:aws-lc-rs"]
+rust = ["dep:ml-kem", "dep:x25519-dalek", "dep:chacha20poly1305", "dep:hkdf", "dep:hmac", "dep:sha2", "dep:getrandom"]
+
+[dependencies]
+smoltcp = { version = "=0.14.0", optional = true, default-features = false, features = ["std", "medium-ip", "proto-ipv4", "socket-tcp", "socket-tcp-reno"] }
+libcrux-ml-kem = { version = "=0.0.13", default-features = false, features = ["mlkem768"], optional = true }
+aws-lc-rs = { version = "=1.19.0", default-features = false, features = ["non-fips", "alloc"], optional = true }
+ml-kem = { version = "=0.3.8", features = ["getrandom","zeroize"], optional = true }
+x25519-dalek = { version = "=2.0.1", optional = true }
+chacha20poly1305 = { version = "=0.10.1", optional = true }
+hkdf = { version = "=0.12.4", optional = true }
+hmac = { version = "=0.12.1", optional = true }
+sha2 = { version = "=0.10.9", optional = true }
+getrandom = { version = "0.4", optional = true }
+
+[profile.release]
+strip = true
+
+[dev-dependencies]
+ruix-transport = { path = "transport" }
+zeroize = "=1.9.2"
+subtle = "=2.6.1"
+
+[[example]]
+name = "reference"
+required-features = ["aws", "crux"]

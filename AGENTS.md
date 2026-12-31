@@ -24,6 +24,113 @@ from the runtime service dependency graph; the Rust PID 1 supervisor does not
 run Steel. Bootstrap begins with a recorded Buildroot and Rust seed and aims
 later at self-hosting and a reduced binary trust root.
 
+`ruix-connect` (`crates/connect`) is the experimental native client and grant
+API. Its optional `private-tls` adapter is in memory only. No public listener,
+production crypto adapter or Clatter dependency. Run `cargo test -p ruix-connect`
+and `cargo test -p ruix-connect --features private-tls` on Linux with hybrid
+OpenSSL. Check the grant model with `verus crates/connect/verification/grants.rs`
+and the executable decision with `verus crates/connect/verification/admission.rs`
+(see `crates/connect/verification/README.md`).
+Run `python3 docs/application-transport/lab/udp.py` for the optional Linux
+loopback capture in a fresh network namespace.
+The independent delivery simulation runs with `cargo run --locked --manifest-path
+docs/application-transport/delivery/Cargo.toml`. Keep research dependencies
+out of ruix-connect.
+In `docs/application-transport/delivery`, run `cargo test --locked`,
+`verus verification/replay.rs` and `python3 compare.py` for the isolated
+restart and transport comparison (Linux netem and hybrid OpenSSL).
+Run `python3 stream.py`, `verus verification/policy.rs` and `python3 dependencies.py`
+there for bounded streaming, policy verification and the dependency projection.
+Run `python3 carriers.py` there for the isolated KCP and TCP performance
+comparison. Run `cargo fetch --locked` then `python3 assure.py --rebuild`
+for the Linux inventory and same-host release check. See
+`crates/connect/SPEC.md` and `docs/application-transport/assurance.md`
+before selecting a production dependency.
+Run `verus crates/connect/verification/fixed.rs` for the test-only handshake
+controller. In the delivery directory run `cargo test --locked --features smoltcp`
+and `python3 carriers.py` with `--immediate`, `--embedded` or `--embedded --loss`
+for the follow-up comparisons.
+Run `verus crates/connect/verification/frame.rs` and the private-tls tests for
+the candidate datagram fixture. Run `python3 recovery.py` and `python3 sustained.py`
+in the delivery directory for sequence tracing and the WireGuard comparison
+(Linux namespaces, kernel WireGuard, wg, ip, tc and Python 3.12+).
+Run `python3 timers.py` in the delivery directory after `cargo fetch --locked`
+for the disposable timeout experiment. The private-tls tests include the
+[hybrid profile](crates/connect/HYBRID.md) with synthetic grants.
+In the delivery directory run `python3 stress.py`, `python3 hybrid.py`,
+`cargo test --locked --no-default-features --features tls,smoltcp --bin compare`
+and `python3 ownership.py`. See `docs/application-transport/review.md` before
+changing the transport or crypto dependencies.
+Run `python3 reorder.py` and `python3 reorder.py --long` there for the hybrid
+reordering study. From the root run `python3 security/dependencies.py` for
+the CI inventory. See `docs/dependency-review.md` before updating it.
+Run `python3 reorder.py --pace` in the delivery directory and
+`verus crates/connect/verification/draft.rs` from the root. See
+`docs/dependency-review.md` for the sized-chunks regression command and
+remove the pinned recipe patches when the source pins include the fixes.
+Run `python3 reorder.py --adaptive` in the delivery directory for the
+rate comparison. Check test-only session limits with
+`verus crates/connect/verification/limits.rs` and `cargo test -p ruix-connect draft::`.
+Run `python3 changing.py` in the delivery directory for changing rates and
+competing streams. Run `verus crates/connect/verification/controller.rs` for
+the shared controller and `cargo test -p ruix-connect draft::wire` for framing.
+Run `verus crates/connect/verification/wire.rs` for the header proofs and
+`bash docs/application-transport/fuzz/run.sh` for coverage-guided tests.
+See `docs/application-transport/providers.md` for the isolated Linux and
+Android provider checks. Keep both research workspaces separate.
+In `docs/application-transport/providers` run `cargo test --locked --release
+--features rust` and repeat with `--features aws,rust` for the two-provider
+known answers. Repeat with `--features aws,crux` for portable libcrux ML-KEM
+and the three-provider cases. Check the independent vector with
+`cargo run --locked --release --features aws,crux --example reference | cmp - draft0.txt`.
+See `docs/application-transport/handshake.md`
+for encrypted record tests and proof scope. In the provider directory run
+`python3 network.py` for the isolated Linux UDP capture with netem.
+See `docs/application-transport/datagrams.md` for the counter assumptions.
+Run `python3 reliable.py` there for the post-confirmation smoltcp and KCP
+comparison and `ANDROID_HOME=/path/to/sdk bash emulator.sh counter` for the
+disposable Android Keystore probe (see `docs/application-transport/rollback.md`).
+From the root run `verus crates/connect/verification/datagrams.rs`.
+In the provider directory use `cargo test --locked --release --features integrated`
+and `python3 integrated.py` for the draft over smoltcp (Linux namespaces and
+netem). See `docs/application-transport/integrated.md` before changing the carrier.
+In providers run `cargo fetch --locked` then `python3 recovery.py` for the
+disposable smoltcp timeout comparison. The Rust provider tests include the
+ordered stream simulation and Linux persistent ledger. From the root run
+`verus crates/connect/verification/ordered.rs` (see `docs/application-transport/ordered.md`).
+
+In providers, `python3 recovery.py` now compares Ruix 8 and 32 with both
+smoltcp builds. Verify draft 1 with `cargo run --locked --release --features
+aws,crux --example reference -- draft1 | cmp - draft1.txt` there and
+`verus crates/connect/verification/freshness.rs` from the root. See
+`crates/connect/FIXED-DRAFT-1.md` for scope.
+
+In providers, run `python3 session.py` for the isolated draft 1 Ruix
+transport with Linux netem. See `docs/application-transport/session.md`.
+
+Run `python3 peers.py` in providers for independent Draft 1 processes,
+control retries, bandwidth changes and TCP contention. See
+`docs/application-transport/peers.md` for the isolated Linux setup.
+
+In providers run `python3 congestion.py` for the split-queue matrix and
+`PEERS_CONTROLLER=adaptive PEERS_CONTINUOUS=1 python3 peers.py` for sustained
+TCP competition. See `docs/application-transport/congestion.md`. Verify
+congestion and shutdown decisions with the ordered Verus command above.
+
+Defer deployment of ruix-connect until at least Ruix 1.0. In the isolated
+providers workspace run `cargo test --locked -p ruix-transport`,
+`python3 bursts.py` and `python3 congestion.py --long` for the standalone
+ordered stream, erasure and TCP sharing trials. See
+`docs/application-transport/burst-recovery.md`. The ordered Verus harness
+uses `docs/application-transport/providers/transport/src/policy.rs`.
+Run `python3 congestion.py --impaired` and
+`PEERS_CONTROLLER=adaptive PEERS_RECOVERY=guarded python3 peers.py` in providers.
+See `docs/application-transport/peer-review.md` for lifecycle checks.
+Use `docs/application-transport/crypto-review.md` for Draft 1. In providers
+run `VERUS=/path/to/verus bash review.sh` for the independent review checks,
+`python3 congestion.py --multi` for timing and `python3 snapshot.py` to
+package the source subset and checksums under the root target directory.
+
 The workspace has `common`, `store`, `substitute`, `channel`, `source`, `builder`,
 `evaluator`, `activator`, `supervisor`, and `cli` crates. `scheme/` holds future Steel definitions;
 `tests/` holds integration fixtures. The [initial contracts](docs/contracts.md)

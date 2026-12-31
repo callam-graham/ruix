@@ -879,6 +879,18 @@ fn a_sandboxed_tool_sees_only_its_inputs_and_output() {
     // The dynamic executable's own libraries were found and bound.
     let closure = host_runtime_closure(Path::new("/usr/bin/cp")).unwrap();
     assert!(closure.len() > 1, "{closure:?}");
+    // Host directory aliases need not exist inside the sandbox.
+    let cp = elf_requirements(Path::new("/usr/bin/cp")).unwrap().unwrap();
+    for lib in cp.needed {
+        let arch_path = Path::new("/usr/lib").join(&lib);
+        if arch_path.is_file()
+            && closure
+                .iter()
+                .any(|p| p.canonicalize().unwrap() == arch_path.canonicalize().unwrap())
+        {
+            assert!(closure.contains(&arch_path), "missing {arch_path:?}");
+        }
+    }
 }
 
 /// glibc's libraries carry no RUNPATH: its loader searches its own lib/.

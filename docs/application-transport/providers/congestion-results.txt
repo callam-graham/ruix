@@ -1,0 +1,9 @@
+Mbit delay_ms limit controller case records seconds MiB/s gap_ms ruix,tcp_MiB/s min_window max_rtt_ms probes retries forward_drops reverse_drops
+20 10 160 legacy tcp 512 9.740 0.821 1380 0.097,2.156 1 88.7 0 0 1 0
+20 10 160 adaptive tcp 512 6.982 1.146 50 0.853,1.333 13 89.6 2 0 2 0
+20 10 40 legacy tcp 512 13.938 0.574 141 0.328,0.911 1 29.1 0 237 407 0
+20 10 40 adaptive tcp 512 9.733 0.822 112 0.509,0.642 13 28.9 0 264 417 0
+8 5 40 legacy tcp 512 14.956 0.535 805 0.037,0.861 1 51.3 0 0 4 0
+8 5 40 adaptive tcp 512 11.643 0.687 79 0.544,0.305 12 53.2 228 41 68 0
+20 30 80 legacy tcp 512 8.524 0.939 148 0.922,1.141 64 0.0 0 2 10 0
+20 30 80 adaptive tcp 512 8.567 0.934 149 0.925,1.141 13 68.8 0 2 12 0

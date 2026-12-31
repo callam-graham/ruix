@@ -1,0 +1,30 @@
+[workspace]
+
+[package]
+name = "delivery-control"
+version = "0.0.0"
+edition = "2024"
+publish = false
+default-run = "delivery-control"
+
+[features]
+default = ["noise"]
+noise = ["dep:clatter"]
+tls = ["dep:openssl"]
+
+[[bin]]
+name = "delivery-control"
+path = "src/main.rs"
+required-features = ["noise"]
+
+[dependencies]
+smoltcp = { version = "=0.14.0", optional = true, default-features = false, features = ["std","medium-ip","proto-ipv4","socket-tcp","socket-tcp-reno","socket-tcp-cubic"] }
+kcp = "=0.6.0"
+clatter = { optional = true, version = "=2.3.0", default-features = false, features = ["std", "use-25519", "use-rust-crypto-ml-kem", "use-chacha20poly1305", "use-sha"] }
+hmac = "=0.12.1"
+sha2 = "=0.10.9"
+openssl = { version = "=0.10.83", optional = true }
+
+[[bin]]
+name = "compare"
+path = "src/compare.rs"

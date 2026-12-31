@@ -8,6 +8,7 @@
 (import "build-system.scm")
 (import "ruix-web-crates.scm")
 
+(include-text redirect-fix "bash/ruix-web-redirect.patch")
 (define ruix-web-commit "8e114c9a13ea999cb7b12b983a7d30fb516c9a11")
 
 (define ruix-web
@@ -21,6 +22,7 @@
                   ;; The repository's records name store paths, which an
                   ;; unpacked source tree in the store may not.
                   (unpack-in-build)
+                  (patches redirect-fix)
                   (cargo-packages "ruix-proxy" "ruix-acme")
                   ;; Not the doc tests: R4's Rust has no rustdoc (there are none).
                   (cargo-test-flags "--lib" "--bins" "--tests")

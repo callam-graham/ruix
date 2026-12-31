@@ -921,6 +921,9 @@ release (4.0: 2030-11-03).
 
 ### What the apps need
 
+See the [private application transport research brief](application-transport-research.md)
+for in-person enrollment and remote access for Selah, Imago and Epistle.
+
 Apps written for ruix (the maintainer's own services, following the
 manual's "Building apps for ruix") record here what they need from ruix
 that it lacks, naming the app and why. Phases are planned with this list

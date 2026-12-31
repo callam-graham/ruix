@@ -1,0 +1,9 @@
+profile seed start_MiB recovery Jain Mbit delay_ms limit controller case records seconds MiB/s gap_ms ruix,tcp1,tcp2_MiB/s min_window max_rtt_ms probes retries age_pct fast timer forward_drops reverse_drops
+jitter 17 1 bounded 0.988 20 10 40 adaptive tcp 1536 20.055 1.197 53 0.802,0.704,0.612 10 29.6 140 155 0 155 0 245 0
+jitter 17 1 bounded 0.978 20 10 40 adaptive tcp 1536 19.885 1.207 425 0.838,0.595,0.645 11 29.6 138 160 110 159 1 280 0
+jitter 41 1 bounded 0.977 20 10 40 adaptive tcp 1536 20.040 1.198 51 0.820,0.560,0.745 11 29.5 137 147 0 147 0 260 0
+jitter 41 1 bounded 0.956 20 10 40 adaptive tcp 1536 19.965 1.202 50 0.819,0.494,0.809 10 29.6 134 152 110 152 0 261 0
+both 17 1 bounded 0.999 20 10 40 adaptive tcp 1536 24.742 0.970 436 0.698,0.670,0.710 6 29.7 97 151 0 149 2 235 67
+both 17 1 bounded 0.998 20 10 40 adaptive tcp 1536 25.455 0.943 453 0.644,0.718,0.709 4 29.4 89 152 110 150 2 234 67
+both 41 1 bounded 0.981 20 10 40 adaptive tcp 1536 24.655 0.973 401 0.823,0.587,0.689 3 29.8 101 170 0 169 1 281 55
+both 41 1 bounded 0.996 20 10 40 adaptive tcp 1536 24.529 0.978 397 0.692,0.645,0.748 3 30.1 97 159 110 158 1 251 59

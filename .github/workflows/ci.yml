@@ -54,7 +54,26 @@ jobs:
           # ruix's sandbox needs them.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
           bwrap --unshare-user --uid 0 --ro-bind / / true
+      - name: Check workspace dependency inventory
+        run: python3 security/dependencies.py
+      - name: Patched container regression tests
+        run: RUSTFLAGS="--cap-lints warn" cargo test --locked --manifest-path vendor/sized-chunks/Cargo.toml --features ringbuffer
       - run: cargo check --workspace --all-targets
+      - name: Exercise draft framing and session transitions
+        run: bash docs/application-transport/fuzz/run.sh 50000
+      - name: Cross-check provider primitives on Linux
+        run: cargo run --locked --release --manifest-path docs/application-transport/providers/Cargo.toml --features aws,rust
+      - name: Rust-only handshake and cross-provider known answers
+        working-directory: docs/application-transport/providers
+        run: |
+          cargo test --locked --release -p ruix-transport
+          cargo test --locked --release --features rust
+          cargo test --locked --release --features aws,rust
+          cargo test --locked --release --features aws,crux
+          cargo test --locked --release --features integrated
+          cargo run --locked --release --features aws,crux --example reference | cmp - draft0.txt
+          cargo run --locked --release --features aws,crux --example reference -- draft1 | cmp - draft1.txt
+          cargo run --locked --release --features aws,crux --example reference -- wire1 | cmp - wire1.txt
       - name: Validate recipes
         run: cargo run -q -p ruix-cli --bin ruix -- check-recipes --scheme scheme
       - name: Tests

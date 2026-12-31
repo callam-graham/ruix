@@ -1,0 +1,13 @@
+profile seed start_MiB recovery Jain Mbit delay_ms limit controller case records seconds MiB/s gap_ms ruix,tcp_MiB/s min_window max_rtt_ms probes retries forward_drops reverse_drops
+loss 17 1 bounded 0.980 20 10 40 adaptive tcp 1536 21.315 1.126 97 1.064,0.796 3 29.1 30 191 311 59
+loss 17 1 guarded 0.970 20 10 40 adaptive tcp 1536 23.831 1.007 462 1.058,0.743 2 29.4 3 225 358 59
+jitter 17 1 bounded 0.938 20 10 40 adaptive tcp 1536 17.269 1.390 428 1.227,0.726 13 29.3 85 181 303 0
+jitter 17 1 guarded 0.940 20 10 40 adaptive tcp 1536 17.669 1.358 431 1.219,0.726 13 29.2 37 226 380 0
+both 17 1 bounded 0.994 20 10 40 adaptive tcp 1536 22.616 1.061 430 0.984,0.838 5 29.0 20 224 337 56
+both 17 1 guarded 0.997 20 10 40 adaptive tcp 1536 24.517 0.979 433 0.927,0.837 6 29.1 9 237 340 56
+loss 41 1 bounded 0.999 20 10 40 adaptive tcp 1536 21.088 1.138 401 0.917,0.986 6 29.3 28 185 294 59
+loss 41 1 guarded 0.995 20 10 40 adaptive tcp 1536 21.535 1.114 60 0.973,0.846 5 29.3 2 210 378 57
+jitter 41 1 bounded 0.913 20 10 40 adaptive tcp 1536 16.916 1.419 50 1.303,0.689 13 29.1 70 179 296 0
+jitter 41 1 guarded 0.956 20 10 40 adaptive tcp 1536 17.450 1.375 50 1.225,0.792 13 29.3 33 214 370 0
+both 41 1 bounded 0.990 20 10 40 adaptive tcp 1536 22.048 1.089 427 1.056,0.859 3 29.4 33 190 313 51
+both 41 1 guarded 0.999 20 10 40 adaptive tcp 1536 23.964 1.002 70 0.955,0.891 5 29.4 17 243 364 51

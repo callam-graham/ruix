@@ -1,0 +1,10 @@
+[workspace]
+
+[package]
+name = "transport-measurement"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+clatter = { version = "=2.3.0", default-features = false, features = ["std", "use-rust-crypto-ml-kem", "use-chacha20poly1305", "use-sha"] }

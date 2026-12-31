@@ -11,7 +11,14 @@
 
 (include-text cargo-musl-sh "bash/cargo-musl.sh")
 (include-text ruix-self-only-sh "bash/ruix-self.sh")
-(define ruix-self-sh (string-append cargo-musl-sh ruix-self-only-sh))
+(include-text sized-chunks-fix "bash/sized-chunks-0.6.5.patch")
+(define ruix-self-sh (string-append cargo-musl-sh "
+patch_chunks() {
+  patch -d \"$vendor/sized-chunks-0.6.5\" -p1 <<'PATCH'
+" sized-chunks-fix "
+PATCH
+}
+" ruix-self-only-sh))
 (include-text libcap-2.78-sh "bash/libcap-2.78.sh")
 (include-text bubblewrap-0.13.1-sh "bash/bubblewrap-0.13.1.sh")
 

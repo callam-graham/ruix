@@ -1069,8 +1069,26 @@ pub fn host_runtime_closure(exe: &Path) -> Result<Vec<PathBuf>, Error> {
                     Error::Invalid(format!("{}: library {lib} not found", file.display()))
                 })?;
             if seen.insert(found.clone()) {
+                // Bubblewrap creates separate directories even when the host
+                // aliases /lib64 and /usr/lib. Preserve the loader's other
+                // default paths for this same file, keeping its SONAME.
+                let target = std::fs::canonicalize(&found)?;
                 files.push(found.clone());
-                pending.push(std::fs::canonicalize(&found)?);
+                if HOST_LIBRARY_DIRS
+                    .iter()
+                    .any(|dir| found == Path::new(dir).join(&lib))
+                {
+                    for dir in HOST_LIBRARY_DIRS {
+                        let alias = Path::new(dir).join(&lib);
+                        if !seen.contains(&alias)
+                            && std::fs::canonicalize(&alias).is_ok_and(|p| p == target)
+                        {
+                            seen.insert(alias.clone());
+                            files.push(alias);
+                        }
+                    }
+                }
+                pending.push(target);
             }
         }
     }

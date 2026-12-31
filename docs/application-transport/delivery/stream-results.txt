@@ -1,0 +1,31 @@
+profile mode depth clients records MiB/s peak_segments packets
+near noise 1 1 32 0.526 30 572
+near tls 1 1 32 0.494 30 570
+near noise 8 1 32 0.543 128 544
+near tls 8 1 32 0.509 128 544
+near noise 8 2 32 0.561 128 544
+near noise 8 2 32 0.526 128 544
+near tls 8 2 32 0.504 128 544
+near tls 8 2 32 0.515 128 544
+remote noise 1 1 32 0.182 30 592
+remote tls 1 1 32 0.187 30 593
+remote noise 8 1 32 0.154 128 544
+remote tls 8 1 32 0.156 128 545
+remote noise 8 2 32 0.155 128 544
+remote noise 8 2 32 0.155 128 544
+remote tls 8 2 32 0.181 128 555
+remote tls 8 2 32 0.155 128 545
+busy noise 1 1 32 0.161 30 615
+busy tls 1 1 32 0.198 30 604
+busy noise 8 1 32 0.126 127 594
+busy tls 8 1 32 0.085 125 611
+busy noise 8 2 32 0.161 126 592
+busy noise 8 2 32 0.174 127 619
+busy tls 8 2 32 0.170 128 609
+busy tls 8 2 32 0.122 128 590
+long noise 1 2 256 0.384 30 4213
+long tls 1 2 256 0.383 30 4216
+long noise 8 2 256 0.363 128 4140
+long tls 8 2 256 0.340 128 4138
+revoked noise 1 0.027 120 32
+revoked tls 1 0.028 120 34

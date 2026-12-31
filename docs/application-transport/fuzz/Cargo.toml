@@ -1,0 +1,14 @@
+[workspace]
+
+[package]
+name = "draft-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+
+[profile.release]
+overflow-checks = true
+debug = 1

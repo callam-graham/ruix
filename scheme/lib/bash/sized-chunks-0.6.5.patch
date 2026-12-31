@@ -1,0 +1,111 @@
+--- a/src/sized_chunk/mod.rs
++++ b/src/sized_chunk/mod.rs
+@@ -424,10 +424,9 @@
+     ///
+     /// Time: O(n) for the number of items dropped
+     pub fn drop_left(&mut self, index: usize) {
+-        if index > 0 {
+-            unsafe { ptr::drop_in_place(&mut self[..index]) }
+-            self.left += index;
+-        }
++        // Retire each element before running its destructor (RUSTSEC-2026-0255).
++        assert!(index <= self.len());
++        for _ in 0..index { drop(self.pop_front()); }
+     }
+ 
+     /// Discard all items from `index` onward.
+@@ -436,10 +435,9 @@
+     ///
+     /// Time: O(n) for the number of items dropped
+     pub fn drop_right(&mut self, index: usize) {
+-        if index != self.len() {
+-            unsafe { ptr::drop_in_place(&mut self[index..]) }
+-            self.right = self.left + index;
+-        }
++        // Retire each element before running its destructor (RUSTSEC-2026-0255).
++        assert!(index <= self.len());
++        while self.len() > index { drop(self.pop_back()); }
+     }
+ 
+     /// Split a chunk into two, the original chunk containing
+@@ -693,7 +691,8 @@
+     ///
+     /// Time: O(n)
+     pub fn clear(&mut self) {
+-        unsafe { ptr::drop_in_place(self.as_mut_slice()) }
++        // Retire each element before running its destructor (RUSTSEC-2026-0255).
++        self.drop_left(self.len());
+         self.left = 0;
+         self.right = 0;
+     }
+--- a/src/inline_array/mod.rs
++++ b/src/inline_array/mod.rs
+@@ -394,10 +394,8 @@
+     ///
+     /// Time: O(n)
+     pub fn clear(&mut self) {
+-        unsafe {
+-            self.drop_contents();
+-            *self.len_mut() = 0;
+-        }
++        // Retire each element before running its destructor (RUSTSEC-2026-0255).
++        while self.pop().is_some() {}
+     }
+ 
+     /// Construct an iterator that drains values from the front of the array.
+--- a/src/ring_buffer/mod.rs
++++ b/src/ring_buffer/mod.rs
+@@ -482,16 +482,9 @@
+     ///
+     /// Time: O(n) for the number of items dropped
+     pub fn drop_left(&mut self, index: usize) {
+-        if index > 0 {
+-            if index > self.len() {
+-                panic!("RingBuffer::drop_left: index out of bounds");
+-            }
+-            for i in self.range().take(index) {
+-                unsafe { self.force_drop(i) }
+-            }
+-            self.origin += index;
+-            self.length -= index;
+-        }
++        // Retire each element before running its destructor (RUSTSEC-2026-0255).
++        assert!(index <= self.len());
++        for _ in 0..index { drop(self.pop_front()); }
+     }
+ 
+     /// Discard all items from `index` onward.
+@@ -500,16 +493,9 @@
+     ///
+     /// Time: O(n) for the number of items dropped
+     pub fn drop_right(&mut self, index: usize) {
+-        if index > self.len() {
+-            panic!("RingBuffer::drop_right: index out of bounds");
+-        }
+-        if index == self.len() {
+-            return;
+-        }
+-        for i in self.range().skip(index) {
+-            unsafe { self.force_drop(i) }
+-        }
+-        self.length = index;
++        // Retire each element before running its destructor (RUSTSEC-2026-0255).
++        assert!(index <= self.len());
++        while self.len() > index { drop(self.pop_back()); }
+     }
+ 
+     /// Split a buffer into two, the original buffer containing
+@@ -780,11 +766,9 @@
+     ///
+     /// Time: O(n)
+     pub fn clear(&mut self) {
+-        for i in self.range() {
+-            unsafe { self.force_drop(i) };
+-        }
++        // Retire each element before running its destructor (RUSTSEC-2026-0255).
++        self.drop_left(self.len());
+         self.origin = 0.into();
+-        self.length = 0;
+     }
+ }
+ 

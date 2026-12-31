@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="lab.ruix.counter">
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35" />
+    <application android:allowBackup="false" android:hasCode="true" />
+    <instrumentation android:name=".Probe" android:targetPackage="lab.ruix.counter" />
+</manifest>
