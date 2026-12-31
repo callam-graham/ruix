@@ -5,7 +5,7 @@ use ruix_transport::lifecycle::{Action, Attempt, Retries, Shutdown};
 use std::io::{ErrorKind, Read};
 
 struct Link {
-    owner: Option<freshness::persistent::Owner>,
+    owner: Option<freshness::authority::Owner>,
     establishing: bool,
     udp: UdpSocket,
     tx: Direction,
@@ -146,7 +146,7 @@ fn coins<const N: usize>() -> Result<Zeroizing<[u8; N]>> {
 fn setup(udp: UdpSocket, secret: Secret, server: bool, fault: String) -> Result<(Link, Channel)> {
     let start = Instant::now();
     let mut owner = server
-        .then(freshness::persistent::Owner::new)
+        .then(|| freshness::authority::Owner::new(&secret))
         .transpose()
         .map_err(|_| ())?;
     let (id, opening) = if let Some(ledger) = owner.as_mut() {

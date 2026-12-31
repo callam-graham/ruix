@@ -25,7 +25,10 @@ run Steel. Bootstrap begins with a recorded Buildroot and Rust seed and aims
 later at self-hosting and a reduced binary trust root.
 
 `ruix-connect` (`crates/connect`) is the experimental native client and grant
-API. Its optional `private-tls` adapter is in memory only. No public listener,
+API. Use `Registry::ephemeral` for synthetic fixtures. Restore needs an
+independent policy authority. Await revocation and rotation outside handlers.
+Run `cargo test -p ruix-connect --test policy --test lifecycle` for the
+policy and drain contracts. Its optional `private-tls` adapter is in memory only. No public listener,
 production crypto adapter or Clatter dependency. Run `cargo test -p ruix-connect`
 and `cargo test -p ruix-connect --features private-tls` on Linux with hybrid
 OpenSSL. Check the grant model with `verus crates/connect/verification/grants.rs`
@@ -126,7 +129,13 @@ uses `docs/application-transport/providers/transport/src/policy.rs`.
 Run `python3 congestion.py --impaired` and
 `PEERS_CONTROLLER=adaptive PEERS_RECOVERY=guarded python3 peers.py` in providers.
 See `docs/application-transport/peer-review.md` for lifecycle checks.
-Use `docs/application-transport/crypto-review.md` for Draft 1. In providers
+Use `docs/application-transport/crypto-review.md` for Draft 1.
+End-to-end Verus verification of the executable Connect security decisions
+is the primary pre-1.0 security objective. The two-host plan is `docs/application-transport/roadmap.md`. The isolated
+peer uses the SurrealKV witness fixture. Check the combined model with
+`verus crates/connect/verification/authority.rs` and run
+`cargo test --locked --release --features rust freshness::authority` in
+providers. Keep storage comparisons in the separate storage-probe workspace. In providers
 run `VERUS=/path/to/verus bash review.sh` for the independent review checks,
 `python3 congestion.py --multi` for timing and `python3 snapshot.py` to
 package the source subset and checksums under the root target directory.

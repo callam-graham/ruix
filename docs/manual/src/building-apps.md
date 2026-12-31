@@ -194,8 +194,15 @@ is `scheme/systems/database.scm`.
 
 The workspace crate `ruix-connect` provides a client stream interface and
 an in-memory registry of per-installation grants. Enrollment is offline.
-The registry scopes a user to a service and cancels pending and active
-handlers on revocation. Keep deployed services on their existing connections.
+The registry permits one pending or active stream per grant, up to 32 in
+total. Await revocation from an administrative task to drain the handler.
+Rotate to a new ID and secret with a higher generation. A restored policy
+requires an independently current authority. The test registry is ephemeral.
+Each connection attempt gets a fresh session ID. The isolated test peer
+remembers accepted IDs across restarts of the same database. A second
+application or device uses a separate grant. The test database still
+shares a failure domain with its host. Keep deployed services on their
+existing connections.
 Run `cargo test -p ruix-connect` to exercise the lifecycle. On Linux with
 OpenSSL supporting X25519MLKEM768, add `--features private-tls` to exercise
 a certificate-free TLS 1.3 handshake with a unique offline key per installation

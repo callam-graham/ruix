@@ -23,14 +23,14 @@ bincode 1.3.3 [] cli evaluator workspace
 bitflags 2.13.2 [] acme private-tls wasm workspace
 bitflags 2.13.2 [std] activator builder channel cli evaluator source store wasm workspace
 bitmaps 2.1.0 [default,std] cli evaluator workspace
-block-buffer 0.10.4 [] activator builder channel cli common crypto evaluator store substitute supervisor wasm workspace
+block-buffer 0.10.4 [] activator builder channel cli common connect crypto evaluator private-tls store substitute supervisor wasm workspace
 block-buffer 0.12.2 [] activator channel cli crypto store substitute workspace
 bumpalo 3.20.4 [allocator-api2,default] wasm workspace
 bytes 1.12.1 [default,std] acme* activator cli connect private-tls proxy* store wasm* workspace
 castaway 0.2.4 [alloc] cli evaluator workspace
 cc 1.11.2 [] channel private-tls source
 cc 1.11.2 [parallel] acme activator cli proxy store substitute wasm workspace
-cfg-if 1.0.5 [] activator builder channel cli common crypto evaluator private-tls source store substitute supervisor wasm workspace
+cfg-if 1.0.5 [] activator builder channel cli common connect crypto evaluator private-tls source store substitute supervisor wasm workspace
 chacha20 0.10.2 [rng] wasm workspace
 chrono 0.4.45 [alloc,clock,iana-time-zone,now,std,winapi,windows-link] cli evaluator workspace
 cmake 0.1.58 [] acme activator cli proxy store wasm workspace
@@ -39,7 +39,7 @@ codegen 0.2.0 [] cli evaluator workspace
 codespan-reporting 0.11.1 [] cli evaluator workspace
 compact_str 0.8.2 [default,serde,std] cli evaluator workspace
 core_detect 1.0.0 [default] wasm workspace
-cpufeatures 0.2.17 [] activator builder channel cli common crypto evaluator store substitute supervisor wasm workspace
+cpufeatures 0.2.17 [] activator builder channel cli common connect crypto evaluator private-tls store substitute supervisor wasm workspace
 cpufeatures 0.3.1 [] activator channel cli crypto store substitute wasm workspace
 cranelift-assembler-x64 0.138.2 [] wasm workspace
 cranelift-assembler-x64-meta 0.138.2 [] wasm workspace
@@ -62,13 +62,13 @@ crossbeam-epoch 0.9.21 [alloc,std] wasm workspace
 crossbeam-queue 0.3.14 [alloc,default,std] cli evaluator workspace
 crossbeam-utils 0.8.23 [default,std] cli evaluator wasm workspace
 crypto-common 0.1.7 [] wasm
-crypto-common 0.1.7 [std] activator builder channel cli common crypto evaluator store substitute supervisor workspace
+crypto-common 0.1.7 [std] activator builder channel cli common connect crypto evaluator private-tls store substitute supervisor workspace
 crypto-common 0.2.2 [] activator channel cli crypto store substitute workspace
 curve25519-dalek 5.1.0 [alloc,default,digest,precomputed-tables,zeroize] activator channel cli crypto* store substitute workspace
 curve25519-dalek-derive 0.1.1 (proc-macro) [] activator channel cli crypto store substitute workspace
 dashmap 6.2.1 [raw-api] cli evaluator workspace
 deranged 0.5.9 [default] acme workspace
-digest 0.10.7 [alloc,block-buffer,core-api,default,std] activator builder channel cli common crypto evaluator store substitute supervisor workspace
+digest 0.10.7 [alloc,block-buffer,core-api,default,std] activator builder channel cli common connect crypto evaluator private-tls store substitute supervisor workspace
 digest 0.10.7 [block-buffer,core-api,default] wasm
 digest 0.11.3 [block-api,default] activator channel cli crypto store substitute workspace
 displaydoc 0.2.7 (proc-macro) [] acme activator cli evaluator store wasm workspace
@@ -113,7 +113,7 @@ futures-util 0.3.34 [alloc,async-await,async-await-macro,default,futures-macro,s
 futures-util 0.3.34 [alloc,futures-io,futures-sink,io,memchr,sink,slab,std] activator store
 futures-util 0.3.34 [alloc,slab] acme
 futures-util 0.3.34 [futures-sink,sink] wasm
-generic-array 0.14.7 [more_lengths] activator builder channel cli common crypto evaluator store substitute supervisor wasm workspace
+generic-array 0.14.7 [more_lengths] activator builder channel cli common connect crypto evaluator private-tls store substitute supervisor wasm workspace
 generic_singleton 0.5.3 [] cli evaluator workspace
 getrandom 0.2.17 [] wasm workspace
 getrandom 0.3.4 [std] cli evaluator workspace
@@ -282,7 +282,7 @@ serde_derive 1.0.229 (proc-macro) [default] acme activator builder channel cli c
 serde_json 1.0.157 [default,std] acme* activator builder channel* cli* common* evaluator store* supervisor* wasm workspace
 serde_urlencoded 0.7.1 [] acme activator cli store workspace
 sha2 0.10.9 [] wasm
-sha2 0.10.9 [default,std] activator builder channel* cli* common* crypto* evaluator store* substitute* supervisor workspace
+sha2 0.10.9 [default,std] activator builder channel* cli* common* connect* crypto* evaluator private-tls* store* substitute* supervisor workspace
 sha2 0.11.3 [] activator channel cli crypto store substitute workspace
 shared_vector 0.4.5 [default,std] cli evaluator workspace
 shlex 2.0.1 [default,std] acme activator channel cli private-tls proxy source store substitute wasm workspace
@@ -349,7 +349,7 @@ tracing-attributes 0.1.32 (proc-macro) [] wasm workspace
 tracing-core 0.1.36 [once_cell,std] acme activator cli store wasm workspace
 try-lock 0.2.5 [] acme activator cli proxy store wasm workspace
 typed-arena 2.0.2 [default,std] cli evaluator workspace
-typenum 1.20.1 [] builder common evaluator supervisor wasm
+typenum 1.20.1 [] builder common connect evaluator private-tls supervisor wasm
 typenum 1.20.1 [const-generics] activator channel cli crypto store substitute workspace
 unicode-ident 1.0.27 [] acme activator builder channel cli common connect crypto evaluator private-tls source store substitute supervisor wasm workspace
 unicode-width 0.1.14 [cjk,default] cli evaluator workspace
@@ -360,7 +360,7 @@ url 2.5.9 [default,std] acme activator cli store wasm workspace
 utf8_iter 1.1.0 [] acme activator cli evaluator store wasm workspace
 utf_types 1.0.0 [] acme activator cli evaluator store wasm workspace
 vcpkg 0.2.15 [] activator cli private-tls store workspace
-version_check 0.9.5 [] activator builder channel cli common crypto evaluator store substitute supervisor wasm workspace
+version_check 0.9.5 [] activator builder channel cli common connect crypto evaluator private-tls store substitute supervisor wasm workspace
 want 0.3.2 [] acme activator cli proxy store wasm workspace
 wasm-encoder 0.263.0 [component-model,default,std] wasm workspace
 wasm-encoder 0.263.0 [component-model,std,wasmparser] wasm workspace

@@ -22,6 +22,22 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
+  connect-verus:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Verify Connect contracts with pinned Verus
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          version=0.2026.12.27.fb52791
+          curl -fsSL --retry 3 "https://github.com/verus-lang/verus/releases/download/release%2F$version/verus-$version-x86-linux.zip" -o "$RUNNER_TEMP/verus.zip"
+          echo "5ba9497f2f90cf652b3aced4b5cb259cac6345b69f47c4c704c6a8702e78ac75  $RUNNER_TEMP/verus.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/verus.zip" -d "$RUNNER_TEMP"
+          for proof in crates/connect/verification/*.rs; do
+            echo "$proof"
+            "$RUNNER_TEMP/verus-x86-linux/verus" "$proof"
+          done
+
   fmt:
     runs-on: ubuntu-24.04
     steps:

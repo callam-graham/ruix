@@ -106,9 +106,9 @@ temporary key share. No certificates, session tickets, early data or
 PSK-only key exchange. The callback loses access to the Rust key copy
 after the handshake. OpenSSL manages its own internal secret state.
 
-The PSK identity includes the installation ID and service (up to 64 UTF-8
-bytes without NUL). It would be observable in a plain ClientHello. TLS
-may send alerts before authentication. Keep this adapter in memory.
+The test PSK identity is a hex SHA-256 digest of a version label, server
+ID, generation, installation ID and service. It is linkable across attempts.
+TLS may send alerts before authentication. Keep this adapter in memory.
 There is no public admission layer or Android TLS build yet.
 
 See the [Verus grant model](verification/README.md) for the revocation
@@ -150,20 +150,63 @@ async fn accept(registry: &Registry, id: Installation, inbound: impl Adapter)
 }
 ```
 
-Use a Tokio runtime with time enabled. The registry starts empty. Populate
-it only from authenticated current offline policy with Registry::grant.
-The administrator can revoke one installation or invalidate the entire
-registry when policy is unavailable. No persistence or rollback protection
-is included. Replacing even an identical grant cancels its previous work.
-Repopulating stale policy after a restart could restore revoked access.
+### Provisioning and recovery
+
+Use a Tokio runtime with time enabled. For synthetic tests only, start with
+`Registry::ephemeral(server, limit)`. Create each credential with the server
+ID, nonzero generation, installation ID, exact service name (1–64 UTF-8
+bytes without NUL, nonblank) and a unique random 32-byte secret. Call
+`grant` once per installation. Duplicate IDs and reused secrets are errors.
+Use `rotate(old_id, fresh_credential).await` to preserve the user and
+service while moving to a fresh ID, new secret and higher generation.
+Revocation retains the ID and SHA-256 fingerprint of the old secret.
+
+For restart tests, build a complete `Policy` off-line with the server ID and
+revision, all active credentials and users via `insert`, and all retired IDs
+and key fingerprints via `retire`. Discard the whole candidate on any error.
+`Registry::restore` compares the expected server and the entire policy head
+with an independent `Authority`. The head covers the revision and sorted
+bindings, including tombstones. Treat fingerprints and heads as private.
+An administrator must stage the recoverable policy before publishing its
+head. The authority must compare and durably advance the head atomically.
+Run these synchronous storage operations on a dedicated administrative
+thread, with exclusive ownership of policy for this server. A rejected or
+uncertain advance closes the registry. Call `check_authority().await` when
+rechecking freshness and `invalidate().await` on loss of authority. Both
+drain work on failure or invalidation. Reconstruct a closed registry only
+after reconciliation.
+
+The crate provides the interface and tests with a simulated witness.
+There is no production authority, automatic monitoring or durable policy
+store. The gateway still needs to bind the provider's consumed session IDs
+to the same current grant generation across restart and system rollback.
+Never use the restorable snapshot itself to supply its expected head.
+
+### Admission, deadlines and revocation
 
 The registry rejects unknown and wrong-service selectors locally before
-calling an adapter. Its caller must never translate a rejection into a
-network reply. Capacity counts pending and active attempts together.
-A full registry returns WouldBlock without queueing. An adapter has ten
-seconds to complete a handshake. Both limits are prototype choices.
-Revocation wakes waiting futures. Cancellation takes effect when polled,
-does not retract delivered bytes and cannot stop blocking or detached work.
+calling the adapter's bounded `admit` check. Never serialize a rejection as
+a network reply. After admission it reserves one slot per grant and at most
+32 globally, including handshakes. A smaller configured limit wins.
+Contention returns `WouldBlock` without waiting. The ten-second budget
+starts when `serve` is first polled and covers admission and establishment.
+Start it at receipt of the opening. Earlier network buffering and fragment
+collection remain the transport's responsibility.
+
+The server polls a deadline even during a stalled handler. Only nonempty
+reads and writes refresh the 60-second idle budget. Shutdown or observed
+EOF starts a five-second close budget. Neither extends the one-hour lifetime.
+Client I/O enforces the same deadlines when polled. These Tokio timers
+require a yielding runtime. Suspend behavior still needs platform tests.
+
+Await `revoke(id)`, rotation and invalidation from a separate administrative
+task. Cancellation wakes the attempt and guarded stream I/O checks it on
+each poll. Successful acknowledgement waits for the tracked attempt to
+drop, including its handler, stream and permits. Dropping an administrative
+future before completion gives no acknowledgement. Keep backend work
+inside the handler, carry the identity and generation through to the backend
+and drop pending queues on cancellation. Never detach work or await your
+own retirement. Already delivered bytes and committed effects remain.
 
 ## Transport boundary
 
@@ -205,9 +248,9 @@ a separately negotiated capability. No raw UDP socket is exposed here.
 The test-only [admission experiment](src/private_tls/admission.rs) takes
 the client's first TLS record and authenticates those exact bytes, the
 installation, service and counter with HMAC-SHA-256 under a separate test
-key. The registry checks the grant and reserves capacity. A bounded
+key. After the registry checks the grant, a bounded
 [decision](verification/README.md#executable-first-record-decision)
-rejects invalid or repeated records before the server starts TLS.
+rejects invalid or repeated records before reserving capacity and starting TLS.
 Only then does TLS authenticate the inner PSK and negotiate fresh hybrid
 keys. Only a completed handshake reaches the service. An outer key alone
 can trigger TLS work and responses but cannot authorize application access.
@@ -232,3 +275,17 @@ Run `python3 docs/application-transport/lab/udp.py` from the repository
 root on Linux. This opt-in test relays the in-memory handshake over UDP
 inside a disposable network namespace. See the [capture report](../../docs/application-transport/udp.md)
 for requirements, results and the limits of loopback testing.
+
+### Replay authority laboratory
+
+The [post-review roadmap](../../docs/application-transport/roadmap.md)
+explains grants, session IDs and the two-host tests. The isolated Linux
+peer uses the registry's `consume_authenticated` callback after the
+provider has authenticated the complete opening. This callback trusts its
+caller and cannot authenticate a packet. A definite refusal spends no
+new ID. A storage error disables this registry. Call `invalidate().await`
+to wait for outstanding work before recovery. Keep the synchronous
+transaction on a dedicated serial owner outside the packet executor.
+The [SurrealKV fixture](../../docs/application-transport/providers/src/handshake/freshness/authority.rs)
+is a development dependency of the isolated lab only. It holds the
+authoritative set locally for testing. It cannot detect its own rollback.

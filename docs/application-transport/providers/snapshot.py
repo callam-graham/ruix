@@ -13,6 +13,7 @@ paths = {root / "LICENSE", lab / "delivery/src/host.rs", lab / "delivery/src/flo
 for directory, patterns in (
     (connect, ["*.md", "Cargo.toml", "src/**/*.rs", "verification/*.rs", "verification/README.md", "tests/**/*.rs"]),
     (lab, ["*.md"]),
+    (lab / "storage-probe", ["README.md", "Cargo.toml", "Cargo.lock", "src/*.rs"]),
     (here, ["Cargo.toml", "Cargo.lock", "acvp.bin", "draft0.txt", "draft1.txt", "wire1.txt",
             "multi-results.txt", "src/**/*.rs", "examples/reference.rs", "review.sh",
             "snapshot.py", "revoke.py", "peers.py", "congestion.py", "transport/Cargo.toml",

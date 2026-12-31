@@ -76,7 +76,7 @@ impl Gate {
     }
 }
 
-// Registry checks service, current grant and capacity before calling this.
+// Registry checks service and current grant before calling this.
 struct Inbound<'a> {
     gate: &'a Gate,
     frame: Frame,
@@ -88,13 +88,12 @@ struct Inbound<'a> {
 impl Adapter for Inbound<'_> {
     type Stream = SslStream<DuplexStream>;
 
+    fn admit(&mut self, grant: Enrollment<'_>) -> io::Result<bool> {
+        self.gate
+            .admit(grant.installation(), grant.service(), &self.frame)
+    }
+
     async fn establish(mut self, grant: Enrollment<'_>) -> io::Result<Outcome<Self::Stream>> {
-        if !self
-            .gate
-            .admit(grant.installation(), grant.service(), &self.frame)?
-        {
-            return Ok(Outcome::Rejected);
-        }
         self.relay.write_all(&self.frame.record).await?;
         tokio::select! {
             result = self.server.establish(grant) => result,
@@ -104,7 +103,7 @@ impl Adapter for Inbound<'_> {
 }
 
 fn credential() -> Credential {
-    Credential::new(ID, SERVICE.into(), [7; 32]).unwrap()
+    Credential::new([2; 16], 1, ID, SERVICE.into(), [7; 32]).unwrap()
 }
 
 fn frame(counter: u64, record: Vec<u8>) -> Frame {
@@ -124,11 +123,11 @@ async fn authenticated_first_record_reaches_tls() {
 }
 
 async fn handshake(inner: u8, success: bool) {
-    let registry = Registry::new(1.try_into().unwrap());
+    let registry = Registry::ephemeral([2; 16], 1.try_into().unwrap());
     registry.grant(credential(), "alice".into()).unwrap();
     let gate = Gate::new(OUTER);
     let (outbound, front) = pair();
-    let client = Client::new(Credential::new(ID, SERVICE.into(), [inner; 32]).unwrap());
+    let client = Client::new(Credential::new([2; 16], 1, ID, SERVICE.into(), [inner; 32]).unwrap());
     let (connected, served) = tokio::join!(client.connect(outbound), async {
         let mut front = front;
         // This framing work belongs to the simulated sender only.
@@ -165,7 +164,7 @@ async fn handshake(inner: u8, success: bool) {
 
 #[tokio::test]
 async fn rejection_leaves_no_tls_bytes() {
-    let registry = Registry::new(1.try_into().unwrap());
+    let registry = Registry::ephemeral([2; 16], 1.try_into().unwrap());
     registry.grant(credential(), "alice".into()).unwrap();
     let gate = Gate::new(OUTER);
     assert!(gate.admit(ID, SERVICE, &frame(5, vec![1])).unwrap());
@@ -185,7 +184,7 @@ async fn rejection_leaves_no_tls_bytes() {
     ] {
         assert_silent(&registry, &gate, id, service, candidate).await;
     }
-    assert!(registry.revoke(ID));
+    registry.revoke(ID).await.unwrap();
     assert_silent(&registry, &gate, ID, SERVICE, frame(6, vec![1])).await;
 }
 

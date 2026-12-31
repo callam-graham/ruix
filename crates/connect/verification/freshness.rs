@@ -11,6 +11,7 @@ macro_rules! checked {
     };
 }
 freshness_policy!(checked);
+reservation_policy!(checked);
 verus! {
     // IDs are abstract. The store must preserve every committed ID until
     // the generation changes. Replies require a successful durable write.

@@ -1,0 +1,17 @@
+[workspace]
+[package]
+name = "connect-storage-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+redb = { version = "=5.0.1", optional = true }
+surrealdb = { version = "=4.0.2", default-features = false, features = ["kv-surrealkv"], optional = true }
+surrealkv = { version = "=1.2.0", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread","macros"], optional = true }
+
+[[bin]]
+name = "probe"
+path = "src/main.rs"
+required-features = ["tokio", "surrealkv", "redb"]

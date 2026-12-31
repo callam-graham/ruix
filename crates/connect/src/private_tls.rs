@@ -29,21 +29,27 @@ pub fn pair() -> (PrivateTls, PrivateTls) {
     )
 }
 
-fn identity(grant: &Enrollment<'_>) -> io::Result<String> {
-    let service = grant.service();
-    // Legacy OpenSSL PSK callbacks take a bounded C string.
-    if service.len() > 64 || service.as_bytes().contains(&0) {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    let id = u128::from_be_bytes(grant.installation().0);
-    Ok(format!("ruix-connect-v1/{id:032x}/{service}"))
+fn identity(grant: &Enrollment<'_>) -> String {
+    use sha2::{Digest, Sha256};
+    // Keep the C string bounded even at the 64-byte service limit.
+    let mut hash = Sha256::new();
+    hash.update(b"ruix-connect/private-tls/v2");
+    hash.update(grant.server());
+    hash.update(grant.generation().to_be_bytes());
+    hash.update(grant.installation().0);
+    hash.update(grant.service().as_bytes());
+    format!("{:x}", hash.finalize())
 }
 
 impl Adapter for PrivateTls {
     type Stream = SslStream<DuplexStream>;
 
+    fn admit(&mut self, _: Enrollment<'_>) -> io::Result<bool> {
+        Ok(true)
+    }
+
     async fn establish(self, grant: Enrollment<'_>) -> io::Result<Outcome<Self::Stream>> {
-        let name = identity(&grant)?;
+        let name = identity(&grant);
         let mut ctx = SslContextBuilder::new(SslMethod::tls())?;
         ctx.set_min_proto_version(Some(SslVersion::TLS1_3))?;
         ctx.set_max_proto_version(Some(SslVersion::TLS1_3))?;

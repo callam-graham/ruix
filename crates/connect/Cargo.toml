@@ -13,6 +13,7 @@ openssl = { version = "0.10.83", optional = true }
 tokio-openssl = { version = "0.6.5", optional = true }
 tokio = { version = "1", features = ["io-util", "macros", "sync", "time"] }
 zeroize = "1"
+sha2 = "0.10"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt", "test-util"] }

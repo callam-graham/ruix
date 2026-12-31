@@ -57,13 +57,12 @@ async fn pump(
 
 impl Adapter for Hop<'_> {
     type Stream = SslStream<DuplexStream>;
+    fn admit(&mut self, grant: Enrollment<'_>) -> io::Result<bool> {
+        self.gate
+            .admit(grant.installation(), grant.service(), &self.frame)
+    }
+
     async fn establish(self, grant: Enrollment<'_>) -> io::Result<Outcome<Self::Stream>> {
-        if !self
-            .gate
-            .admit(grant.installation(), grant.service(), &self.frame)?
-        {
-            return Ok(Outcome::Rejected);
-        }
         let (mut back, server) = pair();
         back.io.write_all(&self.frame.record).await?;
         let (fr, fw) = tokio::io::split(self.front);
@@ -91,7 +90,7 @@ async fn isolated_udp() {
         src.connect(dst.local_addr().unwrap()).unwrap();
         src.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
     }
-    let registry = Registry::new(1.try_into().unwrap());
+    let registry = Registry::ephemeral([2; 16], 1.try_into().unwrap());
     registry.grant(credential(), "alice".into()).unwrap();
     let gate = Gate::new(OUTER);
     let (outbound, front) = pair();
@@ -120,7 +119,7 @@ async fn isolated_udp() {
             "bad-tag" => packet[24] ^= 1,
             "altered" => packet[HEADER] ^= 1,
             "replay" => assert!(gate.admit(ID, SERVICE, &first).unwrap()),
-            "revoked" => assert!(registry.revoke(ID)),
+            "revoked" => registry.revoke(ID).await.unwrap(),
             _ => panic!("unknown case"),
         }
         // One extra byte detects UDP truncation before parsing.

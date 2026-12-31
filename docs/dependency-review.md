@@ -100,3 +100,21 @@ The inventory does not record every parent edge or prove code reachability.
 Check target-specific and deployment builds separately, including musl,
 Android, Wasm guests, recipe-pinned releases, native libraries, external
 tools and the [research lockfiles](application-transport/assurance.md).
+
+## Connect follow-up, 2026-12-31
+
+The Connect maintainers reuse the workspace's sha2 0.10.9 for trusted
+offline policy fingerprints and the bounded private TLS identity. No new
+workspace version, build script, procedural macro or native component is
+introduced by this dependency. The inventory records the existing default
+feature path for both Connect configurations. Retain the private handling
+of fingerprints. Restore and credential mismatch tests exercise rejection.
+The workspace lock scan reported the same five maintenance warnings.
+
+The isolated provider's development graph now includes SurrealKV 1.2.0,
+Tokio and the Connect crate. SurrealKV brings native compression build
+dependencies including zstd-sys. Only synthetic lab data enters this worker.
+The provider lock scan reported the proc-macro-error2 maintenance warning.
+No database dependency is added to the installed gateway or workspace
+library. Before packaging, review the complete musl dependency graph and
+revisit the [storage decision](application-transport/roadmap.md).

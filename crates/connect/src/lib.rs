@@ -3,8 +3,10 @@
 
 pub mod adapter;
 mod registry;
+mod stream;
+pub use stream::SessionStream;
 
-pub use registry::{Identity, Registry};
+pub use registry::{Authority, Identity, Policy, PolicyHead, Registry};
 use std::io;
 use zeroize::Zeroizing;
 
@@ -16,6 +18,8 @@ pub struct Installation(pub [u8; 16]);
 /// No Debug, Clone or serialization. The source of key material must protect
 /// and erase its own copies too.
 pub struct Credential {
+    server: [u8; 16],
+    generation: u64,
     installation: Installation,
     service: String,
     secret: Zeroizing<[u8; 32]>,
@@ -23,12 +27,25 @@ pub struct Credential {
 
 impl Credential {
     /// Import a uniformly random offline PSK. Service names compare exactly.
-    pub fn new(installation: Installation, service: String, secret: [u8; 32]) -> io::Result<Self> {
+    pub fn new(
+        server: [u8; 16],
+        generation: u64,
+        installation: Installation,
+        service: String,
+        secret: [u8; 32],
+    ) -> io::Result<Self> {
         let secret = Zeroizing::new(secret);
-        if service.trim().is_empty() || *secret == [0; 32] {
+        if generation == 0
+            || service.len() > 64
+            || service.contains('\0')
+            || service.trim().is_empty()
+            || *secret == [0; 32]
+        {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         Ok(Self {
+            server,
+            generation,
             installation,
             service,
             secret,
@@ -55,8 +72,13 @@ impl Client {
         Self { credential }
     }
 
-    pub async fn connect<A: adapter::Adapter>(&self, adapter: A) -> io::Result<A::Stream> {
-        adapter::open(adapter, &self.credential).await
+    pub async fn connect<A: adapter::Adapter>(
+        &self,
+        adapter: A,
+    ) -> io::Result<SessionStream<A::Stream>> {
+        let start = tokio::time::Instant::now();
+        let stream = adapter::open_until(adapter, &self.credential, start).await?;
+        Ok(SessionStream::new(stream, start, None))
     }
 }
 

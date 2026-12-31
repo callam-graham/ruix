@@ -40,8 +40,10 @@ any bytes to the inner protocol. A rejected duplicate delivers nothing.
 ## Four controller events
 
 1. ClientShare carries the TLS 1.3 ClientHello. The external PSK identity is
-   ASCII `ruix-connect-v1/`, the installation ID as 32 lowercase hex digits,
-   a slash and the exact service bytes. The outer HMAC provides no secrecy.
+   the 64 lowercase hex digits of SHA-256 over the ASCII label
+   `ruix-connect/private-tls/v2`, server ID, eight-byte big-endian generation,
+   installation ID and exact service bytes, concatenated in that order.
+   The outer HMAC provides no secrecy.
    A passive observer may learn this identity. The full ClientHello spans
    multiple frames. The server handshake starts only after verified delivery.
 2. ServerShare carries ServerHello through server Finished. Require

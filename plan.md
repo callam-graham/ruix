@@ -2227,3 +2227,26 @@ admission, a 48-datagram reference trace and two competing TCP flows.
 Preserve the review target until feedback. The independent assessment,
 trusted rollback authority and production integration remain open.
 Deployment stays deferred until at least Ruix 1.0.
+
+The [Draft 1 crate review](docs/application-transport/draft-1-crate-audit.md)
+led to guarded streams, acknowledged retirement, explicit rotation, a
+policy authority interface, one session per grant and enforced deadlines.
+Verus checks rotation and the logical drain condition. The authority in
+tests is simulated. A production policy store, independent replay freshness,
+platform tests and provider integration remain open. The wire draft and
+deployment decision are unchanged.
+
+2026-12-31 — [Ruix Connect two-host roadmap](docs/application-transport/roadmap.md).
+The isolated peer uses one registry and a transactional redb witness for
+policy and replay admission. Six combined Verus items passed. The
+[storage comparison](docs/application-transport/storage-probe/README.md)
+measures local process recovery for redb and direct SurrealKV. Embedded
+SurrealDB remains a candidate. The witness still runs locally. Test the
+gateway on the new ruix host with this development machine as witness
+before a VPS rehearsal. No production backend or deployment selected.
+
+2026-12-31 — Direct SurrealKV 1.2.0 now backs the isolated Connect
+witness. The [primary pre-1.0 security objective](docs/application-transport/roadmap.md#primary-security-objective-before-ruix-10)
+is end-to-end Verus verification of executable security decisions with
+explicit trust assumptions. CI checks the proof harnesses. No deployment
+or production assurance is implied.

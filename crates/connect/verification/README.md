@@ -11,8 +11,10 @@ cargo test --locked -p ruix-connect --test lifecycle
 
 The Linux x86-64 release zip used here had SHA-256
 `5ba9497f2f90cf652b3aced4b5cb259cac6345b69f47c4c704c6a8702e78ac75`.
-Verus reported five verified obligations and zero errors. As a negative
-control, making every grant insert token zero caused three failures.
+Verus reports eight verified items and zero errors. For a negative control,
+allowing `Event::Commit` unconditionally in a temporary copy of the model
+made `no_commits_after_ack` fail (seven verified, one error). In the original
+five-item run, making every grant insert token zero caused three failures.
 
 ## What the proof means
 
@@ -23,14 +25,18 @@ over every finite sequence of later changes, a retired token cannot become
 current again, even if the same installation is re-enrolled.
 
 In [the implementation](../src/registry.rs) each token represents a distinct
-Tokio watch channel. Only the map entry owns its sender. A pending handshake
-and its handler subscribe to that specific channel. Keeping an extra sender
-alive or reusing a channel on replacement would break this correspondence.
-Review that mapping whenever changing the registry. The proof assumes
-atomic policy changes and fresh channels. It concerns logical eligibility.
-Dropping a sender and polling cancellation can happen later. A previously
-delivered byte or an external effect cannot be withdrawn. Reusing a PSK
-could allow a new connection even though the previous token stays retired.
+Tokio watch channel. Rotation inserts a fresh installation and retires the old
+one under one write lock. The model allows more changes, including reissuing
+the same ID. The rotation lemma describes the final map.
+
+The drain proof assumes that subscribing requires a current token and that
+each commit belongs to an attempt holding a receiver. The registry subscribes
+under the read lock and retains that receiver while serving. Removal moves
+the sender to the administrator, who signals cancellation and waits for the
+last receiver to drop. The proof deliberately permits commits during that
+interval. Once the token is retired and there are no holders, induction over
+later events shows that the commit count cannot increase. Detached work
+violates this assumption. Eventual cancellation is a separate liveness question.
 
 The proof does not cover executable Rust, Tokio scheduling, service matching,
 TLS, network silence, randomness, erasure or persistent policy rollback.
@@ -254,3 +260,44 @@ repair of reported receipts, require three later receipts for a non-head
 gap and bound post-loss growth. They assume accurate receipt counts and
 retry state. The reverse scan, time sampling and network fairness remain
 outside the proofs.
+
+## Combined authority
+
+Run `verus crates/connect/verification/authority.rs` from the repository
+root. The pinned verifier reported six verified items and zero errors.
+The [model](authority.rs) follows a single grant lineage. A policy head
+stands for an authenticated revision and digest. A change elsewhere
+advances that head without clearing the local generation's consumed set.
+Higher generations have fresh credentials. A revoked lineage stays retired.
+
+The model allows a commit to persist even when its acknowledgement is
+lost. It checks the admission preconditions, bounded growth, monotone
+history within a generation, rejection of a spent ID across arbitrary
+later events and refusal of a pre-revocation snapshot. In a temporary
+negative control, replacing the spent set with an empty set on restore
+failed the history assertion.
+
+The model assumes a serialized owner, atomic independent witness storage,
+exact head comparison and trustworthy authentication results. It does not
+prove Rust or database correctness, network partitions, disk durability,
+concurrent remote ownership, liveness or protection if the witness itself
+rolls back. The [integration tests](../../../docs/application-transport/providers/src/handshake/freshness/authority.rs)
+exercise the concrete transaction boundaries. Run
+`cargo test --locked --release --features rust freshness::authority`
+inside `docs/application-transport/providers`.
+
+## Executable reservation and CI
+
+The SurrealKV worker uses the same `reserve_count` body as the freshness
+proof. It refuses duplicates and exhausted quotas and otherwise returns
+exactly the next count without overflow. Verus trusts the supplied lookup
+results. The database transaction and its persistence are outside this
+proof. The [roadmap](../../../docs/application-transport/roadmap.md)
+defines how to close the gaps between the individual contracts.
+
+CI runs each top-level Rust file in this directory with the pinned verifier.
+To reproduce with the matching toolchain installed, run from the root
+
+```sh
+for proof in crates/connect/verification/*.rs; do verus "$proof" || exit 1; done
+```

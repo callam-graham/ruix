@@ -8,7 +8,15 @@ entering a new network namespace containing only loopback. It captures IP
 packets independently with AF_PACKET, including ICMP, through 100 ms after
 each process exits. No service is installed. No public interface is bound.
 
-## Observed on Linux x86-64 with OpenSSL 4.1.1
+## After the private TLS identity change
+
+The same 60 loopback trials passed on Linux x86-64 with OpenSSL 3.5.7
+using the [updated TLS identity](../../crates/connect/HYBRID.md).
+Valid exchanges carried 1,565 client bytes, 1,313 server bytes and 64
+client bytes. Fragment counts matched the table below. These captures
+cover the TLS comparison fixture only.
+
+## Earlier observations on Linux x86-64 with OpenSSL 4.1.1
 
 The 60 trials covered IPv4 and IPv6 at each of three loopback MTUs.
 Each family and MTU combination used fresh processes for these cases.

@@ -30,6 +30,9 @@ getrandom = { version = "0.4", optional = true }
 strip = true
 
 [dev-dependencies]
+surrealkv = "=1.2.0"
+ruix-connect = { path = "../../../crates/connect" }
+tokio = { version = "1", features = ["rt","macros","sync"] }
 ruix-transport = { path = "transport" }
 zeroize = "=1.9.2"
 subtle = "=2.6.1"

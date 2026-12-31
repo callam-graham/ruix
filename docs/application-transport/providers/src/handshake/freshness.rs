@@ -9,6 +9,8 @@ macro_rules! executable {
     };
 }
 freshness_policy!(executable);
+#[cfg(target_os = "linux")]
+reservation_policy!(executable);
 type Id = [u8; 32];
 #[derive(Default, Clone)]
 struct Ledger<const LIMIT: usize> {
@@ -82,3 +84,6 @@ fn commit_uncertainty_and_rollback() {
 
 #[cfg(target_os = "linux")]
 pub(super) mod persistent;
+
+#[cfg(target_os = "linux")]
+pub(super) mod authority;

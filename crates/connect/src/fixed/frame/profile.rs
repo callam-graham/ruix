@@ -20,7 +20,14 @@ impl Scope {
         out
     }
     fn credentials(&self, root: &[u8; 32]) -> Credential {
-        Credential::new(ID, self.service.into(), *self.derive(root, 3)).unwrap()
+        Credential::new(
+            self.server,
+            self.epoch,
+            ID,
+            self.service.into(),
+            *self.derive(root, 3),
+        )
+        .unwrap()
     }
     fn direction(&self, server: bool) -> Direction {
         let make = || {
