@@ -1,6 +1,7 @@
 {
 "adwaita-icon-theme": {"language": "data", "role": "cursors", "status": "data"},
 "age": {"language": "Go", "role": "file encryption", "candidate": "rage", "status": "next"},
+"alacritty": {"language": "Rust", "role": "terminal"},
 "alsa-lib": {"language": "C", "role": "sound card access", "status": "none"},
 "base-profile": {"language": "data", "role": "links to programs", "status": "data"},
 "brush": {"language": "Rust", "role": "POSIX and bash shell"},
@@ -22,7 +23,7 @@
 "fcft": {"language": "C", "role": "fonts for foot and fuzzel", "candidate": "goes with foot and fuzzel", "status": "next"},
 "font-dejavu": {"language": "data", "role": "fonts", "status": "data"},
 "fontconfig": {"language": "C", "role": "finding fonts", "candidate": "none compatible", "status": "watch"},
-"foot": {"language": "C", "role": "terminal", "candidate": "Alacritty 0.17 (needs OpenGL; works with software Mesa)", "status": "next"},
+"foot": {"language": "C", "role": "terminal", "candidate": "Alacritty 0.17, packaged beside it (needs OpenGL; works with software Mesa)", "status": "next"},
 "freetype": {"language": "C", "role": "reading fonts", "candidate": "Google's Fontations", "status": "watch"},
 "fribidi": {"language": "C", "role": "right-to-left text", "candidate": "none compatible", "status": "none"},
 "fuzzel": {"language": "C", "role": "launcher", "candidate": "walker 2.17 (needs GTK 4), anyrun (maintenance mode)", "status": "watch"},

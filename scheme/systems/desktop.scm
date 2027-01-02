@@ -3,10 +3,9 @@
 ;; present (and those plugged in later), with their firmware; the image
 ;; boots on UEFI (GRUB) as well as BIOS machines. The graphical session
 ;; (Phase 27): greetd asks for a name and password on the first virtual
-;; terminal and starts niri, with seatd handing it the devices; foot is
-;; the terminal (Mod+T in niri's default configuration opens Alacritty:
-;; change it to foot in ~/.config/niri/config.kdl) and fuzzel the
-;; launcher. X programs run through xwayland-satellite and Xwayland;
+;; terminal and starts niri, with seatd handing it the devices; Alacritty
+;; is the terminal (Mod+T in niri's default configuration), with foot as
+;; another, and fuzzel the launcher (Mod+D). X programs run through xwayland-satellite and Xwayland;
 ;; PipeWire plays sound (alice is in the audio group, which has the sound
 ;; cards), and D-Bus runs the system bus and a bus per session. Replace the
 ;; password hash (`openssl passwd -6`), or set one with `passwd` over SSH;

@@ -63,7 +63,7 @@ Versions of the Rust projects were read from their GitHub releases on
 | bubblewrap | C | the build sandbox | builder | steelman's own sandbox and container code | next |
 | dnsmasq | C | DHCP and DNS for the LAN | router | hickory-dns 0.26 for DNS; a DHCP server from ruix's own DHCP code | next |
 | fcft | C | fonts for foot and fuzzel | desktop | goes with foot and fuzzel | next |
-| foot | C | terminal | desktop | Alacritty 0.17 (needs OpenGL; works with software Mesa) | next |
+| foot | C | terminal | desktop | Alacritty 0.17, packaged beside it (needs OpenGL; works with software Mesa) | next |
 | libmnl | C | library of nftables | builder, router, vpn | goes with nftables | next |
 | libnftnl | C | library of nftables | builder, router, vpn | goes with nftables | next |
 | libudev-zero | C | device lookup for libinput and Mesa | desktop | a libudev in Rust with hotplug events, which ruix lacks today | next |

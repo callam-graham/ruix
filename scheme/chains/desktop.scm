@@ -15,6 +15,7 @@
         (root "pango-1.58.3" "out")
         (root "font-dejavu-2.37" "out")
         (root "foot-1.29.0" "out")
+        (root "alacritty-0.17.0" "out")
         (root "fuzzel-1.15.1" "out")
         (root "greetd-0.10.3" "out")
         (root "niri-26.04" "out")

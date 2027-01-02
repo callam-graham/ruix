@@ -12,7 +12,7 @@ kernel (`hardware.md`). Everything is built from source against glibc:
 | Xwayland | Xwayland with glamor, xkbcomp, libxkbfile, libXfont2, libfontenc, libxcvt, libepoxy, the xcb utility libraries | `scheme/lib/xwayland.scm` |
 | D-Bus and sound | D-Bus, ALSA's library, Lua, PipeWire, WirePlumber | `scheme/lib/sound.scm` |
 | LLVM | LLVM 23 with Clang, SPIRV-Tools, the SPIR-V translator | `scheme/lib/llvm.scm` |
-| Session | niri (with screencasting), foot (terminal), fuzzel (launcher), xwayland-satellite, the Adwaita cursors, greetd with agreety, Linux-PAM, libxcrypt | `scheme/lib/session.scm` |
+| Session | niri (with screencasting), foot and Alacritty (terminals), fuzzel (launcher), xwayland-satellite, the Adwaita cursors, greetd with agreety, Linux-PAM, libxcrypt | `scheme/lib/session.scm` |
 
 `scheme/systems/desktop.scm` is a complete example, and
 `scheme/chains/desktop.scm` builds the stack (CI stage `desktop`).
@@ -52,7 +52,7 @@ needs a uevent broadcaster for that).
 ```
 
 - `desktop-profile` is the system profile: the base profile, niri,
-  foot, fuzzel, xwayland-satellite and Xwayland, `wpctl` (volume) and
+  foot, Alacritty, fuzzel, xwayland-satellite and Xwayland, `wpctl` (volume) and
   PipeWire's `pw-cli` and `pw-dump`, the fonts and the Adwaita cursors.
 - `seatd-service-type` runs seatd, which opens the display and input
   devices for the session (there is no logind). People who log in need
@@ -103,13 +103,14 @@ To try the desktop in QEMU without a 3D-capable host, give the machine
 system `(niri-software-rendering)`; `bootstrap/test-qemu-desktop.sh` does
 this (its record and screenshot are in `docs/phase27-records/`).
 
-niri's default configuration opens Alacritty with Mod+T; ruix has foot
-instead:
+niri's default configuration opens Alacritty with Mod+T and fuzzel with
+Mod+D; both are in `desktop-profile`. Alacritty draws with OpenGL (Mesa's
+software renderer will do) and is built for Wayland only. foot, which
+needs no OpenGL, is there too; to open it instead:
 
 ```kdl
 binds {
     Mod+T { spawn "foot"; }
-    Mod+D { spawn "fuzzel"; }
 }
 ```
 

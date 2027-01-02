@@ -16,7 +16,7 @@
 ;; - glibc-locales-2.44: C.UTF-8 and en_US.UTF-8, compiled by glibc's
 ;;   localedef (the session's LOCPATH).
 ;; - desktop-profile: a system profile with the base profile's programs
-;;   (userland.scm), niri, foot, fuzzel, xwayland-satellite,
+;;   (userland.scm), niri, foot, Alacritty, fuzzel, xwayland-satellite,
 ;;   Xwayland and xkbcomp, PipeWire's and WirePlumber's commands, the DejaVu fonts and
 ;;   the Adwaita cursors.
 ;; - xwayland-satellite 0.8.3: X programs, through Xwayland
@@ -31,6 +31,14 @@
 ;; - The Adwaita cursor theme (adwaita-icon-theme; XCURSOR_PATH).
 ;; - foot (the terminal) and fuzzel (the launcher), with fcft and tllist;
 ;;   scdoc writes fuzzel's manual pages.
+;; - Alacritty 0.17.0, a terminal in Rust (niri's default configuration
+;;   opens it with Mod+T), linked against glibc: it draws with OpenGL
+;;   through Mesa's EGL. For Wayland only: its X11 support needs libXcursor
+;;   and libXi, which ruix does not have.
+;;   bash/alacritty-0.17.0-advisories.patch moves bytes to 1.11.1,
+;;   serde_json to 1.0.157, memmap2 to 0.9.12, rustix to 1.1.7 and
+;;   wayland-scanner to 0.31.11 (with quick-xml 0.41), which leaves no
+;;   vulnerable crate.
 ;; - Linux-PAM (its configuration is read from /etc/pam.d), libxcrypt
 ;;   (glibc no longer has crypt()), and greetd 0.10.3 with agreety, its
 ;;   text greeter.
@@ -48,19 +56,23 @@
 ;; Archives as served (2026-12-19): Codeberg's for foot (release) and for
 ;; the tags of fcft, tllist and fuzzel; sourcehut's for the tags of
 ;; greetd and scdoc; GitHub releases for Linux-PAM and libxcrypt; GitHub's
-;; archives of niri's tag and Smithay's commit.
+;; archives of niri's tag and Smithay's commit. GitHub's archive of
+;; Alacritty's tag v0.17.0 as served 2026-12-25 (the project publishes no
+;; checksum for it).
 (import "userland.scm")
 (import "text.scm")
 (import "sound.scm")
 (import "xwayland.scm")
 (import "rust-glibc.scm")
 (import "niri-crates.scm")
+(import "alacritty-crates.scm")
 (import "greetd-crates.scm")
 (import "xwayland-satellite-crates.scm")
 
 (include-text niri-smithay-path-patch "bash/niri-26.04-smithay-path.patch")
 (include-text niri-advisories-patch "bash/niri-26.04-advisories.patch")
 (include-text niri-software-rendering-patch "bash/niri-26.04-software-rendering.patch")
+(include-text alacritty-advisories-patch "bash/alacritty-0.17.0-advisories.patch")
 (include-text greetd-advisories-patch "bash/greetd-0.10.3-advisories.patch")
 (include-text xwayland-satellite-advisories-patch "bash/xwayland-satellite-0.8.3-advisories.patch")
 (include-text xwayland-satellite-queued-events-patch "bash/xwayland-satellite-0.8.3-queued-events.patch")
@@ -69,6 +81,7 @@
 (define tllist-package "tllist-1.1.0")
 (define fcft-package "fcft-3.3.3")
 (define foot-package "foot-1.29.0")
+(define alacritty-package "alacritty-0.17.0")
 (define fuzzel-package "fuzzel-1.15.1")
 (define libxcrypt-package "libxcrypt-4.5.2")
 (define linux-pam-package "linux-pam-1.7.4")
@@ -88,7 +101,7 @@
 (define (session-inputs . names) (pkg-config-inputs %session-requires names))
 
 ;; The desktop's system profile: the base profile's programs, niri, foot,
-;; fuzzel, xwayland-satellite and Xwayland, PipeWire's and WirePlumber's
+;; Alacritty, fuzzel, xwayland-satellite and Xwayland, PipeWire's and WirePlumber's
 ;; commands (wpctl sets volumes), the fonts (share/fonts) and the Adwaita
 ;; cursors (share/icons).
 (define desktop-profile-name "desktop-profile")
@@ -98,6 +111,7 @@
                           (list (list "bin/niri" "niri" "bin/niri")
                                 (list "bin/foot" "foot" "bin/foot")
                                 (list "bin/footclient" "foot" "bin/footclient")
+                                (list "bin/alacritty" "alacritty" "bin/alacritty")
                                 (list "bin/fuzzel" "fuzzel" "bin/fuzzel")
                                 (list "bin/xwayland-satellite" "satellite" "bin/xwayland-satellite")
                                 (list "bin/Xwayland" "xwayland" "bin/Xwayland")
@@ -112,6 +126,7 @@
                                 (list "share/icons/default" "icons" "share/icons/Adwaita")))
                   (append base-profile-packages
                    (list (list "niri" niri-package) (list "foot" foot-package)
+                        (list "alacritty" alacritty-package)
                         (list "fuzzel" fuzzel-package) (list "fonts" dejavu-fonts-package)
                         (list "satellite" xwayland-satellite-package)
                         (list "xwayland" xwayland-package) (list "xkbcomp" xkbcomp-package)
@@ -182,6 +197,40 @@
                                                               fontconfig-package fcft-package)
                                               (list scdoc-package)))
                   (configure-flags "-Denable-cairo=disabled" "-Dpng-backend=none" "-Dsvg-backend=nanosvg"))
+   ;; No terminfo entry, as for foot: without one, Alacritty says it is an
+   ;; xterm-256color.
+   (cargo-package alacritty-package "alacritty-0.17.0.tar.gz"
+                  "38d6527d346cda5c6049332a1f3338a89ea66cd7981b54d4c3ce801b392496f8"
+                  (list "https://github.com/alacritty/alacritty/archive/refs/tags/v0.17.0.tar.gz")
+                  alacritty-crates
+                  (link-against-glibc)
+                  (patches alacritty-advisories-patch)
+                  ;; Libraries it loads with dlopen: linked, so that its
+                  ;; RUNPATH keeps their directories. Mesa's libraries find
+                  ;; libstdc++ by their own RUNPATHs; the linker need not.
+                  (build-environment
+                   (environment "CARGO_GLIBC_RUSTFLAGS"
+                                "-C link-arg=-Wl,--no-as-needed -C link-arg=-lEGL -C link-arg=-lwayland-client -C link-arg=-lwayland-egl -C link-arg=-lxkbcommon -C link-arg=-Wl,--as-needed -C link-arg=-Wl,--allow-shlib-undefined"))
+                  (apply build-inputs (append (session-inputs mesa-package wayland-package
+                                                              libxkbcommon-package
+                                                              fontconfig-package freetype-package)
+                                              (list scdoc-package)))
+                  (cargo-packages "alacritty" "alacritty_terminal" "alacritty_config"
+                                  "alacritty_config_derive")
+                  (cargo-flags "--no-default-features" "--features" "alacritty/wayland")
+                  ;; Not the doc tests: R4's Rust has no rustdoc.
+                  (cargo-test-flags "--lib" "--bins" "--tests")
+                  (cargo-install-paths "alacritty")
+                  (post-install-commands
+                   "for page in alacritty.1 alacritty-msg.1 alacritty.5 alacritty-bindings.5 alacritty-escapes.7; do
+    mkdir -p \"${PREFIX}/share/man/man${page##*.}\"
+    scdoc < \"extra/man/${page}.scd\" > \"${PREFIX}/share/man/man${page##*.}/${page}\"
+done
+install -Dm644 extra/linux/Alacritty.desktop \"${PREFIX}/share/applications/Alacritty.desktop\"
+install -Dm644 extra/logo/alacritty-term.svg \"${PREFIX}/share/icons/hicolor/scalable/apps/Alacritty.svg\"
+install -Dm644 extra/completions/alacritty.bash \"${PREFIX}/share/bash-completion/completions/alacritty\"
+install -Dm644 extra/completions/alacritty.fish \"${PREFIX}/share/fish/vendor_completions.d/alacritty.fish\"
+install -Dm644 extra/completions/_alacritty \"${PREFIX}/share/zsh/site-functions/_alacritty\""))
    (gnu-package libxcrypt-package "libxcrypt-4.5.2.tar.xz"
                 "71513a31c01a428bccd5367a32fd95f115d6dac50fb5b60c779d5c7942aec071"
                 (list "https://github.com/besser82/libxcrypt/releases/download/v4.5.2/libxcrypt-4.5.2.tar.xz")
