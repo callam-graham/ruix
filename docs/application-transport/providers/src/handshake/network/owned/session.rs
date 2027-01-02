@@ -13,7 +13,15 @@ pub(in crate::handshake::network) fn lane(
     id: [u8; 32],
     server: bool,
 ) -> Direction {
-    let hash = Sha256::digest(second::context(id));
+    lane_for([4; 16], secret, id, server)
+}
+pub(in crate::handshake::network) fn lane_for(
+    installation: [u8; 16],
+    secret: &Secret,
+    id: [u8; 32],
+    server: bool,
+) -> Direction {
+    let hash = Sha256::digest(second::context_for(installation, id));
     let label = if server {
         b"server envelope"
     } else {
@@ -21,7 +29,7 @@ pub(in crate::handshake::network) fn lane(
     };
     let key = expand(&extract_key(&hash, &**secret), label, &hash);
     let mut prefix = vec![3, u8::from(server)];
-    prefix.extend([4; 16]);
+    prefix.extend(installation);
     prefix.extend(1u64.to_be_bytes());
     prefix.extend(id);
     // Client numbers 1 and 2 belong to the opening.

@@ -35,6 +35,8 @@ packed_policy!(executable);
 effect_policy!(executable);
 #[cfg(target_os = "linux")]
 transfer_policy!(executable);
+#[cfg(target_os = "linux")]
+application_policy!(executable);
 type Id = [u8; 32];
 #[derive(Default, Clone)]
 struct Ledger<const LIMIT: usize> {

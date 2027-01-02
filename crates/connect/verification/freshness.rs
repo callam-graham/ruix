@@ -24,6 +24,7 @@ reply_policy!(checked);
 packed_policy!(checked);
 effect_policy!(checked);
 transfer_policy!(checked);
+application_policy!(checked);
 verus! {
     // IDs are abstract. The store must preserve every committed ID until
     // the generation changes. Replies require a successful durable write.
@@ -468,6 +469,32 @@ verus! {
         if ok {
             assert(!delayed && !relabeled);
             assert(pending && all_external && holders>0);
+        }
+    }
+}
+
+verus! {
+    fn selah_dispatch(owner:u64, observed:u64, admitted:bool, confirmed:bool,
+                      current:bool, held:bool, requests:&Vec<(bool,u8,u8)>) {
+        let a=drive(0,1,admitted,owner,owner);
+        let b=drive(a,2,confirmed,owner,owner);
+        let c=drive(b,3,current,owner,observed);
+        let d=drive(c,4,held,owner,observed);
+        assert(d==5 ==> admitted && confirmed && current && owner==observed && held);
+        let mut i=0usize;
+        let mut next=0u8;
+        while i<requests.len()
+            invariant i<=requests.len(), next==i, next<=17,
+                d==5 ==> admitted && confirmed && current && owner==observed && held,
+            decreases requests.len()-i,
+        {
+            let (live,service,requested)=requests[i];
+            let ok=application_step(d,live,service,requested,next);
+            if !ok {return;}
+            assert(admitted && confirmed && current && owner==observed && held && live);
+            assert(service==1 && requested==i && requested<=16);
+            next+=1;
+            i+=1;
         }
     }
 }

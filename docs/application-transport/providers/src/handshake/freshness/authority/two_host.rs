@@ -2,6 +2,7 @@
 // Both ends know exactly two possible policy snapshots and two installations.
 use super::*;
 mod flights;
+mod pilot;
 mod replacement;
 mod stream;
 use flights::echo;

@@ -241,3 +241,14 @@ macro_rules! transfer_policy {
         }
     };
 }
+
+// One in-order Selah range or the final progress update per live check.
+macro_rules! application_policy {
+    ($emit:ident) => {
+        $emit! {
+            fn application_step(stage:u8, live:bool, service:u8, requested:u8, next:u8)->(allow:bool)
+            [allow <==> stage==5 && live && service==1 && requested==next && next<=16]
+            { stage==5 && live && service==1 && requested==next && next<=16 }
+        }
+    };
+}

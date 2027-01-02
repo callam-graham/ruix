@@ -413,3 +413,17 @@ The decisions below are shared with the isolated executable fixtures.
 The proof boundary includes trusted lock observations, parsing, actual
 database commits, ring storage and callback effects. The verifier does
 not execute SSH, the kernel, SurrealKV or the Rust thread scheduler.
+
+### Selah dispatch
+
+The freshness harness composes `drive` with the executable
+`application_step` used by the [private pilot](../../../docs/application-transport/selah.md).
+For an arbitrary sequence of requests the first refusal ends processing.
+An allowed operation requires admission, confirmation, matching ownership,
+a current policy check, a permit, a positive per-operation reply and the
+Selah selector. Only the next range or the final progress operation can
+run. The proof trusts the inputs to these decisions. In particular, the
+RPC parser supplies the owner check, the witness supplies the permit and
+the implementation must stop on errors. Verus does not establish SSH
+authentication, storage behavior, Selah commits or refinement of the
+complete asynchronous driver.

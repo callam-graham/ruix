@@ -444,6 +444,20 @@ pub(super) struct FlightSocket {
     rx: Direction,
 }
 impl FlightSocket {
+    pub(super) fn scoped(
+        udp: UdpSocket,
+        installation: [u8; 16],
+        secret: &Secret,
+        id: [u8; 32],
+        server: bool,
+    ) -> Self {
+        Self {
+            udp,
+            tx: owned::session::lane_for(installation, secret, id, server),
+            rx: owned::session::lane_for(installation, secret, id, !server),
+        }
+    }
+
     pub(super) fn new(udp: UdpSocket, secret: &Secret, id: [u8; 32], server: bool) -> Self {
         Self {
             udp,

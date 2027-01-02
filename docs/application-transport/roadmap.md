@@ -319,10 +319,13 @@ The host kernel and disk remained powered throughout.
 
 ## First end-to-end application test
 
-Use two private lab hosts and synthetic grants. A VPS and Android device
-can follow later. The first pass should require no test controller decisions
-between a client opening and the application response. Keep SSH for setup,
-fault injection and independent observations.
+The [Selah v0.1.0 pilot](selah.md) passed on the two private hosts.
+Both installations fetched the same verified object over encrypted UDP.
+The test covered a wrong service, replay, active revocation, separate
+restarts, saved progress and loss of the witness. The witness calls use a
+pinned SSH stream and the processes live for the trial. The remaining
+work below targets independently supervised services and application
+write recovery.
 
 1. Start the gateway and a disposable application as separate unprivileged
    processes. Run the witness independently on the other host. Replace
