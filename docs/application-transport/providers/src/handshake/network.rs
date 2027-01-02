@@ -435,3 +435,68 @@ fn authenticate<'a>(
     lane.high = high;
     Some(raw)
 }
+
+// Connected, single-peer lab socket. Each flight uses the same authenticated
+// datagram envelope and replay window as the independent UDP peers.
+pub(super) struct FlightSocket {
+    udp: UdpSocket,
+    tx: Direction,
+    rx: Direction,
+}
+impl FlightSocket {
+    pub(super) fn new(udp: UdpSocket, secret: &Secret, id: [u8; 32], server: bool) -> Self {
+        Self {
+            udp,
+            tx: owned::session::lane(secret, id, server),
+            rx: owned::session::lane(secret, id, !server),
+        }
+    }
+    pub(super) fn send(&mut self, bytes: &[u8]) -> Result<()> {
+        for part in bytes.chunks(1102) {
+            let raw = self.tx.seal(part)?;
+            if self.udp.send(&raw).map_err(|_| ())? != raw.len() {
+                return Err(());
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn receive(&mut self, len: usize) -> Result<Vec<u8>> {
+        let mut bytes = Vec::with_capacity(len);
+        let mut packet = [0; 1201];
+        while bytes.len() < len {
+            let n = self.udp.recv(&mut packet).map_err(|_| ())?;
+            let expected = (len - bytes.len()).min(1102);
+            let part =
+                authenticate(&mut self.rx, &packet[..n], |raw| raw.len() == expected).ok_or(())?;
+            bytes.extend_from_slice(part);
+        }
+        Ok(bytes)
+    }
+}
+
+impl FlightSocket {
+    // One authenticated stream frame per datagram. A receive timeout lets
+    // the sender run its retry timer without changing the stream deadline.
+    pub(super) fn poll_frame(&mut self, len: usize) -> Result<Option<Vec<u8>>> {
+        self.udp
+            .set_read_timeout(Some(Duration::from_millis(5)))
+            .map_err(|_| ())?;
+        let mut buf = [0; 1201];
+        let n = match self.udp.recv(&mut buf) {
+            Ok(n) => n,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Ok(None);
+            }
+            Err(_) => return Err(()),
+        };
+        Ok(authenticate(&mut self.rx, &buf[..n], |raw| {
+            raw.len() == len || raw == b"done"
+        })
+        .map(Vec::from))
+    }
+}

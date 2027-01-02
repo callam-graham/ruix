@@ -1,6 +1,6 @@
 # Ruix Connect roadmap after Draft 1
 
-31 December 2026 · Research only. Use synthetic credentials and disposable
+1 January 2027 · Research only. Use synthetic credentials and disposable
 data. Deployment still requires Ruix 1.0 or later and a separate decision.
 Keep existing administrative access available throughout testing.
 
@@ -71,7 +71,10 @@ connection per request can exhaust the allowance quickly.
 At an illustrative cap of 16,384 openings, 10 per day lasts about 4.5 years,
 100 per day about 164 days. The raw IDs take 512 KiB per full grant.
 The database fixture repeats 40 bytes of scope in each 72-byte key, giving
-1.125 MiB of keys before database overhead. Measure real reconnect rates,
+1.125 MiB of keys before database overhead. The fenced lab stores another
+48 bytes per unused reservation for the owner and policy head, up to
+768 KiB for that cap. Issuing the permit replaces this value with a
+one-byte spent marker. Measure real reconnect rates,
 warn well before capacity, refuse further admissions at capacity and rotate
 in person. Never expire IDs from a current generation. The fixture retains
 old generations. Reclamation needs its own recovery proof and tests.
@@ -103,12 +106,247 @@ old generations. Reclamation needs its own recovery proof and tests.
 - [Storage comparison](storage-probe/README.md) records the environmental
   limits of the measurements. SurrealKV 1.2.0 is the selected lab backend. redb remains a comparison.
 
-The fixture uses a dedicated database worker and a local directory lock.
+The original single-host fixture uses a dedicated database worker and a local directory lock.
 It does not implement remote access, production enrollment, credential
 storage or an independent fault domain. The peer exercises the registry
 admission and administrative paths. It has its own single-stream lifecycle
 and does not run a deployed application's Registry::serve handler. The
 older [file experiment](rollback.md) remains a comparison.
+
+## Physical trials, 1 January 2027
+
+The [two-host test](providers/two-host.sh) passed 24 cases in three
+histories on the lab LAN. The [client](providers/src/handshake/freshness/authority/two_host/flights.rs)
+and SurrealKV witness run on the development machine. The gateway and
+disposable echo run on the physical machine. Each binds an ephemeral
+UDP port to its private IPv4 address and connects to the other endpoint.
+The script derives addresses from the pinned SSH connection and requires
+a directly routed LAN without address translation. SSH carries setup,
+test coordination and witness calls. All application data, the opening
+pair and both confirmation flights cross UDP. There is no SSH fallback.
+
+Client-first openings timed out on this LAN. After both sockets connect,
+the gateway sends a one-byte test readiness signal. It grants no authority.
+The client then sends the authenticated pair. Subsequent flights use
+the peer datagram envelopes, fragmentation and replay window. The client
+checks a fresh random 64-byte encrypted echo. The laptop exercises an
+independent registry grant and a local handler on the gateway. Synthetic
+keys and predictable session IDs are public. Use an isolated lab network.
+
+The [stream trial](providers/src/handshake/freshness/authority/two_host/stream.rs)
+transferred 64 encrypted records of 1,024 bytes each. The sender swapped
+the first two frames, skipped five initial sends including an adjacent
+pair and duplicated another frame. The receiver withheld three ACKs.
+The existing ordered transport repaired the gaps using fresh authenticated
+envelopes. The client checked all 65,536 plaintext bytes in order and
+observed exactly 64 deliveries. Impairment was deterministic inside the
+peers. The handshake and final completion marker still require delivery.
+No interface or firewall settings changed.
+
+Each gateway process gets its own SSH connection. The witness binds that
+connection to an owner epoch and reopens the database between cases.
+A local administrator advances the epoch by comparing and incrementing
+the previous value in an immediate transaction. The gateway cannot
+advance policy or claim an epoch over the test pipe. An older fixture
+database without the epoch and v3 dispatch keys is rejected. Use a fresh disposable directory.
+
+1. The phone echo succeeded and the laptop could use the same ID.
+2. Losing a committed reservation reply stopped the echo and retired the registry.
+3. A fresh process refused both spent IDs and accepted a new opening.
+4. Withholding the head reply prevented restore.
+5. Local cancellation suppressed a successful final witness reply.
+6. Transferring ownership before the final reply blocked the old gateway.
+7. Disconnecting the witness after confirmation blocked delivery.
+8. A damaged request failed before the final policy check.
+9. A previously numbered response to the final check could not start dispatch.
+10. The old gateway received an approval delayed across ownership transfer.
+   The witness refused its attempt to acquire the backend permit.
+11. Cancellation while waiting for a permit caused release without an echo.
+12. A supervised gateway worker exited with an issued permit. After
+    reopening the witness, the administrator recovered the exact permit,
+    advanced ownership and confirmed that its opening remained spent.
+13. The original supervisor exited while its worker held the permit.
+    The replacement refused to take over until the worker stopped. The
+    witness then fenced the old owner and preserved the spent opening.
+14. The phone streamed while a laptop handler held a second permit.
+    Ownership transfer remained pending after the phone finished. It
+    succeeded after the laptop handler finished and released its permit.
+15. A transfer requested after permit issuance waited for the echo to finish.
+16. A synced candidate preceded phone retirement. The gateway refused
+    delivery and exited before publishing the new policy.
+17. The next gateway matched the staged head to the witness, published it,
+    refused the retired phone and preserved laptop history.
+18. Replacing the gateway head with the former revision prevented restore.
+19. Reconciling again preserved the laptop's second reservation.
+20. A fresh authority admitted a new phone echo and laptop reservation.
+21. The administrator requested phone retirement with an issued permit.
+    The witness returned a pending result, then acknowledged the retry
+    only after the gateway completed the echo and released the permit.
+22. Recovery preserved the retirement and the laptop's independent history.
+23. A third independent history established fresh phone and laptop state.
+24. The gateway process exited after queuing work. The controller discarded
+    the first application fence reply and retried. The old job could no
+    longer commit. A clean registry on the development machine used the
+    trusted fixture policy and witness alone, refused the old phone ID and
+    admitted a new one. No gateway filesystem or lock was used for recovery.
+
+The gateway used Linux 6.12.121 and ext4 with write-back caching. The
+development container used Linux 7.0.14 and ZFS. Both clocks reported
+1 January UTC. The earlier SSH control baseline was 1.0 ms median
+over 20 samples. UDP application latency was not measured. The selected system manifest recorded channel
+base `d2ab2bc` with local changes. The booted generation differed from
+the selected generation. No generation was switched or rebooted.
+
+From `docs/application-transport/providers`, run the local process test
+with `cargo test --locked --release --features rust two_host::separate_processes`.
+For the physical run, use an x86-64 Linux build host with the Rust musl
+target, musl compiler, strip and Python 3. Supply a pinned noninteractive
+SSH wrapper for a disposable lab target with root access, GNU-compatible
+chroot, timeout and executable /tmp. Keep the checkout on persistent storage.
+
+```sh
+bash two-host.sh "$SSH_WRAPPER" "$EXPECTED_HOSTNAME"
+```
+
+The wrapper stages a checksummed test executable, runs it as UID and GID
+65534 and removes the temporary files on exit. See the [proof scope](../../crates/connect/verification/README.md#single-request-delivery).
+The control channel matches each numbered reply to the owner and request.
+A line must end in a newline within 1,024 bytes. Unexpected, truncated and
+stale replies fail closed. The lab syncs public heads and a recovery marker
+containing a scoped session key, without storing credential secrets.
+The admission callback
+still blocks in a dedicated test process. Both asynchronous checks have
+five-second response deadlines. Never run this callback on a packet loop.
+
+### Backend fencing and revocation drain
+
+The [worker](providers/src/handshake/freshness/authority/dispatch.rs)
+allows up to eight active effects on different grants. Each must have a
+distinct server, installation and generation tuple. A bounded eight-entry
+queue feeds one transaction worker. An earlier one-entry queue sometimes
+rejected a simultaneous request before the worker read the first.
+Before issuing a permit the worker checks the exact spent key, issuing
+owner and policy head in one immediate transaction. It consumes the
+right to dispatch and records the holder. A stale preliminary approval
+cannot authorize work.
+
+An administrative request during execution records the intended change
+and returns `WouldBlock`. Admissions stop. Every holder must release
+before the administrator can retry the same operation. Competing changes
+are refused, including after reopening the database. The short echo ends
+when the send returns. The stream holds its permit through cumulative
+transport acknowledgement. Neither establishes application persistence.
+
+### Abandoned permit recovery
+
+The [supervisor](providers/src/handshake/freshness/authority/two_host.rs)
+waits for its exact child to exit with the designated test status and
+reacquires the gateway directory lock. The driver requires a matching
+owner receipt and successful supervisor exit on the pinned connection.
+Only then can it clear that connection's exact held ticket. The replay
+key remains spent. The test includes reopening the witness before
+recovery. A timeout, unexpected exit or SSH disconnect leaves the fence
+in place. The supervisor is trusted. Its child owns the entire backend
+and starts no independent descendants.
+
+If the supervisor exits first, the [replacement](providers/src/handshake/freshness/authority/two_host/replacement.rs)
+uses a separate authenticated connection to the same host. It must acquire
+the supervisor and gateway directory locks and present the worker's saved
+ticket for that owner. The first probe found the worker still active.
+The second held both locks while the witness checked the single remaining
+holder and pending transfer, cleared the holder and advanced the epoch in
+one immediate transaction. Reopening the witness rejected the former epoch,
+a repeated recovery and reuse of the original session ID.
+
+This test trusts a stable directory on one host and cooperative processes
+that hold the lock throughout backend work. The worker creates its marker
+before the simulated supervisor exit. A missing marker, replaced directory,
+multiple remaining permits or unresolved policy update needs separate recovery
+evidence. Do not clear a permit solely because SSH or a timer expired.
+
+### External application and gateway loss
+
+The [test application](providers/src/handshake/freshness/authority/backend.rs)
+runs a separate process for each operation on the controller host. It
+serializes commands with a directory lock. Its independent SurrealKV
+database records the owner, queue, counter and receipts. The commit checks
+the queue epoch against both the caller and current owner. It increments
+the counter and marks the job complete in one immediate transaction.
+A lost reply can be recovered from the stored receipt. A receipt for a
+different application cannot release a permit.
+
+The controller can transfer a pending claim if every remaining permit
+belongs exclusively to the same application and that application has
+durably advanced its epoch. A mixed local permit still blocks transfer.
+Unfinished old work stays spent and can be discarded. This provides
+at-most-once effects and can lose work. The controller, exclusive routing
+of effects, application identity and its durable state are trusted. The
+test models an unavailable gateway by exiting its process. It leaves the
+host running. It does not establish tolerance of a shared storage rollback,
+independent network partitions or a compromised controller.
+
+The eight-holder regression uses synthetic grant keys, refuses a ninth
+permit and drains in arbitrary order after restart. The network stream
+still exercises two real fixture grants. See the
+[driver proof](../../crates/connect/verification/README.md#asynchronous-dispatch-and-drain).
+Production credentials, authenticated application receipts, protocol
+review and wider proof coverage remain open.
+
+Follow the [power test runbook](power-readiness.md) for the recovery results
+and physical procedure. The clean rehearsal and all four manual
+power cuts passed on the physical SSD. The two-host suite passed again
+after recovery. Physical interruption during active writes and independent
+application storage failure remain open.
+
+### Abrupt guest shutdown
+
+Run the [VM test](providers/power-cut.py) from the same directory with
+a trusted x86-64 Ruix kernel, dynamically linked musl BusyBox and matching
+musl loader. It requires QEMU, cpio, /sbin/mkfs.ext4 and the same musl
+build tools. The runner creates its own disk and initramfs under target.
+
+```sh
+python3 power-cut.py "$KERNEL" "$BUSYBOX" "$MUSL_LIBC"
+```
+
+The five-boot test passed with the v3 dispatch record. Four abrupt VM
+stops covered ownership, retirement, reservation and a held permit with
+a pending takeover. The recovering guest checked that admissions remained
+blocked until the old holder was accounted for, refused spent IDs and
+enforced the original quota. The separate continuous-write test compares
+the recovered database with acknowledgements observed outside the guest.
+The host kernel and disk remained powered throughout.
+
+## First end-to-end application test
+
+Use two private lab hosts and synthetic grants. A VPS and Android device
+can follow later. The first pass should require no test controller decisions
+between a client opening and the application response. Keep SSH for setup,
+fault injection and independent observations.
+
+1. Start the gateway and a disposable application as separate unprivileged
+   processes. Run the witness independently on the other host. Replace
+   the SSH test pipe with authenticated, bounded witness calls. Keep
+   policy changes separate from admission and persist each role's state.
+2. Provision two independent client installations. Both must use the wire
+   protocol. Fetch a known object from a disposable Selah library and
+   compare its digest at each client. Exercise an application write with
+   a durable request ID and count its committed effects independently.
+3. Interrupt the reply after commit. Retry, restart and restore stale
+   gateway state. Reject replay of the original opening. A fresh opening
+   retrying the same application request must leave exactly one effect.
+   A session ID alone cannot deduplicate retries across new sessions.
+4. Revoke one grant during an active stream and queued write. After
+   acknowledgement require zero further retired commits, including after
+   restart. Verify the other client can still read and neither client can
+   reach an ungranted service. Partition the witness and verify refusal
+   of new work and the agreed cutoff for existing sessions.
+
+Record the session, grant generation, owner epoch, application request ID
+and durable outcome at each boundary using synthetic identifiers. Compare
+event order using explicit acknowledgements across hosts. Keep keys and
+payloads out of the evidence. Repeat the matrix after separate gateway,
+witness and backend failures.
 
 ## 1. First boot and two-host baseline
 
@@ -123,8 +361,8 @@ Package the lab binaries and declare unprivileged service accounts, private
 state directories, resource limits and out-of-store secrets. Keep the
 witness database on local durable storage on its own host. Never share its
 database file over the network. Start the administrative recovery path
-before enabling the gateway. Run the [storage probe](storage-probe/README.md)
-on each disk, first on disposable volumes, then under realistic load.
+before enabling the gateway. Repeat the [storage probe](storage-probe/README.md)
+on each disk under realistic load. The first disposable runs recovered all 256 records per engine on both hosts.
 
 **Gate** — Both hosts boot independently. Gateway rollback leaves the
 witness data unchanged. No public listener, real accounts or production data.

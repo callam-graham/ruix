@@ -16,7 +16,7 @@ for directory, patterns in (
     (lab / "storage-probe", ["README.md", "Cargo.toml", "Cargo.lock", "src/*.rs"]),
     (here, ["Cargo.toml", "Cargo.lock", "acvp.bin", "draft0.txt", "draft1.txt", "wire1.txt",
             "multi-results.txt", "src/**/*.rs", "examples/reference.rs", "review.sh",
-            "snapshot.py", "revoke.py", "peers.py", "congestion.py", "transport/Cargo.toml",
+            "snapshot.py", "lab-build.sh", "two-host.sh", "power-cut.py", "physical-checkpoint.sh", "revoke.py", "peers.py", "congestion.py", "transport/Cargo.toml",
             "transport/README.md", "transport/src/**/*.rs", "transport/tests/**/*.rs"]),
 ):
     for pattern in patterns:

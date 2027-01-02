@@ -8,7 +8,11 @@ struct Pair {
     committed: bool,
     fault: String,
 }
-pub(super) fn lane(secret: &Secret, id: [u8; 32], server: bool) -> Direction {
+pub(in crate::handshake::network) fn lane(
+    secret: &Secret,
+    id: [u8; 32],
+    server: bool,
+) -> Direction {
     let hash = Sha256::digest(second::context(id));
     let label = if server {
         b"server envelope"

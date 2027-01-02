@@ -44,3 +44,22 @@ cargo run --locked --features tokio,redb,surrealkv
 Repeat with release builds and randomized order before comparing machines.
 SurrealKV now runs the isolated witness suite. Keep redb as a comparison
 and consider a separate full SDK adapter if application queries justify it. See the [roadmap](../roadmap.md).
+
+## Two-host baseline, 1 January 2027
+
+One sequential pass per host with the same stripped x86-64 musl debug
+binary, redb first, on disposable directories. Each writer exited without
+running destructors. A fresh process recovered all 256 keys and values
+for each of the four runs.
+
+| Host and filesystem | Engine | Median commit | 95th percentile | Maximum |
+| --- | --- | ---: | ---: | ---: |
+| Physical gateway, ext4 | redb | 3.30 ms | 5.24 ms | 9.66 ms |
+| Physical gateway, ext4 | SurrealKV | 4.03 ms | 5.05 ms | 5.28 ms |
+| Development container, ZFS | redb | 55.75 ms | 122.55 ms | 236.91 ms |
+| Development container, ZFS | SurrealKV | 12.55 ms | 88.13 ms | 174.42 ms |
+
+Use the development host figures when planning the next witness trial.
+Measure the full transaction and queue under load before setting deadlines.
+The gateway's disk reported write-back caching. Both kernels remained
+running throughout. These measurements cannot establish power-loss safety.

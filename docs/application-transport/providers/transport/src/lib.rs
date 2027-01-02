@@ -39,7 +39,7 @@ pub enum Recovery {
 /// Out-of-order storage for one authenticated stream direction.
 pub struct Receiver {
     base: u64,
-    slots: [Option<Vec<u8>>; 64],
+    slots: [Option<(u64, Vec<u8>)>; 64],
 }
 impl Default for Receiver {
     fn default() -> Self {
@@ -70,7 +70,7 @@ impl Receiver {
         data: &[u8],
         mut emit: impl FnMut(&[u8]) -> Result<(), E>,
     ) -> Result<u64, E> {
-        let slot = &mut self.slots[(n % 64) as usize];
+        let slot = &mut self.slots[ring_index(n)];
         if buffer(
             self.base,
             n,
@@ -78,15 +78,24 @@ impl Receiver {
             slot.is_none(),
             (1..=1117).contains(&data.len()),
         ) {
-            *slot = Some(data.to_vec());
+            *slot = Some((n, data.to_vec()));
         }
-        while let Some(chunk) = self.slots[(self.base % 64) as usize].take() {
+        loop {
+            let slot = &mut self.slots[ring_index(self.base)];
+            let next = release(self.base, slot.as_ref().map(|(tag, _)| *tag));
+            if next == self.base {
+                break;
+            }
+            let (_, chunk) = slot.take().expect("release requires a matching tag");
             emit(&chunk)?;
-            self.base += 1;
+            self.base = next;
         }
         let mut mask = 0;
         for i in 1..64 {
-            if self.slots[((self.base + i) % 64) as usize].is_some() {
+            let tag = self.slots[ring_index(self.base + i)]
+                .as_ref()
+                .map(|(tag, _)| *tag);
+            if report_slot(self.base, i, tag) {
                 mask |= 1 << i;
             }
         }
@@ -401,6 +410,32 @@ mod tests {
             .unwrap();
         assert!(!r.fast);
         assert_eq!(r.index, 0);
+    }
+
+    #[test]
+    fn stale_ring_entries_are_neither_emitted_nor_acknowledged() {
+        let mut rx = Receiver {
+            base: 64,
+            ..Receiver::default()
+        };
+        rx.slots[0] = Some((0, vec![0]));
+        rx.slots[1] = Some((1, vec![1]));
+        assert_eq!(rx.data(66, &[66], |_| panic!("stale release")), 4);
+        assert_eq!(rx.base(), 64);
+    }
+
+    #[test]
+    fn sequence_limit_cannot_wrap() {
+        let mut rx = Receiver {
+            base: (1 << 32) - 1,
+            ..Receiver::default()
+        };
+        let mut got = vec![];
+        rx.data(1 << 32, &[2], |_| panic!());
+        rx.data((1 << 32) - 1, &[1], |bytes| got.extend_from_slice(bytes));
+        assert_eq!(got, [1]);
+        assert_eq!(rx.base(), 1 << 32);
+        assert_eq!(rx.data(0, &[3], |_| panic!()), 0);
     }
 
     #[test]

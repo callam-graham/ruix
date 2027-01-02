@@ -301,3 +301,115 @@ To reproduce with the matching toolchain installed, run from the root
 ```sh
 for proof in crates/connect/verification/*.rs; do verus "$proof" || exit 1; done
 ```
+
+## Single-request delivery
+
+Run `verus crates/connect/verification/freshness.rs`. The two-host
+[echo fixture](../../../docs/application-transport/providers/src/handshake/freshness/authority/two_host.rs)
+and Verus share `step`. The `trace` harness proves that a finite history
+ends in preliminary approval exactly when it consists of three successful events in
+order, reservation, confirmation and checked delivery. An error, cancellation
+reported as failure, duplicate or out-of-order event makes dispatch
+unreachable for that session. A fourth event cannot approve again.
+Removing the success guard in a temporary copy failed the postcondition.
+
+The `delivery` harness composes the worker's `reserve_count` with these
+transitions. It requires an unseen ID below quota, authentication, a
+matching policy, durable acknowledgement, mutual confirmation, a valid
+record and a final current-policy observation. This is conditional on all
+inputs referring to one request. Verus does not yet establish that the
+driver supplies those facts, that cancellation always reaches the gate,
+or that policy stays current between the reply and backend execution.
+The driver proof below checks how the gateway uses those observations.
+The registry and transport still need implementation refinement proofs.
+
+### Ownership and recovery
+
+The witness and verifier share `claim_epoch`. An exact predecessor permits
+one increment, overflow refuses the claim and the same predecessor cannot
+win twice. `recovered_owner` checks arbitrary sequences of attempted
+handoffs after a successful transfer. Each step uses the actual persistence
+outcome, independently of reply delivery. The proof assumes recovery reads
+the latest persisted epoch and that only the administrator requests claims.
+
+The split gateway and verifier share `complete`. Preliminary approval
+requires a live request and a matching observed owner. An old approval
+can still arrive after transfer. The backend permit closes this gap
+for the single-request fixture.
+
+### Asynchronous dispatch and drain
+
+The [worker](../../../docs/application-transport/providers/src/handshake/freshness/authority/dispatch.rs)
+and [gateway](../../../docs/application-transport/providers/src/handshake/freshness/authority/two_host/flights.rs)
+share executable transition bodies with Verus. Run
+`verus crates/connect/verification/freshness.rs` from the repository root.
+
+- `driver_history` follows `drive` from initial reservation through mutual
+  confirmation, policy check, cancellation, permit delivery, dispatch,
+  completion and release acknowledgement. Arbitrary finite event sequences
+  include failures, duplicate replies and wrong owner observations.
+  Dispatch occurs at most once. A permit arriving after cancellation
+  allows release without backend execution.
+- `two_grant_history` follows `lanes` for two distinct grants. A holder
+  cannot evict its peer. Releasing or reaping one holder during a drain
+  keeps the drain active until the other holder finishes. Only an empty
+  set of holders permits administrative acknowledgement.
+- `fenced_driver` composes the gateway path and the witness transitions.
+  Permit issuance and receipt are separate events. A second grant may
+  acquire or release concurrently. Retirement cannot be acknowledged
+  while either grant holds a permit. A confirmed worker exit prevents
+  any later backend start by that worker.
+- `asynchronous_dispatch` retains the earlier one-grant proof of the
+  lower-level `drain` and `permit` decisions.
+
+For a negative control, changing both the body and contract of `lanes`
+in a temporary copy to report a completed drain after only one of two
+releases failed invariants in both `two_grant_history` and `fenced_driver`.
+
+These are safety proofs of the executable decision core. They assume
+correct event delivery and matching to the actual reservation, truthful
+process supervision and backend completion, durable transactions and
+authenticated inputs. The proofs do not cover the surrounding Rust I/O,
+scheduling, database implementation, live Registry handler or stream
+reassembly end to end. Lost replies can leave a permit held indefinitely
+when no trusted exit evidence is available. See the [physical trials](../../../docs/application-transport/roadmap.md#physical-trials-1-january-2027).
+
+### Control replies, storage and receiver queues
+
+Run the `freshness.rs` and `ordered.rs` harnesses from the repository root.
+The decisions below are shared with the isolated executable fixtures.
+
+- `accept_reply` and `reply_history` check a contiguous sequence of
+  completions for a single owner. Duplicate numbers and wraparound fail.
+  A mismatched response terminates that exchange. The physical trial also
+  injects a stale response before dispatch.
+- `packed_end` validates the phase, count and operation tag before
+  indexing up to eight packed 72-byte keys. `packed_ranges` proves that
+  accepted insertions and removals stay within the key region. Reopening
+  now checks the spent marker for each active holder. A storage regression
+  test replaces this marker with a fresh reservation and checks refusal.
+- `capacity_history` proves the eight-holder bound and the relationship
+  between active count and phase across arbitrary lane events. The
+  two-grant model additionally tracks identities. The eight-holder proof
+  trusts the store to match keys and maintain the packed array.
+- `durable_fence` checks the shared `transfer` and `effect` decisions.
+  After a permitted transfer, a delayed old caller and a new caller
+  presenting old queued work both fail. Committed jobs cannot execute
+  again. Removing the stored-owner comparison from the implementation
+  and contract in a temporary copy failed this proof. The controller
+  supplies the pending and exclusive-application predicates. Receipt
+  authenticity, serialization and durable writes remain assumptions.
+- `recover_owner` and `replacement` check an exclusive replacement, a
+  matching epoch, a pending transfer and one exact remaining permit. With
+  atomic persistence, a lost reply cannot make the same transfer advance
+  twice. Removing exclusivity from both the implementation and its contract
+  in a temporary copy failed the replacement proof.
+- `Receiver::try_data` retains sequence tags and calls `ring_index`,
+  `release` and `report_slot`. The proof checks that distinct live
+  sequences in a 64-entry window cannot alias and a stale tag permits
+  neither payload release nor selective acknowledgement. Tests cover
+  wrapped indices, the final sequence and callback failure.
+
+The proof boundary includes trusted lock observations, parsing, actual
+database commits, ring storage and callback effects. The verifier does
+not execute SSH, the kernel, SurrealKV or the Rust thread scheduler.

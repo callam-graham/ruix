@@ -11,6 +11,30 @@ macro_rules! executable {
 freshness_policy!(executable);
 #[cfg(target_os = "linux")]
 reservation_policy!(executable);
+#[cfg(target_os = "linux")]
+delivery_policy!(executable);
+#[cfg(target_os = "linux")]
+fence_policy!(executable);
+#[cfg(target_os = "linux")]
+completion_policy!(executable);
+#[cfg(target_os = "linux")]
+drain_policy!(executable);
+#[cfg(target_os = "linux")]
+lanes_policy!(executable);
+#[cfg(target_os = "linux")]
+permit_policy!(executable);
+#[cfg(target_os = "linux")]
+driver_policy!(executable);
+#[cfg(target_os = "linux")]
+recovery_policy!(executable);
+#[cfg(target_os = "linux")]
+reply_policy!(executable);
+#[cfg(target_os = "linux")]
+packed_policy!(executable);
+#[cfg(target_os = "linux")]
+effect_policy!(executable);
+#[cfg(target_os = "linux")]
+transfer_policy!(executable);
 type Id = [u8; 32];
 #[derive(Default, Clone)]
 struct Ledger<const LIMIT: usize> {

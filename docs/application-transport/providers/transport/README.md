@@ -49,3 +49,9 @@ Use `Receiver::try_data` for fallible record processing. On callback
 failure discard the session without sending a receipt. The optional
 `Sender::retry_after` age floor applies to fast repair only. The head
 timeout still takes precedence. See the [timing results](../../review-evidence.md).
+
+Each receive slot stores its absolute sequence number with the bytes.
+Only the exact next sequence can be delivered. A selective acknowledgement
+requires a matching buffered sequence within the remaining window.
+The receiver advances its base only after successful delivery. Continue
+to discard the session on callback failure.

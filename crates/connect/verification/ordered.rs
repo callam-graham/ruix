@@ -113,3 +113,23 @@ verus! {
     }
 }
 fn main() {}
+
+verus! {
+    fn distinct_live_slots(base:u64, n:u64, m:u64)
+        requires base<=n<m, m<base+64,
+    {
+        let a=ring_index(n);
+        let b=ring_index(m);
+        assert(n%64 != m%64) by (nonlinear_arith)
+            requires n<m, m<n+64;
+        assert(a!=b);
+    }
+
+    fn stale_ring(base:u64, offset:u64, tag:u64)
+        requires base<=4294967296, tag<base, 1<=offset<64,
+    {
+        let next=release(base,Some(tag));
+        let reported=report_slot(base,offset,Some(tag));
+        assert(next==base && !reported);
+    }
+}

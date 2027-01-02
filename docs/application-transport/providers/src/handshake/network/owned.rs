@@ -61,7 +61,7 @@ pub(super) fn run(lab: &mut Lab, mut a: Channel, mut b: Channel, start: Instant,
     println!("stream {case} {handshake} {got} {rate:.3} {gap} {stalls} {packets}");
 }
 mod peers;
-mod session;
+pub(super) mod session;
 struct Stats {
     got: usize,
     rate: f64,

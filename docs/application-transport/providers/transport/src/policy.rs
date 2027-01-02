@@ -32,6 +32,22 @@ macro_rules! ordered_policy {
                 valid && empty && n>=base && n-base<width && n<4294967296
             }
 
+            fn ring_index(n:u64)->(out:usize)
+            [true]
+            [out < 64, out == n % 64]
+            {
+                (n % 64) as usize
+            }
+
+            fn report_slot(base:u64,offset:u64,tag:Option<u64>)->(allowed:bool)
+            [base<=4294967296,1<=offset<64]
+            [allowed <==> (base+offset<4294967296 && tag==Some((base+offset) as u64))]
+            {
+                if let Some(n)=tag {
+                    n<4294967296 && n==base+offset
+                } else {false}
+            }
+
             fn release(base:u64,head:Option<u64>)->(out:u64)
             [base<=4294967296]
             [base<=out<=4294967296, out==base || out==base+1,
