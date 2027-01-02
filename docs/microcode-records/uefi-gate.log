@@ -1,0 +1,17 @@
+built 0, substituted 0, reused 8 derivation(s)
+ruix: generation /ruix/store/fee8855703177f3fa565-uefi-a-generation
+built 0, substituted 0, reused 7 derivation(s)
+ruix: generation /ruix/store/191702832027ef5dfe54-uefi-b-generation
+generations: A fee8855703177f3fa5651076d0314bbb30fb361042a3ee347ed7d27324e2f608, B 191702832027ef5dfe54e8192328bdeff04566b068848ae375c5d33646987824
+microcode: A boots with microcode-0b65ba03caa0.cpio (AMD, Intel), B with microcode-36f5f2dff36e.cpio (AMD), as packaged, before the initramfs in Syslinux's and GRUB's entries
+next boot generation: 191702832027ef5dfe54e8192328bdeff04566b068848ae375c5d33646987824
+UEFI: B selected from this host (ruix image select); OVMF boots the image through GRUB into B (64-bit UEFI)
+rolled back to generation 1: switched from 191702832027ef5dfe54e8192328bdeff04566b068848ae375c5d33646987824 to fee8855703177f3fa5651076d0314bbb30fb361042a3ee347ed7d27324e2f608 (ok kept=networking,dhcp-eth0,sshd stopped= started=)
+roll-back: ruix system roll-back on the machine made A GRUB's default; after a reboot A runs
+deleted generation 191702832027ef5dfe54e8192328bdeff04566b068848ae375c5d33646987824
+boot partition: removed 1 entr(ies) and 1 kernel(s)
+boot partition: removed 1 microcode file(s)
+run `ruix gc` to collect what only these generations kept
+microcode: deleting B on the machine removed its archive and kept A's
+BIOS: the same image boots A, the same default, with SeaBIOS and Syslinux
+Phase 25 UEFI gate passed

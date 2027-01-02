@@ -10,9 +10,15 @@ cd "$(dirname "$0")/.."
 # - `ruix system roll-back` on the machine makes A the default again;
 #   after a reboot A runs.
 # The same image boots with SeaBIOS (Syslinux), as every ruix image does.
+# A has AMD's and Intel's CPU microcode, B only AMD's: each boot entry
+# names its own archive, in front of the initramfs, and both loaders boot
+# with it; deleting B on the machine removes B's archive and keeps A's.
+# (A virtual CPU does not take microcode: whether an update is applied can
+# only be seen on a real machine.)
 #
 #   RUIX_SOURCE_STORE  a store holding the R2.12 system, the R6 image tools
-#                      and grub-efi-2.14 (built or substituted)
+#                      and grub-efi-2.14, amd-microcode and intel-microcode
+#                      (scheme/chains/hardware.scm; built or substituted)
 #   RUIX_BWRAP         Bubblewrap, to run ruix's OpenSSH 10.6 here
 #   RUIX_QEMU_IMAGE    output image path; must not exist
 # Optional: RUIX_OVMF_CODE, RUIX_OVMF_VARS (default
@@ -74,21 +80,23 @@ done
 export PATH="$work/bin:$PATH"
 ssh-keygen -q -t mldsa44-ed25519 -N '' -f "$work/clientkey"
 
-system() {  # host name
+system() {  # host name, microcode packages
   cat > "$work/os-$1.scm" <<EOF
 (import "channel:ruix/scheme/lib/linux-x86_64.scm")
 (import "channel:ruix/scheme/lib/image-tools.scm")
 (import "channel:ruix/scheme/lib/grub.scm")
+(import "channel:ruix/scheme/lib/microcode.scm")
 (import "channel:ruix/scheme/lib/services/openssh.scm")
 (import "channel:ruix/scheme/lib/userland.scm")
 (import "channel:ruix/scheme/lib/services/base.scm")
 (operating-system
   (host-name "$1")
   (kernel "linux-6.12.121")
+  (microcode (list $2))
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile" "grub-efi-2.14"))
   (packages (list "core-profile"))
-  (definitions linux-x86_64 image-tools grub userland)
+  (definitions linux-x86_64 image-tools grub userland cpu-microcode)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (services
    (list (service dhcp-client-service-type (dhcp-client "eth0"))
@@ -97,8 +105,8 @@ system() {  # host name
                                          (ssh-authorized-keys "$(cat "$work/clientkey.pub")"))))))
 EOF
 }
-system uefi-a
-system uefi-b
+system uefi-a '"amd-microcode-20261124" "intel-microcode-20261110"'
+system uefi-b '"amd-microcode-20261124"'
 export RUIX_CHANNEL_PATH="ruix=$PWD"
 gen_a=$("$ruix" system build "$work/os-uefi-a.scm" --store "$store" | tail -n1)
 gen_b=$("$ruix" system build "$work/os-uefi-b.scm" --store "$store" | tail -n1)
@@ -106,6 +114,25 @@ echo "generations: A $gen_a, B $gen_b"
 "$ruix" image "$gen_a" "$gen_b" --store "$store" --init "$init" --ruix "$machine_ruix" \
   --output "$image" --size-mib 1024
 cp "$ovmf_vars" "$work/vars.fd"
+
+# The boot partition: each entry's microcode archive, before the initramfs.
+mcopy -n -i "$image@@1M" ::/syslinux.cfg ::/grub/grub.cfg "$work/"
+microcode_of() {  # generation: its archive, the same in both loaders
+  local file
+  file=$(sed -n "/^LABEL $1\$/,/APPEND/s|^  INITRD /\(microcode-[0-9a-f]*\.cpio\),/initramfs\.cpio\.gz\$|\1|p" "$work/syslinux.cfg")
+  [[ -n $file ]] && grep -A3 "gen-$1 {" "$work/grub.cfg" | grep -qx "    initrd /$file /initramfs.cpio.gz" && echo "$file"
+}
+ucode_a=$(microcode_of "$gen_a") && ucode_b=$(microcode_of "$gen_b") && [[ $ucode_a != "$ucode_b" ]] ||
+  { echo "boot entries lack their microcode" >&2; cat "$work/syslinux.cfg" "$work/grub.cfg" >&2; exit 1; }
+mcopy -n -i "$image@@1M" "::/$ucode_a" "::/$ucode_b" "$work/"
+amd=$(pick amd-microcode-20261124)/lib/firmware/amd-ucode; intel=$(pick intel-microcode-20261110)/lib/firmware/intel-ucode
+for file in "$ucode_a" "$ucode_b"; do
+  mkdir "$work/$file.d"; (cd "$work/$file.d" && cpio -id --quiet < "$work/$file")
+  cat "$amd"/*.bin | cmp - "$work/$file.d/kernel/x86/microcode/AuthenticAMD.bin"
+done
+cat "$intel"/* | cmp - "$work/$ucode_a.d/kernel/x86/microcode/GenuineIntel.bin"
+[[ ! -e "$work/$ucode_b.d/kernel/x86/microcode/GenuineIntel.bin" ]]
+echo "microcode: A boots with $ucode_a (AMD, Intel), B with $ucode_b (AMD), as packaged, before the initramfs in Syslinux's and GRUB's entries"
 
 if [[ -e /dev/kvm ]]; then accel=(-enable-kvm -cpu host); else accel=(-accel tcg,thread=multi -cpu max); fi
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null
@@ -145,7 +172,13 @@ stop
 start
 [[ $(running) == "uefi-a $gen_a" ]] || { echo "after roll-back: $(running), not A" >&2; exit 1; }
 echo "roll-back: ruix system roll-back on the machine made A GRUB's default; after a reboot A runs"
+vm "/sbin/ruix system delete-generations $gen_b" | tee "$work/delete.txt"
+grep -q "removed 1 microcode file(s)" "$work/delete.txt"
 stop
+boot_files=$(mdir -b -i "$image@@1M" ::/)
+grep -q "$ucode_a" <<<"$boot_files" && ! grep -q "$ucode_b" <<<"$boot_files" ||
+  { echo "wrong microcode files after deleting B: $boot_files" >&2; exit 1; }
+echo "microcode: deleting B on the machine removed its archive and kept A's"
 
 # The same image on BIOS firmware (SeaBIOS and Syslinux).
 qemu-system-x86_64 "${accel[@]}" -m 768 \

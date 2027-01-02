@@ -212,6 +212,9 @@
 (define (locale name) (%field "locale" (string-field "locale" name)))
 (define (kernel package) (%field "kernel" (%package-name package)))
 (define (kernel-arguments arguments) (%field "kernel-arguments" (list-field "kernel arguments" arguments)))
+;; CPU microcode packages (scheme/lib/microcode.scm), loaded by the kernel
+;; at the very start of boot; it picks the running CPU's.
+(define (microcode items) (%field "microcode" (map %package-name (list-field "microcode" items))))
 (define (initrd busybox) (%field "initrd" (%package-name busybox)))
 (define (bootloader configuration) (%field "bootloader" configuration))
 (define (file-systems items) (%field "file-systems" (list-field "file systems" items)))
@@ -271,6 +274,7 @@
               (list "locale" (%os-get fields "locale" "C.UTF-8"))
               (list "kernel" (%os-get fields "kernel" ""))
               (list "kernel-arguments" (%os-get fields "kernel-arguments" (list)))
+              (list "microcode" (%os-get fields "microcode" (list)))
               (list "initrd" (%os-get fields "initrd" ""))
               (list "bootloader" (%os-get fields "bootloader" (list)))
               (list "file-systems" (%os-get fields "file-systems" (list)))

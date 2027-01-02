@@ -16,6 +16,7 @@
 ;;   ruix deploy <generation> ... --secrets DIR
 (import "../lib/linux-server.scm")
 (import "../lib/image-tools.scm")
+(import "../lib/microcode.scm")
 (import "../lib/network-security.scm")
 (import "../lib/network-services.scm")
 (import "../lib/userland.scm")
@@ -28,10 +29,11 @@
   (host-name "router")
   (timezone "UTC")
   (kernel "linux-6.12.121-server")
+  (microcode (list "amd-microcode-20261124" "intel-microcode-20261110"))
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile"))
   (packages (list "base-profile"))
-  (definitions linux-server image-tools network-security network-services userland)
+  (definitions linux-server image-tools network-security network-services userland cpu-microcode)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (services
    (list (service networking-service-type

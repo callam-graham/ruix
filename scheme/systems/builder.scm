@@ -10,6 +10,7 @@
 ;; in its ruix-daemon-configuration.
 (import "../lib/linux-server.scm")
 (import "../lib/image-tools.scm")
+(import "../lib/microcode.scm")
 (import "../lib/grub.scm")
 (import "../lib/network-security.scm")
 (import "../lib/ruix-self.scm")
@@ -24,10 +25,11 @@
   (host-name "builder")
   (timezone "UTC")
   (kernel "linux-6.12.121-server")
+  (microcode (list "amd-microcode-20261124" "intel-microcode-20261110"))
   (initrd "busybox-1.38.0")
   (bootloader (syslinux-bootloader "image-tools-profile" "grub-efi-2.14"))
   (packages (list "base-profile"))
-  (definitions linux-server image-tools grub network-security ruix-self userland)
+  (definitions linux-server image-tools grub network-security ruix-self userland cpu-microcode)
   (file-systems (list (file-system "/" "LABEL=RUIXROOT" "ext4")))
   (services
    (list (service dhcp-client-service-type (dhcp-client "eth0"))

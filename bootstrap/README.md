@@ -3,7 +3,7 @@
 ## Phase 5 two-generation reboot rollback (passed 2026-11-25)
 
 Phase 5 uses Syslinux with SeaBIOS legacy BIOS. `ruix image` assembles an MBR
-image with an active 64 MiB FAT boot partition and an ext4 root partition
+image with an active 256 MiB FAT boot partition and an ext4 root partition
 labelled `RUIXROOT`. It initializes FAT with mtools, installs Syslinux, copies
 Syslinux's `mbr.bin` to the MBR (searched at `/usr/lib/SYSLINUX/mbr.bin`,
 `/usr/lib/syslinux/bios/mbr.bin`, `/usr/share/syslinux/mbr.bin`, or

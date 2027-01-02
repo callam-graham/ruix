@@ -64,6 +64,8 @@
 "libxshmfence": {"language": "C", "role": "X11 library", "candidate": "goes with Xwayland", "status": "none"},
 "libXxf86vm": {"language": "C", "role": "X11 library", "candidate": "goes with Xwayland", "status": "none"},
 "linux": {"language": "C", "role": "the kernel", "candidate": "none; Linux itself accepts Rust drivers", "status": "none"},
+"amd-microcode": {"language": "data", "role": "CPU microcode (blobs)", "status": "data"},
+"intel-microcode": {"language": "data", "role": "CPU microcode (blobs)", "status": "data"},
 "linux-firmware-desktop": {"language": "data", "role": "device firmware (blobs)", "status": "data"},
 "linux-firmware-net": {"language": "data", "role": "device firmware (blobs)", "status": "data"},
 "linux-pam": {"language": "C", "role": "checking passwords", "candidate": "none (greetd and sudo-rs both call C's PAM)", "status": "none"},

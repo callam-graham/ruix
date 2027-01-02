@@ -48,6 +48,7 @@ private ruix-homelab channel's `scheme/systems/homelab.scm` is a real one.
 | `timezone`, `locale` | `/etc/timezone`; `TZ` and `LANG` in every service's environment unless it sets them |
 | `kernel` | a package with `bzImage` |
 | `kernel-arguments` | appended to the generation's boot entry |
+| `microcode` | CPU microcode packages, `(list "amd-microcode-20261124" "intel-microcode-20261110")`, loaded by the kernel at the start of boot ([Hardware and boot](manual/src/hardware.md)) |
 | `initrd` | a BusyBox package for the initramfs (the running system does not use it) |
 | `bootloader` | `(syslinux-bootloader <image tools profile>)` |
 | `file-systems` | mounted by `steelman` at boot, parents first, and unmounted at shutdown; `/` must be `LABEL=RUIXROOT` ext4 (the initramfs mounts it). Options: `(mount-options ...)`, `(create-mount-point)`, `(check-with (file-append "e2fsprogs-1.47.4" "/sbin/e2fsck"))` to run `<checker> -p <device>` first (errors it cannot fix leave the file system unmounted) |

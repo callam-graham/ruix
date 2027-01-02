@@ -361,7 +361,11 @@ device configurations and QR codes; the desktop kernel with modules
 `substitute-server-service-type` (`scheme/lib/services/ruix.scm`, `ruix
 publish --all`, `ruix serve`); CI stage `hardware`. Gates
 `bootstrap/test-qemu-router.sh`, `test-qemu-uefi.sh` and
-`test-qemu-substitutes.sh` (`docs/phase25-records/`). The maintainer's
+`test-qemu-substitutes.sh` (`docs/phase25-records/`). CPU microcode
+(`scheme/lib/microcode.scm`, the operating system's `(microcode (list ...))`)
+is a `microcode-<hash>.cpio` per version on the boot partition (256 MiB since
+2026-12-25), in front of the initramfs in each generation's boot entry; the
+UEFI gate covers it (`docs/microcode-records/`). The maintainer's
 hardware reports stay in `~/ruix-tmp/hw` (never committed). Phase 25b
 (2026-12-19): `dynamic-dns-service-type` (`ruix ddns`: deSEC, Cloudflare,
 dyndns2), `unbound-local-address` (split-horizon), and `ruix wireguard

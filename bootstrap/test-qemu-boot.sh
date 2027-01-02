@@ -172,7 +172,9 @@ boot_vm() {
 boot_vm second RUIX_GENERATION_SECOND
 boot_vm first RUIX_GENERATION_FIRST
 root_ext4="$work/root-part.ext4"
-dd if="$image" of="$root_ext4" bs=512 skip=133120 status=none
+# The root partition's first sector, from the MBR's second entry.
+root_start=$(od -An -tu4 -j470 -N4 "$image" | tr -d ' ')
+dd if="$image" of="$root_ext4" bs=512 skip="$root_start" status=none
 # The VM is stopped without unmounting, so the bitmaps may be stale:
 # read in catastrophic (read-only, bitmap-ignoring) mode.
 debugfs_cat() { "$debugfs" -c -R "cat $1" "$root_ext4" 2>/dev/null; }

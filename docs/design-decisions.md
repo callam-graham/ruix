@@ -183,6 +183,12 @@ cost.
 - *Guix:* only free software; firmware blobs are refused (the linux-libre kernel strips them; the separate nonguix channel provides them).
 - *ruix:* firmware blobs are packaged (as binary sources, which `ruix seeds` and `ruix lint` report as such), so ruix runs on common hardware: Wi-Fi, GPUs, CPU microcode.
 
+**CPU microcode is a field of the system, per generation** (decided 2026-12-25).
+- *Guix:* no microcode (it is not free software); nonguix's `microcode-initrd` wraps the `initrd` procedure and puts microcode in front of each system's initrd.
+- *NixOS:* `hardware.cpu.amd.updateMicrocode` and `hardware.cpu.intel.updateMicrocode` prepend it to the initrd.
+- *ruix:* `(microcode (list ...))` names packages, and ruix writes the archive the kernel reads (an uncompressed cpio) itself, as a file of its own on the boot partition, named by its content. The initramfs stays one file shared by all generations, generations share equal microcode, and a rollback brings back the previous one. Files that are not microcode are refused, since the kernel would ignore them silently. Loading into a running system is left off, as in the kernel's defaults: features may change under running programs.
+- The boot partition of new images grew from 64 to 256 MiB, as Intel's microcode is 19 MiB per version.
+
 **Kernel modules: built in for servers, loadable for desktops** (decided 2026-12-11).
 - Modules come only with the desktop kernel (`linux-6.12.121-desktop`, Phase 25), installed in its own output and loaded only from the read-only store (`/lib/modules` links there); the server kernel has every driver its machines use built in and installs none. Servers can turn module loading off after boot (`kernel-module-lock-service-type`, `kernel.modules_disabled`); desktops load modules on demand (`kernel-modules-service-type`: coldplug at boot, then kernel uevents). Modules are not signed for now: a signing key in the build would break bit-for-bit reproducibility (Guix does not sign them either).
 

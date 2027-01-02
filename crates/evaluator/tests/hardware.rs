@@ -17,6 +17,17 @@ fn desktop_loads_modules_with_firmware() {
     let m = &os.manifest;
     assert!(m.provenance["kernel"].ends_with("-linux-6.12.121-desktop-out/bzImage"));
     assert!(m.provenance["grub-efi"].ends_with("-grub-efi-2.14-out/share/grub/BOOTX64.EFI"));
+    // The kernel finds these packages' files in front of the initramfs.
+    let microcode: Vec<_> = m.provenance["microcode"].split(' ').collect();
+    assert_eq!(microcode.len(), 2);
+    assert!(microcode[0].ends_with("-amd-microcode-20261124-out"));
+    assert!(microcode[1].ends_with("-intel-microcode-20261110-out"));
+    // Referenced, so generations keep them and deployments copy them.
+    assert!(
+        microcode
+            .iter()
+            .all(|path| os.roots.values().any(|r| r == path))
+    );
     let links: Vec<_> = m
         .activation
         .iter()

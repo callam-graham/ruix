@@ -158,6 +158,7 @@ Versions of the Rust projects were read from their GitHub releases on
 | Package | Language | Used for | In systems | Rust candidate | Status |
 |---|---|---|---|---|---|
 | adwaita-icon-theme | data | cursors | desktop | – | data |
+| amd-microcode | data | CPU microcode (blobs) | builder, desktop, router | – | data |
 | base-profile | data | links to programs | builder, database, example, media, photos, router, vpn, web | – | data |
 | ca-certificates | data | trusted certificate authorities | all | – | data |
 | core-profile | data | links to programs | – | – | data |
@@ -165,6 +166,7 @@ Versions of the Rust projects were read from their GitHub releases on
 | font-dejavu | data | fonts | desktop | – | data |
 | glibc-locales | data | locale tables | desktop | – | data |
 | image-tools-profile | data | links to programs | all | – | data |
+| intel-microcode | data | CPU microcode (blobs) | builder, desktop, router | – | data |
 | linux-firmware-desktop | data | device firmware (blobs) | desktop | – | data |
 | linux-firmware-net | data | device firmware (blobs) | – | – | data |
 | xkeyboard-config | data | keyboard layout tables | desktop | – | data |

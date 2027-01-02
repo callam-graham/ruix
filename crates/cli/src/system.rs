@@ -190,39 +190,71 @@ fn write_boot_config(dir: &Path, contents: &str) -> Result<(), String> {
 }
 
 /// Make generation `id` the boot loader's default: add its Syslinux entry
-/// if missing and set `DEFAULT`, on the mounted boot partition.
-fn set_boot_default(id: &str, kernel: Option<&Path>, arguments: &[String]) -> Result<(), String> {
-    with_boot_partition(|dir| {
-        let config = dir.join("syslinux.cfg");
-        let mut contents =
-            fs::read_to_string(&config).map_err(|e| format!("read syslinux.cfg: {e}"))?;
-        if !contents.lines().any(|l| l == format!("LABEL {id}")) {
-            // The generation's own kernel, or the image's.
-            let file = match kernel {
-                Some(source) => {
-                    let name = image::kernel_file_name(id);
-                    let target = dir.join(&name);
-                    if !target.exists() {
-                        let tmp = dir.join(format!("{name}.new"));
-                        fs::copy(source, &tmp).map_err(|e| format!("copy kernel: {e}"))?;
-                        fs::rename(&tmp, &target).map_err(|e| format!("install kernel: {e}"))?;
-                    }
-                    name
-                }
-                None => "vmlinuz".into(),
-            };
-            if !contents.ends_with('\n') {
-                contents.push('\n');
+/// if missing and set `DEFAULT`, on the boot partition mounted at `dir`.
+fn set_boot_default(
+    dir: &Path,
+    id: &str,
+    kernel: Option<&Path>,
+    microcode: Option<&image::MicrocodeArchive>,
+    arguments: &[String],
+) -> Result<(), String> {
+    let config = dir.join("syslinux.cfg");
+    let mut contents =
+        fs::read_to_string(&config).map_err(|e| format!("read syslinux.cfg: {e}"))?;
+    if !contents.lines().any(|l| l == format!("LABEL {id}")) {
+        // The generation's own kernel, or the image's.
+        let file = match kernel {
+            Some(source) => {
+                let name = image::kernel_file_name(id);
+                install_boot_file(dir, &name, |tmp| fs::copy(source, tmp).map(|_| ()))?;
+                name
             }
-            contents.push_str(&image::label_entry(id, &file, arguments));
+            None => "vmlinuz".into(),
+        };
+        if let Some(archive) = microcode {
+            install_boot_file(dir, &archive.name, |tmp| fs::write(tmp, &archive.data))?;
         }
-        write_boot_config(dir, &image::select_in_config(&contents, id)?)
-    })
+        if !contents.ends_with('\n') {
+            contents.push('\n');
+        }
+        contents.push_str(&image::label_entry(
+            id,
+            &file,
+            microcode.map(|archive| archive.name.as_str()),
+            arguments,
+        ));
+    }
+    write_boot_config(dir, &image::select_in_config(&contents, id)?)
+}
+
+/// Write the boot partition's file `name` unless it is there, in one step;
+/// a failure (a full partition) leaves nothing behind.
+fn install_boot_file(
+    dir: &Path,
+    name: &str,
+    write: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> Result<(), String> {
+    let target = dir.join(name);
+    if target.exists() {
+        return Ok(());
+    }
+    let tmp = dir.join(format!("{name}.new"));
+    write(&tmp)
+        .and_then(|_| fs::rename(&tmp, &target))
+        .map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            let hint = if e.kind() == std::io::ErrorKind::StorageFull {
+                " (free space with `ruix system delete-generations`)"
+            } else {
+                ""
+            };
+            format!("write {name} to the boot partition: {e}{hint}")
+        })
 }
 
 /// `syslinux.cfg` without the entries of `deleted`, its `DEFAULT` moved
-/// to `fallback` if it named one of them; and the kernel files no
-/// remaining entry uses.
+/// to `fallback` if it named one of them; and the files ruix installed
+/// for generations (kernels, microcode) that no remaining entry uses.
 pub(crate) fn prune_boot_config(
     contents: &str,
     deleted: &[String],
@@ -238,10 +270,18 @@ pub(crate) fn prune_boot_config(
         } else if !line.starts_with(' ') && !line.starts_with('\t') {
             skipping = false;
         }
-        if let Some(kernel) = line.trim().strip_prefix("LINUX /") {
-            all.insert(kernel.to_owned());
-            if !skipping {
-                used.insert(kernel.to_owned());
+        let files = match line.trim().split_once(' ') {
+            Some(("LINUX" | "INITRD", files)) => files,
+            _ => "",
+        };
+        for file in files.split(',').filter_map(|f| f.trim().strip_prefix('/')) {
+            if (file.starts_with("vmlinuz-") || file.starts_with("microcode-"))
+                && !file.contains('/')
+            {
+                all.insert(file.to_owned());
+                if !skipping {
+                    used.insert(file.to_owned());
+                }
             }
         }
         if skipping {
@@ -285,13 +325,19 @@ fn switch_to(
     {
         check_downgrade(&current, &generation.manifest)?;
     }
-    // Checked before anything changes: a generation's own kernel.
+    // Checked before anything changes: a generation's own kernel and
+    // microcode.
     let kernel = generation
         .manifest
         .provenance
         .get("kernel")
         .map(|k| image::resolve_store_file(store, k))
         .transpose()?;
+    let microcode = if bootloader {
+        image::microcode_archive(store, &generation.manifest)?
+    } else {
+        None
+    };
     let previous =
         current_generation(root).ok_or("no current generation: /ruix/current is missing")?;
     let views = root.join("ruix/generations");
@@ -330,11 +376,15 @@ fn switch_to(
         }
     };
     if bootloader {
-        set_boot_default(
-            &generation.id,
-            kernel.as_deref(),
-            &generation.manifest.kernel_arguments,
-        )?;
+        with_boot_partition(|dir| {
+            set_boot_default(
+                dir,
+                &generation.id,
+                kernel.as_deref(),
+                microcode.as_ref(),
+                &generation.manifest.kernel_arguments,
+            )
+        })?;
     }
     Ok(format!(
         "switched from {previous} to {} ({services})",
@@ -1131,20 +1181,22 @@ pub fn delete_generations(rest: &[String]) -> Result<(), String> {
                 .map_err(|e| format!("read syslinux.cfg: {e}"))?;
             let (kept, unused) = prune_boot_config(&config, &doomed, &current);
             write_boot_config(dir, &kept)?;
-            for kernel in &unused {
-                // Only kernel files ruix installed per generation.
-                if kernel.starts_with("vmlinuz-") && !kernel.contains('/') {
-                    fs::remove_file(dir.join(kernel))
-                        .map_err(|e| format!("remove {kernel}: {e}"))?;
-                }
+            for file in &unused {
+                fs::remove_file(dir.join(file)).map_err(|e| format!("remove {file}: {e}"))?;
             }
             Ok(unused)
         })?;
+        let kernels = pruned.iter().filter(|f| f.starts_with("vmlinuz-")).count();
         println!(
-            "boot partition: removed {} entr(ies) and {} kernel(s)",
-            doomed.len(),
-            pruned.len()
+            "boot partition: removed {} entr(ies) and {kernels} kernel(s)",
+            doomed.len()
         );
+        if pruned.len() > kernels {
+            println!(
+                "boot partition: removed {} microcode file(s)",
+                pruned.len() - kernels
+            );
+        }
     }
     println!("run `ruix gc` to collect what only these generations kept");
     Ok(())
@@ -1173,6 +1225,40 @@ LABEL shared\n  LINUX /vmlinuz-keep\n  APPEND z\n";
             "DEFAULT keep\nPROMPT 0\nTIMEOUT 10\nLABEL keep\n  LINUX /vmlinuz-keep\n  INITRD /initramfs.cpio.gz\n  APPEND y\n"
         );
         assert_eq!(unused, ["vmlinuz-old"]);
+    }
+
+    #[test]
+    fn switching_installs_microcode_that_pruning_keeps_while_used() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let config = || fs::read_to_string(dir.join("syslinux.cfg")).unwrap();
+        fs::write(
+            dir.join("syslinux.cfg"),
+            "DEFAULT old\nPROMPT 0\nTIMEOUT 10\nLABEL old\n  LINUX /vmlinuz\n  INITRD /initramfs.cpio.gz\n  APPEND x\n",
+        )
+        .unwrap();
+        let archive = |name: &str| image::MicrocodeArchive {
+            name: format!("microcode-{name}.cpio"),
+            data: name.as_bytes().to_vec(),
+        };
+        for (id, microcode) in [("one", "a"), ("two", "a"), ("three", "b")] {
+            set_boot_default(dir, id, None, Some(&archive(microcode)), &[]).unwrap();
+        }
+        assert!(config().starts_with("DEFAULT three\n"));
+        assert_eq!(fs::read(dir.join("microcode-a.cpio")).unwrap(), b"a");
+        assert!(config().contains("INITRD /microcode-b.cpio,/initramfs.cpio.gz\n"));
+        // "two" still uses the microcode of "one".
+        let (kept, unused) = prune_boot_config(&config(), &["one".into()], "three");
+        assert!(unused.is_empty(), "{unused:?}");
+        let (_, unused) = prune_boot_config(&kept, &["two".into(), "old".into()], "three");
+        assert_eq!(unused, ["microcode-a.cpio"]);
+        // A failed write leaves nothing on the partition.
+        let failed = install_boot_file(dir, "microcode-c.cpio", |file| {
+            fs::write(file, b"part")?;
+            Err(std::io::ErrorKind::StorageFull.into())
+        });
+        assert!(failed.unwrap_err().contains("delete-generations"));
+        assert!(!dir.join("microcode-c.cpio.new").exists());
     }
 
     #[test]
@@ -1340,12 +1426,12 @@ pub fn install(rest: &[String]) -> Result<(), String> {
         .find(|(d, _)| *d == device)
         .map(|(_, b)| b)
         .ok_or_else(|| format!("{device} is not a disk"))?;
-    // The boot partition takes 65 MiB with its alignment.
+    // The boot partition and its alignment come first.
     let size_mib = match opts.get("--size-mib") {
         Some(n) => n
             .parse::<u64>()
             .map_err(|_| format!("invalid --size-mib {n}"))?,
-        None => (bytes >> 20).saturating_sub(66),
+        None => (bytes >> 20).saturating_sub(image::BOOT_MIB + 2),
     };
     if !flags.contains("--yes") {
         let answer = prompt(&format!(
@@ -1410,6 +1496,11 @@ pub fn describe(rest: &[String]) -> Result<(), String> {
     }
     if let Some(kernel) = generation.manifest.provenance.get("kernel") {
         println!("  kernel {kernel}");
+    }
+    if let Some(packages) = generation.manifest.provenance.get("microcode") {
+        for package in packages.split_whitespace() {
+            println!("  microcode {package}");
+        }
     }
     for (key, commit) in &generation.manifest.provenance {
         if let Some(channel) = key.strip_prefix("channel:") {

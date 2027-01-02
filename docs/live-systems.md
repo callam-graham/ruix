@@ -74,7 +74,9 @@ package among its packages). `switch` then copies that kernel to the boot
 partition as `vmlinuz-<first 12 characters of the generation ID>`, and the
 generation's entry boots it. So a kernel change takes effect at the next
 reboot without rebuilding the image. The kernel is checked before anything
-changes. Generations without a kernel boot the image's `/vmlinuz`.
+changes. Generations without a kernel boot the image's `/vmlinuz`. A
+generation's CPU microcode (`microcode` in its provenance) is copied and
+booted the same way.
 
 `steelman`'s control socket accepts `reload <manifest>` (root only, mode
 0600). It also writes the manifest's static files. Then

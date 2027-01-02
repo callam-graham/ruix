@@ -54,12 +54,12 @@ The selected image boot format is Syslinux with SeaBIOS (legacy BIOS). `ruix
 image <generation-id> --kernel <bzImage> --busybox <busybox> --init <steelman>
 --output <disk.img> --store <store-dir>` resolves the retained generation's
 `references.json`, stages its verified closure beneath `/ruix/store`, places the
-manifest at `/etc/ruix/system.json`, and assembles an MBR disk with a 64 MiB FAT
+manifest at `/etc/ruix/system.json`, and assembles an MBR disk with a 256 MiB FAT
 boot partition and an ext4 root partition. It installs Syslinux into FAT,
 copies `/usr/lib/SYSLINUX/mbr.bin` into the MBR boot-code area, and uses
 `mformat`, `mcopy`, and `mke2fs -d`; no loop device, mount, or root access is
 needed. The root partition defaults to 2048 MiB and can be set with
-`--size-mib`; the disk also has 1 MiB alignment and the 64 MiB boot partition.
+`--size-mib`; the disk also has 1 MiB alignment and the 256 MiB boot partition.
 The host needs `mke2fs`, `mformat`, `mcopy`, `mdir`, `mtype`, `syslinux`, and
 `/usr/lib/SYSLINUX/mbr.bin`.
 

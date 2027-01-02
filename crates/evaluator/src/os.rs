@@ -199,6 +199,16 @@ fn lower(path: Option<&Path>, source: &str) -> Result<OperatingSystem> {
         let image = r.package(kernel)?;
         provenance.insert("kernel".to_owned(), format!("{image}/bzImage"));
     }
+    // CPU microcode, loaded by the kernel before anything else: ruix packs
+    // these packages' files into the boot partition.
+    let microcode = strings(get("microcode")?, "microcode")?;
+    if !microcode.is_empty() {
+        let paths = microcode
+            .iter()
+            .map(|package| r.package(package))
+            .collect::<Result<Vec<_>>>()?;
+        provenance.insert("microcode".to_owned(), paths.join(" "));
+    }
     let initrd = string(get("initrd")?)?;
     if !initrd.is_empty() {
         let busybox = r.package(initrd)?;

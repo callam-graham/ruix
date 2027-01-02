@@ -43,7 +43,9 @@ use std::{
 };
 
 /// Megabytes of the FAT boot partition.
-const BOOT_MIB: u64 = 64;
+/// Room for a kernel per generation and CPU microcode (all of Intel's is
+/// 19 MiB, once per version).
+pub(crate) const BOOT_MIB: u64 = 256;
 /// First sector of the boot partition (1 MiB alignment).
 const BOOT_START: u32 = 2048;
 const ROOT_LABEL: &str = "RUIXROOT";
@@ -840,9 +842,19 @@ fn assemble_root(
             }
             None => "vmlinuz".into(),
         };
+        let microcode = microcode_archive(&store_view, &generation.manifest)?;
+        if let Some(archive) = &microcode {
+            let path = scratch.join(&archive.name);
+            fs::write(&path, &archive.data).map_err(|e| format!("write {}: {e}", archive.name))?;
+            // Generations with the same microcode share the file.
+            if !boot_files.iter().any(|(_, name)| *name == archive.name) {
+                boot_files.push((path, archive.name.clone()));
+            }
+        }
         conf.push_str(&label_entry(
             &generation.id,
             &file,
+            microcode.as_ref().map(|archive| archive.name.as_str()),
             &generation.manifest.kernel_arguments,
         ));
     }
@@ -1025,6 +1037,18 @@ fn assemble_root(
 /// 0:0, with modification time 0, so equal trees give equal archives.
 /// Regular files, directories and symbolic links only.
 pub fn write_initramfs(dir: &Path, out: &Path) -> Result<(), String> {
+    let file = fs::File::create(out).map_err(|e| format!("create {}: {e}", out.display()))?;
+    let mut gz = flate2::GzBuilder::new()
+        .mtime(0)
+        .write(std::io::BufWriter::new(file), flate2::Compression::best());
+    write_cpio(dir, &mut gz).map_err(|e| format!("write initramfs {}: {e}", out.display()))?;
+    gz.finish()
+        .and_then(|mut w| w.flush())
+        .map_err(|e| format!("write initramfs {}: {e}", out.display()))
+}
+
+/// The newc archive of [`write_initramfs`], uncompressed.
+fn write_cpio(dir: &Path, w: &mut impl Write) -> Result<(), String> {
     fn walk(dir: &Path, prefix: &str, entries: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
         let mut names: Vec<OsString> = fs::read_dir(dir)
             .map_err(|e| format!("read {}: {e}", dir.display()))?
@@ -1071,32 +1095,28 @@ pub fn write_initramfs(dir: &Path, out: &Path) -> Result<(), String> {
     }
     let mut entries = Vec::new();
     walk(dir, "", &mut entries)?;
-    let file = fs::File::create(out).map_err(|e| format!("create {}: {e}", out.display()))?;
-    let mut gz = flate2::GzBuilder::new()
-        .mtime(0)
-        .write(std::io::BufWriter::new(file), flate2::Compression::best());
-    let io = |e: std::io::Error| format!("write initramfs {}: {e}", out.display());
+    let io = |e: std::io::Error| e.to_string();
     for (ino, (name, path)) in (1u32..).zip(&entries) {
         let meta =
             fs::symlink_metadata(path).map_err(|e| format!("stat {}: {e}", path.display()))?;
         let perm = meta.permissions().mode() & 0o7777;
         let kind = meta.file_type();
         if kind.is_dir() {
-            header(&mut gz, ino, 0o040000 | perm, 2, 0, name).map_err(io)?;
+            header(w, ino, 0o040000 | perm, 2, 0, name).map_err(io)?;
         } else if kind.is_symlink() {
             let target =
                 fs::read_link(path).map_err(|e| format!("read link {}: {e}", path.display()))?;
             let target = target.as_os_str().as_encoded_bytes();
-            header(&mut gz, ino, 0o120777, 1, target.len() as u32, name).map_err(io)?;
-            gz.write_all(target).map_err(io)?;
-            pad(&mut gz, target.len()).map_err(io)?;
+            header(w, ino, 0o120777, 1, target.len() as u32, name).map_err(io)?;
+            w.write_all(target).map_err(io)?;
+            pad(w, target.len()).map_err(io)?;
         } else if kind.is_file() {
             let data = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
             let size = u32::try_from(data.len())
                 .map_err(|_| format!("{} is too large", path.display()))?;
-            header(&mut gz, ino, 0o100000 | perm, 1, size, name).map_err(io)?;
-            gz.write_all(&data).map_err(io)?;
-            pad(&mut gz, data.len()).map_err(io)?;
+            header(w, ino, 0o100000 | perm, 1, size, name).map_err(io)?;
+            w.write_all(&data).map_err(io)?;
+            pad(w, data.len()).map_err(io)?;
         } else {
             return Err(format!(
                 "unsupported initramfs file type: {}",
@@ -1104,8 +1124,92 @@ pub fn write_initramfs(dir: &Path, out: &Path) -> Result<(), String> {
             ));
         }
     }
-    header(&mut gz, 0, 0, 1, 0, "TRAILER!!!").map_err(io)?;
-    gz.finish().and_then(|mut w| w.flush()).map_err(io)
+    header(w, 0, 0, 1, 0, "TRAILER!!!").map_err(io)
+}
+
+/// CPU microcode for the boot partition: an uncompressed cpio archive the
+/// boot loader puts in front of the initramfs, where the kernel looks for
+/// it before anything else runs. It holds AMD's and Intel's microcode for
+/// every CPU; the kernel picks its own.
+pub struct MicrocodeArchive {
+    /// Named by content, so generations with equal microcode share a file.
+    pub name: String,
+    pub data: Vec<u8>,
+}
+
+/// The microcode archive of a generation, from the packages its
+/// `provenance.microcode` names (separated by spaces), each with
+/// `lib/firmware/amd-ucode` or `lib/firmware/intel-ucode`.
+pub fn microcode_archive(
+    store: &ruix_store::Store,
+    manifest: &ruix_common::SystemManifest,
+) -> Result<Option<MicrocodeArchive>, String> {
+    let Some(packages) = manifest.provenance.get("microcode") else {
+        return Ok(None);
+    };
+    let packages: Vec<PathBuf> = packages
+        .split_whitespace()
+        .map(|package| resolve_store_file(store, package))
+        .collect::<Result<_, _>>()?;
+    pack_microcode(&packages).map(Some)
+}
+
+fn pack_microcode(packages: &[PathBuf]) -> Result<MicrocodeArchive, String> {
+    let (mut amd, mut intel) = (Vec::new(), Vec::new());
+    for package in packages {
+        let mut found = false;
+        for (vendor, blob) in [("amd-ucode", &mut amd), ("intel-ucode", &mut intel)] {
+            let dir = package.join("lib/firmware").join(vendor);
+            if !dir.is_dir() {
+                continue;
+            }
+            let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+                .map_err(|e| format!("read {}: {e}", dir.display()))?
+                .map(|entry| entry.map(|e| e.path()))
+                .collect::<Result<_, _>>()
+                .map_err(|e| format!("read {}: {e}", dir.display()))?;
+            files.sort();
+            for file in files {
+                // AMD's directory also has a README and signatures.
+                if vendor == "amd-ucode" && file.extension().is_none_or(|e| e != "bin") {
+                    continue;
+                }
+                let data = fs::read(&file).map_err(|e| format!("read {}: {e}", file.display()))?;
+                // The kernel skips what it does not recognise without a
+                // word: AMD's container magic, Intel's header version 1.
+                let magic: &[u8] = match vendor {
+                    "amd-ucode" => b"DMA\0",
+                    _ => &[1, 0, 0, 0],
+                };
+                if !data.starts_with(magic) {
+                    return Err(format!("{} is not {vendor} microcode", file.display()));
+                }
+                blob.extend_from_slice(&data);
+                found = true;
+            }
+        }
+        if !found {
+            return Err(format!(
+                "{} has no microcode (lib/firmware/amd-ucode or intel-ucode)",
+                package.display()
+            ));
+        }
+    }
+    let tree = tempfile::tempdir().map_err(|e| format!("create scratch directory: {e}"))?;
+    let dir = tree.path().join("kernel/x86/microcode");
+    fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    for (name, blob) in [("AuthenticAMD.bin", amd), ("GenuineIntel.bin", intel)] {
+        if !blob.is_empty() {
+            write_file(&dir.join(name), &blob, 0o644)?;
+        }
+    }
+    normalize_dir_modes(tree.path())?;
+    let mut data = Vec::new();
+    write_cpio(tree.path(), &mut data).map_err(|e| format!("write microcode archive: {e}"))?;
+    Ok(MicrocodeArchive {
+        name: format!("microcode-{}.cpio", &ruix_common::sha256(&data)[..12]),
+        data,
+    })
 }
 
 fn run_tool(command: &mut Command, what: &str) -> Result<(), String> {
@@ -1371,22 +1475,29 @@ pub fn grub_config(syslinux: &str) -> Result<String, String> {
             args.join(" ")
         );
         if !initrd.is_empty() {
-            out += &format!("    initrd {}\n", quote(&initrd));
+            // Syslinux separates several archives with commas, GRUB with spaces.
+            let files: Vec<String> = initrd.split(',').map(quote).collect();
+            out += &format!("    initrd {}\n", files.join(" "));
         }
         out += "}\n";
     }
     Ok(out)
 }
 
-/// Rewrite the `DEFAULT` line of a Syslinux configuration.
 /// The Syslinux entry booting generation `id` with the boot partition's
-/// kernel file `kernel`.
-/// A generation's Syslinux entry; `arguments` are its manifest's extra
+/// kernel file `kernel` and microcode archive `microcode`, if any, which
+/// must come before the initramfs; `arguments` are the manifest's extra
 /// kernel arguments.
-pub fn label_entry(id: &str, kernel: &str, arguments: &[String]) -> String {
+pub fn label_entry(
+    id: &str,
+    kernel: &str,
+    microcode: Option<&str>,
+    arguments: &[String],
+) -> String {
+    let microcode: String = microcode.map(|m| format!("/{m},")).unwrap_or_default();
     let extra: String = arguments.iter().map(|a| format!(" {a}")).collect();
     format!(
-        "LABEL {id}\n  LINUX /{kernel}\n  INITRD /initramfs.cpio.gz\n  APPEND console=tty0 console=ttyS0,115200n8 root=LABEL={ROOT_LABEL} rw ruix_generation={id}{extra}\n"
+        "LABEL {id}\n  LINUX /{kernel}\n  INITRD {microcode}/initramfs.cpio.gz\n  APPEND console=tty0 console=ttyS0,115200n8 root=LABEL={ROOT_LABEL} rw ruix_generation={id}{extra}\n"
     )
 }
 
@@ -1417,6 +1528,7 @@ pub fn resolve_store_file(store: &ruix_store::Store, logical: &str) -> Result<Pa
     Ok(path)
 }
 
+/// Rewrite the `DEFAULT` line of a Syslinux configuration.
 pub fn select_in_config(contents: &str, label: &str) -> Result<String, String> {
     if !contents
         .lines()
@@ -1584,8 +1696,8 @@ mod tests {
     #[test]
     fn grub_config_follows_syslinux_cfg() {
         let syslinux = "DEFAULT bbb\nPROMPT 0\nTIMEOUT 10\n".to_owned()
-            + &label_entry("aaa", "vmlinuz", &[])
-            + &label_entry("bbb", "vmlinuz-bbb", &["quiet".into(), "x=$y".into()]);
+            + &label_entry("aaa", "vmlinuz", None, &[])
+            + &label_entry("bbb", "vmlinuz-bbb", None, &["quiet".into(), "x=$y".into()]);
         let grub = grub_config(&syslinux).unwrap();
         assert!(grub.contains("set timeout=1\n"));
         assert!(grub.contains("set default=gen-bbb\n"));
@@ -1607,7 +1719,7 @@ mod tests {
         // Generation IDs are hex and may start with digits.
         let numeric = grub_config(&format!(
             "DEFAULT 5350a\n{}",
-            label_entry("5350a", "vmlinuz", &[])
+            label_entry("5350a", "vmlinuz", None, &[])
         ))
         .unwrap();
         assert!(numeric.contains("set default=gen-5350a\n"));
@@ -1625,9 +1737,71 @@ mod tests {
         assert!(root_sectors(0).is_err());
         assert_eq!(root_sectors(1).unwrap(), 2048);
         assert!(root_sectors(2 * 1024 * 1024).is_err());
-        let max = (u64::from(u32::MAX) - 2048 - 131072) / 2048;
+        let max = (u64::from(u32::MAX) - 2048 - BOOT_MIB * 2048) / 2048;
         assert!(root_sectors(max).is_ok());
         assert!(root_sectors(max + 1).is_err());
+    }
+
+    /// A package directory with microcode files.
+    fn microcode_package(root: &Path, files: &[(&str, &[u8])]) -> PathBuf {
+        for (name, data) in files {
+            let path = root.join("lib/firmware").join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, data).unwrap();
+        }
+        root.to_path_buf()
+    }
+
+    #[test]
+    fn microcode_is_packed_uncompressed_where_the_kernel_looks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let amd = microcode_package(
+            &tmp.path().join("amd"),
+            &[
+                ("amd-ucode/microcode_amd_fam17h.bin", b"DMA\0second"),
+                ("amd-ucode/microcode_amd.bin", b"DMA\0first."),
+                ("amd-ucode/microcode_amd.bin.asc", b"signature"),
+                ("amd-ucode/README", b"text"),
+            ],
+        );
+        let intel = microcode_package(
+            &tmp.path().join("intel"),
+            &[("intel-ucode/06-55-04", b"\x01\0\0\0intel")],
+        );
+        let both = pack_microcode(&[amd.clone(), intel.clone()]).unwrap();
+        assert!(both.data.starts_with(b"070701"));
+        assert_eq!(both.data.len() % 4, 0);
+        let text = String::from_utf8_lossy(&both.data);
+        assert!(text.contains("kernel/x86/microcode/AuthenticAMD.bin\0"));
+        assert!(text.contains("kernel/x86/microcode/GenuineIntel.bin\0"));
+        assert!(text.contains("DMA\0first.DMA\0second"));
+        assert!(!text.contains("signature"));
+        assert_eq!(
+            both.name,
+            pack_microcode(&[amd.clone(), intel]).unwrap().name
+        );
+        let one = pack_microcode(&[amd]).unwrap();
+        assert_ne!(one.name, both.name);
+        assert!(!String::from_utf8_lossy(&one.data).contains("GenuineIntel"));
+    }
+
+    #[test]
+    fn packages_without_valid_microcode_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let none = microcode_package(&tmp.path().join("a"), &[("i915/x.bin", b"x")]);
+        assert!(pack_microcode(&[none]).is_err_and(|e| e.contains("has no microcode")));
+        let bad = microcode_package(&tmp.path().join("b"), &[("intel-ucode/06-55-04", b"x")]);
+        assert!(pack_microcode(&[bad]).is_err_and(|e| e.contains("is not intel-ucode")));
+    }
+
+    #[test]
+    fn microcode_comes_before_the_initramfs_in_both_loaders() {
+        let entry = label_entry("aaa", "vmlinuz", Some("microcode-1.cpio"), &[]);
+        assert!(entry.contains("  INITRD /microcode-1.cpio,/initramfs.cpio.gz\n"));
+        let grub = grub_config(&format!("DEFAULT aaa\n{entry}")).unwrap();
+        assert!(grub.contains("    initrd /microcode-1.cpio /initramfs.cpio.gz\n"));
+        let entry = label_entry("aaa", "vmlinuz", None, &[]);
+        assert!(entry.contains("  INITRD /initramfs.cpio.gz\n"));
     }
 
     #[test]
@@ -1807,7 +1981,8 @@ mod tests {
         );
         let root_part = tmp.path().join("root.ext4");
         let mut disk = fs::File::open(&image).unwrap();
-        disk.seek(SeekFrom::Start(65 * 1024 * 1024)).unwrap();
+        disk.seek(SeekFrom::Start((1 + BOOT_MIB) * 1024 * 1024))
+            .unwrap();
         let mut partition = fs::File::create(&root_part).unwrap();
         std::io::copy(&mut disk, &mut partition).unwrap();
         let debugfs = |cmd: &str| {

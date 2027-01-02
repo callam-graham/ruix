@@ -81,6 +81,54 @@ kernel-module-lock-service-type)` makes the kernel refuse every module
 after activation (`kernel.modules_disabled`), which only a reboot undoes.
 A compromised service can then not load kernel code.
 
+## CPU microcode
+
+AMD and Intel fix faults in their CPUs, security faults among them, with
+microcode, which a CPU forgets when it loses power. A machine's firmware
+loads the version it was shipped with; the kernel can load a newer one at
+every boot. Name the packages (`scheme/lib/microcode.scm`):
+
+```scheme
+(microcode (list "amd-microcode-20261124" "intel-microcode-20261110"))
+```
+
+and add `cpu-microcode` to the definitions. Naming both makes a system
+that suits any machine, as the kernel picks the running CPU's; a machine
+that will keep its CPU needs only its maker's.
+
+| Package | Holds | Size |
+|---|---|---|
+| `amd-microcode-20261124` | AMD, from linux-firmware | 0.3 MiB |
+| `intel-microcode-20261110` | Intel's release for its CPUs | 19 MiB |
+
+ruix writes them to the boot partition as `microcode-<hash>.cpio`, which
+the boot loader puts in front of the initramfs. Generations with the same
+microcode share the file, and each generation boots with its own, so
+`ruix system roll-back` and a reboot also bring back the previous
+microcode. `ruix system switch` adds a new version's file, which takes
+effect at the next reboot, and `ruix system delete-generations` removes
+files no generation uses.
+
+After a reboot, look at the version in use:
+
+```sh
+grep -m1 microcode /proc/cpuinfo
+dmesg | grep microcode
+```
+
+`Updated early from:` in the kernel's messages means that the kernel
+loaded a newer version than the firmware's. Without that line, the
+firmware's is already as new, or there is none for this CPU. Virtual
+machines use their host's microcode, so name these packages on the host.
+
+A machine installed before 2026-12-25 has two limits:
+
+- Its boot partition is 64 MiB (now 256 MiB), which holds Intel's
+  microcode and a few kernels. If `ruix system switch` reports that the
+  partition is full, delete old generations.
+- Its `/sbin/ruix` does not know about microcode and ignores it when
+  switching. Install a new `ruix` first.
+
 ## UEFI and BIOS
 
 Every ruix image boots on BIOS machines through Syslinux. Naming GRUB in
